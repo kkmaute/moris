@@ -83,7 +83,7 @@ namespace moris::xtk
         Vector< Vector< moris_index > > tConnectivities( tNumCMPoints );
 
         // Allocate variables used for geompack3d call
-        uint  tMaxNumTriangles = tDim == 2 ? 24 : 10000;                                // Input: maximum number of triangles (faces in 3D)
+        uint  tMaxNumTriangles = tDim == 2 ? 10000 : 10000;                             // Input: maximum number of triangles (faces in 3D)
         uint* tStack           = (uint*)alloca( sizeof( uint ) * tMaxNumTriangles );    // Unused but required by the function
         uint  tNumTriangles    = 0;                                                     // OUTPUT: number of cells after triangulation
         uint  tError           = 0;                                                     // Error flag
