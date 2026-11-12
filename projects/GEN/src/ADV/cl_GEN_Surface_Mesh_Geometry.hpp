@@ -199,6 +199,7 @@ namespace moris::gen
         Matrix< DDRMat >                             mCurrentVertexBases;                 // Basis function values for each vertex <number of fields> x <number of vertices>
         Vector< const mtk::Cell* >                   mCurrentVertexBackgroundElements;    // Index of the background element the facet vertex is in currently
         Matrix< DDRMat >                             mVertexParametricCoordinates;        // Parametric coordinates of the facet vertex in the background element in the current configuration
+        std::unordered_map< const mtk::Cell*, Vector< uint > > mCellSurfaceVertexIndices;    // Strictly interior surface vertices, in surface mesh order; rebuilt with the vertex basis data
 
       public:
         /**

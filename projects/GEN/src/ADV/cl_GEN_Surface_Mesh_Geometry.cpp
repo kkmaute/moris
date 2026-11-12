@@ -217,32 +217,7 @@ namespace moris::gen
             return false;
         }
 
-        // Try to see if the pointer is in the stored list
-        auto tIt = std::find( mCurrentVertexBackgroundElements.begin(), mCurrentVertexBackgroundElements.end(), aCell );
-
-        while ( tIt != mCurrentVertexBackgroundElements.end() )
-        {
-            // Get the index of the vertex in this cell
-            uint tVertexIndex = std::distance( mCurrentVertexBackgroundElements.begin(), tIt );
-
-            // Get the basis of this vertex
-            Matrix< DDRMat > tBasis = mCurrentVertexBases.get_column( tVertexIndex );
-
-            // check if any of the bases for the vertex are zero. If so, the point is on the edge of the cell and we should skip it
-            if ( std::any_of( tBasis.cbegin(), tBasis.cend(), [ this ]( real aValue ) { return std::abs( aValue ) < Surface_Mesh::mIntersectionTolerance; } ) )
-            {
-                // Check for another vertex in this element
-                tIt = std::find( std::next( tIt ), mCurrentVertexBackgroundElements.end(), aCell );
-            }
-            else
-            {
-                // The surface point is valid
-                return true;
-            }
-        }
-
-        // No points inside the cell that are not on the cell edge
-        return false;
+        return mCellSurfaceVertexIndices.find( aCell ) != mCellSurfaceVertexIndices.end();
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -252,54 +227,18 @@ namespace moris::gen
         // Get the spatial dimension of the surface mesh
         uint tDim = this->get_spatial_dimension();
 
-        // Get the number of vertices for this surface mesh
-        uint tNumNodes = this->get_number_of_vertices();
-
-        // Initialize matrix
-        Matrix< DDRMat > tSurfacePoints( tNumNodes, tDim );
-
-        // Initialize counter for number of vertices added
-        uint iDelaunayPointIndex = 0;
-
-        // Get the coordinates of the background nodes
-        Matrix< DDRMat > tBackgroundCellCoords = aCell->get_vertex_coords();
-
-        // Get the length of each dimension of the element
-        Vector< real > tElementLengths( tDim );
-        for ( uint iDim = 0; iDim < tDim; iDim++ )
+        auto tIt = mCellSurfaceVertexIndices.find( aCell );
+        if ( tIt == mCellSurfaceVertexIndices.end() )
         {
-            tElementLengths( iDim ) = tBackgroundCellCoords.get_column( iDim ).max() - tBackgroundCellCoords.get_column( iDim ).min();
+            return Matrix< DDRMat >( 0, tDim );
         }
 
-        // Loop over all surface mesh vertices and check if they are in the background element
-        // FIXME: brute force search could be optimized
-        for ( uint iSurfaceMeshVertex = 0; iSurfaceMeshVertex < tNumNodes; iSurfaceMeshVertex++ )
+        const Vector< uint >& tVertexIndices = tIt->second;
+        Matrix< DDRMat >      tSurfacePoints( tVertexIndices.size(), tDim );
+        for ( uint iPoint = 0; iPoint < tVertexIndices.size(); iPoint++ )
         {
-            if ( mCurrentVertexBackgroundElements( iSurfaceMeshVertex ) == aCell )
-            {
-                // Get the basis for this vertex
-                Matrix< DDRMat > tBasis = mCurrentVertexBases.get_column( iSurfaceMeshVertex );
-
-                // If the vertex is on the edge of the background element, skip it as this will cause hanging nodes
-                if ( std::any_of( tBasis.begin(), tBasis.end(), [ this ]( real aVal ) { return std::abs( aVal ) < Surface_Mesh::mIntersectionTolerance; } ) )
-                {
-                    continue;
-                }
-
-                // convert to parametric coordinates
-                Matrix< DDRMat > tParametricCoordinates = trans( this->get_vertex_coordinates( iSurfaceMeshVertex ) ) - tBackgroundCellCoords.get_row( 0 );
-                for ( uint iDim = 0; iDim < tDim; iDim++ )
-                {
-                    tParametricCoordinates( iDim ) = 2.0 / tElementLengths( iDim ) * tParametricCoordinates( iDim ) - 1.0;
-                }
-
-                // Add the vertex to the matrix if lies in the cell and isnt on the edge
-                tSurfacePoints.set_row( iDelaunayPointIndex++, mVertexParametricCoordinates.get_column( iSurfaceMeshVertex ) );
-            }
+            tSurfacePoints.set_row( iPoint, mVertexParametricCoordinates.get_column( tVertexIndices( iPoint ) ) );
         }
-
-        // Trim output matrix
-        tSurfacePoints.resize( iDelaunayPointIndex, tDim );
 
         return tSurfacePoints;
     }
@@ -1630,6 +1569,8 @@ namespace moris::gen
 
     void Surface_Mesh_Geometry::update_vertex_basis_data()
     {
+        mCellSurfaceVertexIndices.clear();
+
         if ( mParameters.mDelaunay or this->intended_discretization() )
         {
             Tracer tTracer( "GEN", "Surface Mesh Geometry", "Find background element brute force" );
@@ -1669,6 +1610,13 @@ namespace moris::gen
                     // Get the basis function values at the vertex location
                     Matrix< DDRMat > tBasis = this->compute_vertex_basis( *mCurrentVertexBackgroundElements( iVertexIndex ), mVertexParametricCoordinates.get_column( iVertexIndex ) );
                     mCurrentVertexBases.set_column( iVertexIndex, trans( tBasis ) );
+
+                    // Filter out vertices that are too close to the background element edge, as they cause hanging nodes in delaunay triangulation
+                    Matrix< DDRMat > tParametricCoordinates = mVertexParametricCoordinates.get_column( iVertexIndex );
+                    if ( std::all_of( tParametricCoordinates.cbegin(), tParametricCoordinates.cend(), [ this ]( real aValue ) { return std::abs( aValue ) < 1.0 - Surface_Mesh::mIntersectionTolerance; } ) )
+                    {
+                        mCellSurfaceVertexIndices[ mCurrentVertexBackgroundElements( iVertexIndex ) ].push_back( iVertexIndex );
+                    }
                 }
             }
 
@@ -2188,8 +2136,8 @@ namespace moris::gen
 
     real Surface_Mesh_Geometry::compute_GQI( std::shared_ptr< Parameter_List const > aGQIParameters, const std::shared_ptr< Library_IO > aLibrary )
     {
-        GQI_Type tGQIType = aGQIParameters->get< GQI_Type >( "GQI_type" );
-        mtk::QI_Type tQIType = mtk::QI_Type::END_ENUM;
+        GQI_Type     tGQIType = aGQIParameters->get< GQI_Type >( "GQI_type" );
+        mtk::QI_Type tQIType  = mtk::QI_Type::END_ENUM;
 
         // GQI and MTK enums have different numeric values; map them explicitly.
         switch ( tGQIType )
