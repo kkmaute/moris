@@ -113,24 +113,20 @@ namespace moris::mtk
             tQuad.set_column( 2, tIntersections.get_column( tVertices( 1 ) ) );
             tQuad.set_column( 3, tIntersections.get_column( tVertices( 0 ) ) );
             // Shoelace formula: 2*A_signed = sum_i (x_i*y_(i+1) - x_(i+1)*y_i).
-            // Sum absolute wedge areas so reversing the quadrilateral order preserves area.
+            // Accumulate signed areas so reversed wedges subtract from the sum.
             real tTwiceSignedArea = 0.0;
             for ( uint i = 0; i < 4; i++ )
             {
                 uint tNext = ( i + 1 ) % 4;
                 tTwiceSignedArea += tQuad( 0, i ) * tQuad( 1, tNext ) - tQuad( 0, tNext ) * tQuad( 1, i );
             }
-            MORIS_ERROR( std::abs( tTwiceSignedArea ) > MORIS_REAL_EPS,
-                    "Surface_Mesh_QI::compute_raycast_wedge_area - A zero-area wedge has no unique absolute-area derivative." );
-            tArea += 0.5 * std::abs( tTwiceSignedArea );
-            // With a fixed orientation, d|A_signed| = sign(A_signed)*dA_signed.
-            real tSign = tTwiceSignedArea > 0.0 ? 1.0 : -1.0;
+            tArea += 0.5 * tTwiceSignedArea;
             for ( uint i = 0; i < 4; i++ )
             {
                 uint             tPrevious = ( i + 3 ) % 4;
                 uint             tNext     = ( i + 1 ) % 4;
-                Matrix< DDRMat > tGradient = { { 0.5 * tSign * ( tQuad( 1, tNext ) - tQuad( 1, tPrevious ) ),
-                        0.5 * tSign * ( tQuad( 0, tPrevious ) - tQuad( 0, tNext ) ) } };
+                Matrix< DDRMat > tGradient = { { 0.5 * ( tQuad( 1, tNext ) - tQuad( 1, tPrevious ) ),
+                        0.5 * ( tQuad( 0, tPrevious ) - tQuad( 0, tNext ) ) } };
                 // Corners 0 and 1 move directly with the source. Corners 2 and 3
                 // are hits for source vertices 1 and 0, respectively, and need the chain rule.
                 if ( i < 2 )

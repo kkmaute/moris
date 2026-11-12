@@ -77,14 +77,15 @@ namespace moris::mtk
          * Approximates the area between a selected 2D source loop and a fixed target boundary.
          * Rays follow the negative length-weighted vertex normals; source facet orientation
          * must make these directions point toward the target. Each source facet and its two
-         * nearest positive ray intersections define a quadrilateral whose absolute shoelace
-         * area is accumulated. Source vertices share their ray hits across incident facets.
+         * nearest positive ray intersections define a quadrilateral whose signed shoelace
+         * area is accumulated; reversed wedges subtract from the sum. Clockwise source loops
+         * give positive areas for ordinary outward wedges. Source vertices share ray hits across incident facets.
          *
          * @param aSourceFacets Local facet indices of the moving source loop.
          * @param aVertexSensitivities Output dArea/dVertex, size <number of vertices> x <2>.
          * Only source-loop coordinates vary; target-boundary rows remain zero. Includes direct
          * vertex motion, ray-origin motion, ray-direction motion, and changing normal weights.
-         * The derivative applies while the intersected facets and quadrilateral orientations stay fixed.
+         * The derivative applies while the intersected facets stay fixed.
          */
         real compute_raycast_wedge_area( const Vector< moris_index >& aSourceFacets,
                 Matrix< DDRMat >&                                     aVertexSensitivities ) const;
