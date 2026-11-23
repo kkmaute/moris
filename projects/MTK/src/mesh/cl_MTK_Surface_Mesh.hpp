@@ -318,9 +318,11 @@ namespace moris::mtk
          * Computes the normal vector for each vertex as the average of the normals of its facets
          * Virtual as some child implementations may prefer to compute and store this value. This implementation computes it on the fly.
          *
+         * @param aVertexIndex local index of the vertex to compute normal of. If MORIS_UINT_MAX, computes normals for all vertices.
          * @return Matrix< DDRMat > vertex normals stored column-wise. Size: <spatial dim> x <number of vertices>
          */
-        Matrix< DDRMat > compute_vertex_normals() const;
+        Matrix< DDRMat > compute_vertex_normals( uint aVertexIndex = MORIS_UINT_MAX ) const;
+
 
         //-------------------------------------------------------------------------------
         // Geometric sensitivities

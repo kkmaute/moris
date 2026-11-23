@@ -2065,37 +2065,60 @@ namespace moris::mtk
 
     // --------------------------------------------------------------------------------------------------------------
 
-    Matrix< DDRMat > Surface_Mesh::compute_vertex_normals() const
+    Matrix< DDRMat > Surface_Mesh::compute_vertex_normals( uint aVertexIndex ) const
     {
-        const uint           tNumVertices = this->get_number_of_vertices();
-        const uint           tDim         = this->get_spatial_dimension();
-        Matrix< DDRMat >     tFacetNormals( tDim, this->get_number_of_facets() );
-        const Vector< real > tFacetMeasure = this->compute_facet_measure();
-        Matrix< DDRMat >     tVertexNormals( tDim, tNumVertices );
+        const uint tDim = this->get_spatial_dimension();
 
-        // Compute current normals without changing the mesh's cached facet normals.
-        for ( uint iF = 0; iF < this->get_number_of_facets(); iF++ )
+        // By default, compute vertex normals for all vertices
+        if ( aVertexIndex == MORIS_UINT_MAX )
         {
-            tFacetNormals.set_column( iF, this->compute_facet_normal( iF ) );
+            const uint           tNumVertices = this->get_number_of_vertices();
+            Matrix< DDRMat >     tFacetNormals( tDim, this->get_number_of_facets() );
+            const Vector< real > tFacetMeasure = this->compute_facet_measure();
+            Matrix< DDRMat >     tVertexNormals( tDim, tNumVertices );
+
+            // Compute current normals without changing the mesh's cached facet normals.
+            for ( uint iF = 0; iF < this->get_number_of_facets(); iF++ )
+            {
+                tFacetNormals.set_column( iF, this->compute_facet_normal( iF ) );
+            }
+
+            auto tNormal = Matrix< DDRMat >( tDim, 1 );
+            for ( moris::size_t iV = 0; iV < tNumVertices; iV++ )
+            {
+                Vector< moris_index > tVertexCellNeighbors = this->get_vertexs_facet_indices( iV );
+                auto const            tNumNeighbors        = static_cast< moris::size_t >( tVertexCellNeighbors.size() );
+                tNormal.fill( 0.0 );    // reset the current normal to zero for each vertex normal calculation
+
+                // compute the normal as the weighted average of the facet normals of the neighboring facets
+                for ( moris::size_t iVN = 0; iVN < tNumNeighbors; iVN++ )
+                {
+                    int const tFacetIndex = tVertexCellNeighbors( iVN );
+                    tNormal += tFacetNormals.get_column( tFacetIndex ) * tFacetMeasure( tFacetIndex );
+                }
+                tVertexNormals.set_column( iV, tNormal / norm( tNormal ) );
+            }
+
+            return tVertexNormals;
         }
-
-        auto tNormal = Matrix< DDRMat >( tDim, 1 );
-        for ( moris::size_t iV = 0; iV < tNumVertices; iV++ )
+        // Case for compute vertex normals for a specific vertex
+        else
         {
-            Vector< moris_index > tVertexCellNeighbors = this->get_vertexs_facet_indices( iV );
+            // Initialize output
+            Matrix< DDRMat > tNormal( tDim, 1, 0.0 );
+
+            // Get the facets connected to this vertex
+            Vector< moris_index > tVertexCellNeighbors = this->get_vertexs_facet_indices( aVertexIndex );
             auto const            tNumNeighbors        = static_cast< moris::size_t >( tVertexCellNeighbors.size() );
-            tNormal.fill( 0.0 );    // reset the current normal to zero for each vertex normal calculation
 
             // compute the normal as the weighted average of the facet normals of the neighboring facets
             for ( moris::size_t iVN = 0; iVN < tNumNeighbors; iVN++ )
             {
                 int const tFacetIndex = tVertexCellNeighbors( iVN );
-                tNormal += tFacetNormals.get_column( tFacetIndex ) * tFacetMeasure( tFacetIndex );
+                tNormal += this->get_facet_normal( tFacetIndex ) * this->compute_facet_measure( tFacetIndex );
             }
-            tVertexNormals.set_column( iV, tNormal / norm( tNormal ) );
+            return tNormal / norm( tNormal );
         }
-
-        return tVertexNormals;
     }
 
     // --------------------------------------------------------------------------------------------------------------
