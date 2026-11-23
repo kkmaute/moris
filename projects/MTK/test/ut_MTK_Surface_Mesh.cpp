@@ -11,7 +11,7 @@
 #include "paths.hpp"    // for moris root
 #include "catch.hpp"
 #include "fn_check_equal.hpp"
-#include "cl_MTK_Surface_Mesh.hpp"
+#include "cl_MTK_Surface_Mesh_QI.hpp"
 #include "fn_MTK_Load_External_Surface_Mesh.hpp"
 #include "cl_Communication_Tools.hpp"
 
@@ -39,10 +39,11 @@ namespace moris::mtk
         Vector< real >                  tMeasureExpected = { 2.13600094, 1.06066017, 0.79056942, 1.25000000 };
 
         // load a surface mesh from file
-        std::string    tFilePath = tMorisRoot + "/projects/GEN/test/data/triangle_sensitivity_oblique.obj";
-        Vector< real > tOffsets  = { 0.0, 0.0 };
-        Vector< real > tScales   = { 1.0, 1.0 };
-        Surface_Mesh   tSurfaceMesh( load_vertices_from_object_file( tFilePath, tOffsets, tScales ), load_facets_from_object_file( tFilePath ) );
+        std::string     tFilePath = tMorisRoot + "/projects/GEN/test/data/triangle_sensitivity_oblique.obj";
+        Vector< real >  tOffsets  = { 0.0, 0.0 };
+        Vector< real >  tScales   = { 1.0, 1.0 };
+        Surface_Mesh    tSurfaceMesh( load_vertices_from_object_file( tFilePath, tOffsets, tScales ), load_facets_from_object_file( tFilePath ) );
+        Surface_Mesh_QI tSurfaceMeshQI( tSurfaceMesh );
 
         SECTION( "Basic functionality and sensitivities" )
         {
@@ -71,7 +72,7 @@ namespace moris::mtk
             Matrix< DDRMat > tFacetCenters  = tSurfaceMesh.compute_facet_centroids();
 
             // Compute the nodal and global shape diameter
-            Vector< real > tNodalShapeDiameter = tSurfaceMesh.compute_raycast_shape_diameter( tAgglom, tRaycastConeAngle, tNumRays, 1 );
+            Vector< real > tNodalShapeDiameter = tSurfaceMeshQI.compute_raycast_shape_diameter( tAgglom, tRaycastConeAngle, tNumRays, 1 );
 
             // Setup perturbation matrix for FD
             Matrix< DDRMat > tPerturbation( 2, 1, 0.0 );
@@ -105,12 +106,12 @@ namespace moris::mtk
                     Matrix< DDRMat > tMeasureSens = tSurfaceMesh.compute_dfacet_measure_dvertex( iF, iV );
 
                     // Compute different shape diameters and their sensitivities. Have to recompute the forward solve as it stores intermediate values that are needed for the sensitivity computations. Yes this is expensive, but it's just a test to verify the sensitivities are correct.
-                    real             tRaycastGlobalDiameter   = tSurfaceMesh.compute_global_shape_diameter_raycast( tAgglom, tRaycastConeAngle, tNumRays, (uint)1 );
-                    Matrix< DDRMat > tRaycastDiameterSens     = tSurfaceMesh.compute_ddiameter_dvertex( iV );
-                    real             tInscribedGlobalDiameter = tSurfaceMesh.compute_global_shape_diameter_inscribed_circle( tAgglom, tInscribedConeAngle, tRelativeChord, tNumSamples );
-                    Matrix< DDRMat > tInscribedDiameterSens   = tSurfaceMesh.compute_ddiameter_dvertex( iV );
-                    real             tShortestGlobalDiameter  = tSurfaceMesh.compute_global_shape_diameter_shortest_distance( tAgglom, tShortestConeAngle, tNumSamples );
-                    Matrix< DDRMat > tShortestDiameterSens    = tSurfaceMesh.compute_ddiameter_dvertex( iV );
+                    real             tRaycastGlobalDiameter   = tSurfaceMeshQI.compute_global_shape_diameter_raycast( tAgglom, tRaycastConeAngle, tNumRays, (uint)1 );
+                    Matrix< DDRMat > tRaycastDiameterSens     = tSurfaceMeshQI.compute_ddiameter_dvertex( iV );
+                    real             tInscribedGlobalDiameter = tSurfaceMeshQI.compute_global_shape_diameter_inscribed_circle( tAgglom, tInscribedConeAngle, tRelativeChord, tNumSamples );
+                    Matrix< DDRMat > tInscribedDiameterSens   = tSurfaceMeshQI.compute_ddiameter_dvertex( iV );
+                    real             tShortestGlobalDiameter  = tSurfaceMeshQI.compute_global_shape_diameter_shortest_distance( tAgglom, tShortestConeAngle, tNumSamples );
+                    Matrix< DDRMat > tShortestDiameterSens    = tSurfaceMeshQI.compute_ddiameter_dvertex( iV );
 
                     // Check global shape diameter
                     CHECK( tRaycastGlobalDiameter == Approx( tRaycastDiameterExpected ) );
@@ -126,9 +127,9 @@ namespace moris::mtk
                         Matrix< DDRMat > tNormalPlus    = tSurfaceMesh.get_facet_normal( iF );
                         Matrix< DDRMat > tCenterPlus    = tSurfaceMesh.compute_facet_centroid( iF );
                         real             tMeasurePlus   = tSurfaceMesh.compute_facet_measure( iF );
-                        real             tRaycastPlus   = tSurfaceMesh.compute_global_shape_diameter_raycast( tAgglom, tRaycastConeAngle, tNumRays, 1 );
-                        real             tInscribedPlus = tSurfaceMesh.compute_global_shape_diameter_inscribed_circle( tAgglom, tInscribedConeAngle, tRelativeChord, tNumSamples );
-                        real             tShortestPlus  = tSurfaceMesh.compute_global_shape_diameter_shortest_distance( tAgglom, tShortestConeAngle, tNumSamples );
+                        real             tRaycastPlus   = tSurfaceMeshQI.compute_global_shape_diameter_raycast( tAgglom, tRaycastConeAngle, tNumRays, 1 );
+                        real             tInscribedPlus = tSurfaceMeshQI.compute_global_shape_diameter_inscribed_circle( tAgglom, tInscribedConeAngle, tRelativeChord, tNumSamples );
+                        real             tShortestPlus  = tSurfaceMeshQI.compute_global_shape_diameter_shortest_distance( tAgglom, tShortestConeAngle, tNumSamples );
 
                         // Perturb negatively
                         tPerturbation( iDim ) = -tEps;
@@ -136,9 +137,9 @@ namespace moris::mtk
                         Matrix< DDRMat > tNormalMinus    = tSurfaceMesh.get_facet_normal( iF );
                         Matrix< DDRMat > tCenterMinus    = tSurfaceMesh.compute_facet_centroid( iF );
                         real             tMeasureMinus   = tSurfaceMesh.compute_facet_measure( iF );
-                        real             tRaycastMinus   = tSurfaceMesh.compute_global_shape_diameter_raycast( tAgglom, tRaycastConeAngle, tNumRays, 1 );
-                        real             tInscribedMinus = tSurfaceMesh.compute_global_shape_diameter_inscribed_circle( tAgglom, tInscribedConeAngle, tRelativeChord, tNumSamples );
-                        real             tShortestMinus  = tSurfaceMesh.compute_global_shape_diameter_shortest_distance( tAgglom, tShortestConeAngle, tNumSamples );
+                        real             tRaycastMinus   = tSurfaceMeshQI.compute_global_shape_diameter_raycast( tAgglom, tRaycastConeAngle, tNumRays, 1 );
+                        real             tInscribedMinus = tSurfaceMeshQI.compute_global_shape_diameter_inscribed_circle( tAgglom, tInscribedConeAngle, tRelativeChord, tNumSamples );
+                        real             tShortestMinus  = tSurfaceMeshQI.compute_global_shape_diameter_shortest_distance( tAgglom, tShortestConeAngle, tNumSamples );
 
                         // Reset perturbation
                         tPerturbation( iDim ) = 0.0;
@@ -448,15 +449,15 @@ namespace moris::mtk
                 real tValue = 0.05 + iTest * 0.05;
 
                 // Compute analytic value and sensitivity
-                real tAgglomeratedValue        = tSurfaceMesh.tanh_clip( tValue, tAgglom, tDummy );
-                real tDAgglomeratedValueDValue = tSurfaceMesh.dtanh_clip( tValue, tAgglom, tDummy );
+                real tAgglomeratedValue        = tSurfaceMeshQI.tanh_clip( tValue, tAgglom, tDummy );
+                real tDAgglomeratedValueDValue = tSurfaceMeshQI.dtanh_clip( tValue, tAgglom, tDummy );
 
                 // Finite difference sensitivity
                 real tValuePlus             = tValue + tEps;
-                real tAgglomeratedValuePlus = tSurfaceMesh.tanh_clip( tValuePlus, tAgglom, tDummy );
+                real tAgglomeratedValuePlus = tSurfaceMeshQI.tanh_clip( tValuePlus, tAgglom, tDummy );
 
                 real tValueMinus             = tValue - tEps;
-                real tAgglomeratedValueMinus = tSurfaceMesh.tanh_clip( tValueMinus, tAgglom, tDummy );
+                real tAgglomeratedValueMinus = tSurfaceMeshQI.tanh_clip( tValueMinus, tAgglom, tDummy );
 
                 real tDForward  = ( tAgglomeratedValuePlus - tAgglomeratedValue ) / tEps;
                 real tDBackward = ( tAgglomeratedValue - tAgglomeratedValueMinus ) / tEps;
@@ -468,15 +469,15 @@ namespace moris::mtk
                 CHECK( tDAgglomeratedValueDValue == Approx( tDCentral ) );
 
                 // Compute analytic sensitivity
-                tAgglomeratedValue        = tSurfaceMesh.max_clip( tValue, tAgglom, tDummy );
-                tDAgglomeratedValueDValue = tSurfaceMesh.dmax_clip( tValue, tAgglom, tDummy );
+                tAgglomeratedValue        = tSurfaceMeshQI.max_clip( tValue, tAgglom, tDummy );
+                tDAgglomeratedValueDValue = tSurfaceMeshQI.dmax_clip( tValue, tAgglom, tDummy );
 
                 // Finite difference sensitivity
                 tValuePlus             = tValue + tEps;
-                tAgglomeratedValuePlus = tSurfaceMesh.max_clip( tValuePlus, tAgglom, tDummy );
+                tAgglomeratedValuePlus = tSurfaceMeshQI.max_clip( tValuePlus, tAgglom, tDummy );
 
                 tValueMinus             = tValue - tEps;
-                tAgglomeratedValueMinus = tSurfaceMesh.max_clip( tValueMinus, tAgglom, tDummy );
+                tAgglomeratedValueMinus = tSurfaceMeshQI.max_clip( tValueMinus, tAgglom, tDummy );
 
                 tDForward  = ( tAgglomeratedValuePlus - tAgglomeratedValue ) / tEps;
                 tDBackward = ( tAgglomeratedValue - tAgglomeratedValueMinus ) / tEps;
