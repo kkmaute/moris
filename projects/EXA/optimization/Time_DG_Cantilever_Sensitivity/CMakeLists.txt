@@ -99,7 +99,7 @@ if(MORIS_HAVE_PARALLEL_TESTS)
     list(APPEND DG_PROCESS_COUNTS 2)
 endif()
 foreach(PROCS ${DG_PROCESS_COUNTS})
-    foreach(CASE SensitivityLinear SensitivityNonlinear)
+    foreach(CASE SensitivityLinear SensitivityNonlinear SensitivitySingleSlab)
         set(DG_CASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/runs/$<CONFIG>/${CASE}-${PROCS}")
         # Expand $<CONFIG> when creating the test working directory.
         file(GENERATE OUTPUT "${DG_CASE_DIRECTORY}/.moris-test-directory" CONTENT "")

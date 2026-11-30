@@ -29,6 +29,11 @@ dV/dh=3, dV/drho=0. Both nonlinear and linear cases use identical meshes,
 loads, time slabs and solver tolerances. The adjoint differentiates the two
 preceding displacement slab dependencies of reconstructed velocity.
 
+The linear single-slab case uses the same mesh, load, final time and gradient
+tolerances. It checks differentiation from prescribed rest when no preceding
+solved slab needs an adjoint carry. All three cases run on one and, when
+parallel tests are enabled, two MPI ranks.
+
 
 The companion @ref exa_time_dg_cantilever forward example remains under
 projects/EXA/structure/dynamics/Time_DG_Cantilever and checks analytical fields.

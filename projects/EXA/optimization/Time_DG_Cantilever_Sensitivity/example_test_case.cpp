@@ -27,10 +27,10 @@ int fn_WRK_Workflow_Main_Interface( int argc, char* argv[] );
 
 namespace
 {
-    void run( bool aNonlinear )
+    void run( bool aNonlinear, uint aTimeSteps = 6 )
     {
         gDGNonlinear                = aNonlinear;
-        gDGTimeSteps                = 6;
+        gDGTimeSteps                = aTimeSteps;
         gDGFinalTime                = 0.3;
         gDGBeamHeight               = 0.43;
         gDGDensity                  = 1.0;
@@ -125,5 +125,14 @@ TEST_CASE( "Time DG linear cantilever sensitivities", "[DGSensitivityLinear]" )
 TEST_CASE( "Time DG nonlinear cantilever sensitivities", "[DGSensitivityNonlinear]" )
 {
     run( true );
+    check_sensitivities();
+}
+
+// One linear DG slab starts from prescribed rest, so no preceding solved slab
+// consumes an adjoint carry. Check geometric/material gradients against FD to
+// retain the initial-state terms when the unused carry assembly is omitted.
+TEST_CASE( "Time DG single-slab cantilever sensitivities", "[DGSensitivitySingleSlab]" )
+{
+    run( false, 1 );
     check_sensitivities();
 }

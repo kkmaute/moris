@@ -176,12 +176,21 @@ void Monolithic_Time_Solver::solve_implicit_DqDs(
 
         mSolverInterface->postmultiply_implicit_dQds();
 
-        // The complete adjoint (including every NLBGS subsystem) is now available.
-        // Keep the current slab's states/time and use lambda_n before advancing history.
-        // Restore all fields after the last subsystem selected only its own DOFs.
+        // Restore all fields after the last NLBGS subsystem selected only its
+        // own DOFs, including when no preceding adjoint solve remains.
         mSolverInterface->set_requested_dof_types( tDofTypeUnion );
-        aAdjointTimeCoupling.vec_put_scalar( 0.0 );
-        mSolverInterface->assemble_additional_DqDs_RHS_contribution( &aAdjointTimeCoupling, false );
+
+        // The stop state is prescribed and has no adjoint solve. Its carry has
+        // no consumer; retain the current slab's dQ/ds accumulation above, but
+        // assemble a carry only for an earlier solved slab. Use the complete
+        // adjoint before advancing history to preserve multislab DG coupling.
+        if ( Ik > tStopTimeStepIndex + 1 )
+        {
+            Tracer tCarryTracer( "TimeSolverAlgorithm", "Monolithic", "AssembleAdjointTimeCoupling" );
+
+            aAdjointTimeCoupling.vec_put_scalar( 0.0 );
+            mSolverInterface->assemble_additional_DqDs_RHS_contribution( &aAdjointTimeCoupling, false );
+        }
 
         aFullAdjointVector( 1 )->vec_plus_vec( 1.0, *( aFullAdjointVector( 0 ) ), 0.0 );
     }
