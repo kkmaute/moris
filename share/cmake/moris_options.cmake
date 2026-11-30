@@ -29,6 +29,10 @@ option(MORIS_USE_LTO "Use LTO optimization." ON)
 
 option(MORIS_HAVE_DEBUG "Use the debug version of the code." OFF)
 
+option(MORIS_LOGGER_PRINT_TIME "Report CPU timing for logger scopes." OFF)
+option(MORIS_LOGGER_PRINT_WALL_TIME "Report elapsed wall timing for logger scopes." OFF)
+option(MORIS_LOGGER_PRINT_MEMORY_USAGE "Report peak and current resident memory in the logger." OFF)
+
 option(MORIS_USE_VALGRIND "Use valgrind to run tests." OFF)
 
 option(MORIS_USE_MATRIX_FILL "Fill matrices by default with NANs or MaxValues." OFF)

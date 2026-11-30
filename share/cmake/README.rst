@@ -80,6 +80,26 @@ project flags. Single-configuration builds default to Release unless a build
 type is supplied. ``MORIS_HAVE_SYMBOLIC`` retains its Debug selection;
 ``MORIS_HAVE_DEBUG`` independently controls MORIS runtime checks.
 
+Logger reporting can be selected independently with
+``MORIS_LOGGER_PRINT_TIME`` (CPU time), ``MORIS_LOGGER_PRINT_WALL_TIME``
+(elapsed wall time), and ``MORIS_LOGGER_PRINT_MEMORY_USAGE`` (resident memory).
+All three default to ``OFF``. To enable all reporting in an existing build::
+
+    cmake -S . -B build_opt \
+        -DMORIS_LOGGER_PRINT_TIME=ON \
+        -DMORIS_LOGGER_PRINT_WALL_TIME=ON \
+        -DMORIS_LOGGER_PRINT_MEMORY_USAGE=ON
+    cmake --build build_opt --parallel 4
+
+These are compile-time settings; rebuild after changing them. They propagate to
+input plugins and installed consumers through the build's public definitions.
+Memory output distinguishes process peak RSS from sampled current RSS and
+reports totals and rank extrema in MiB (the output label is ``MB``). The total
+peak is the sum of rank-local high-water marks, which need not occur together.
+Reporting adds MPI reductions and output overhead; keep the settings identical
+when comparing performance measurements. CTest's overall test durations remain
+available with these options disabled.
+
 ``MORIS_USE_LTO`` uses CMake's IPO capability check and compiler-specific tools
 for optimized configurations. Static libraries remain position-independent
 because input-file plugins can link them. MPI remains a build dependency in

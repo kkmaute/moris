@@ -39,7 +39,12 @@ def main():
             list(TRANSFORM MORIS_DEFINITIONS REPLACE "^-D" "")
             add_compile_definitions(${MORIS_DEFINITIONS}
                 MORIS_TEST_EXPECT_BLAS=$<BOOL:${MORIS_USE_EIGEN_BLAS}>
-                MORIS_TEST_EXPECT_DEBUG_THRESHOLD=$<AND:$<CONFIG:Debug>,$<BOOL:${MORIS_USE_EIGEN_BLAS}>>)
+                MORIS_TEST_EXPECT_DEBUG_THRESHOLD=$<AND:$<CONFIG:Debug>,$<BOOL:${MORIS_USE_EIGEN_BLAS}>>
+                MORIS_TEST_EXPECT_CPU_TIME=$<BOOL:${MORIS_LOGGER_PRINT_TIME}>
+                MORIS_TEST_EXPECT_WALL_TIME=$<BOOL:${MORIS_LOGGER_PRINT_WALL_TIME}>
+                MORIS_TEST_EXPECT_MEMORY=$<BOOL:${MORIS_LOGGER_PRINT_MEMORY_USAGE}>)
+            include_directories("${MORIS_CMAKE_DIR}/../../projects/MRS/COR/src"
+                "${MORIS_CMAKE_DIR}/../../projects/MRS/IOS/src")
             include("${MORIS_CMAKE_DIR}/moris_compiler.cmake")
             include("${MORIS_CMAKE_DIR}/utilities/dynamic_link_input.cmake")
             if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE STREQUAL EXPECTED_CONFIG)
@@ -76,6 +81,15 @@ def main():
             #error Native Eigen product threshold must be preserved
             #endif
         '''))
+        (source / "logger_contract.hpp").write_text(textwrap.dedent('''
+            #include "Log_Constants.hpp"
+            static_assert(LOGGER_PRINT_TIME == MORIS_TEST_EXPECT_CPU_TIME,
+                "Incorrect logger CPU timing configuration");
+            static_assert(LOGGER_PRINT_WALL_TIME == MORIS_TEST_EXPECT_WALL_TIME,
+                "Incorrect logger wall timing configuration");
+            static_assert(LOGGER_PRINT_MEMORY_USAGE == MORIS_TEST_EXPECT_MEMORY,
+                "Incorrect logger memory configuration");
+        '''))
         (source / "consumer").mkdir()
         (source / "consumer/CMakeLists.txt").write_text(textwrap.dedent('''
             add_library(external_consumer OBJECT consumer.cpp)
@@ -91,22 +105,24 @@ def main():
         (source / "payload.cpp").write_text(textwrap.dedent('''
             #include <optional>
             #include "backend_contract.hpp"
+            #include "logger_contract.hpp"
             #if USER_CMAKE_FLAG != 7 || USER_MORIS_FLAG != 11
             #error Missing user-supplied compiler flags
             #endif
             int payload = 40;
             int value() { return std::optional<int>(payload).value() + 2; }
         '''))
-        (source / "plugin.cpp").write_text('#include "backend_contract.hpp"\n#include "extra.hpp"\n#include <mpi.h>\nint plugin_value() { return value(); }\n')
+        (source / "plugin.cpp").write_text('#include "backend_contract.hpp"\n#include "logger_contract.hpp"\n#include "extra.hpp"\n#include <mpi.h>\nint plugin_value() { return value(); }\n')
         (source / "main.cpp").write_text('int plugin_value();\nint main() { return plugin_value() == 42 ? 0 : 1; }\n')
         cases = [
             ("debug", "Debug", ["-DCMAKE_BUILD_TYPE=Debug", "-DMORIS_USE_LTO=OFF"]),
-            ("debug-native-eigen", "Debug", ["-DCMAKE_BUILD_TYPE=Debug", "-DMORIS_USE_LTO=OFF", "-DMORIS_USE_EIGEN_BLAS=OFF"]),
-            ("symbolic", "Debug", ["-DMORIS_HAVE_SYMBOLIC=ON", "-DMORIS_HAVE_SYMBOLIC_STRONG=ON"]),
-            ("release-ipo", "Release", ["-DCMAKE_BUILD_TYPE=Release", "-DMORIS_USE_LTO=ON"]),
+            ("debug-native-eigen", "Debug", ["-DCMAKE_BUILD_TYPE=Debug", "-DMORIS_USE_LTO=OFF", "-DMORIS_USE_EIGEN_BLAS=OFF", "-DMORIS_LOGGER_PRINT_TIME=ON"]),
+            ("symbolic", "Debug", ["-DMORIS_HAVE_SYMBOLIC=ON", "-DMORIS_HAVE_SYMBOLIC_STRONG=ON", "-DMORIS_LOGGER_PRINT_WALL_TIME=ON"]),
+            ("release-ipo", "Release", ["-DCMAKE_BUILD_TYPE=Release", "-DMORIS_USE_LTO=ON", "-DMORIS_LOGGER_PRINT_MEMORY_USAGE=ON"]),
         ]
         if shutil.which("ninja"):
-            cases.append(("multi-config", "Release", ["-G", "Ninja Multi-Config", "-DMORIS_USE_LTO=OFF"]))
+            cases.append(("multi-config", "Release", ["-G", "Ninja Multi-Config", "-DMORIS_USE_LTO=OFF",
+                "-DMORIS_LOGGER_PRINT_TIME=ON", "-DMORIS_LOGGER_PRINT_WALL_TIME=ON", "-DMORIS_LOGGER_PRINT_MEMORY_USAGE=ON"]))
         for name, config, options in cases:
             build = root / name
             run(cmake, "-S", str(source), "-B", str(build),
@@ -117,7 +133,12 @@ def main():
             run(cmake, "--build", str(build), "--config", config, "--parallel", "2")
             executable = build / config / "check" if name == "multi-config" else build / "check"
             run(str(executable))
-    print("Compiler flags, C++17, PIC, IPO, configurations, and plugin include checks passed.")
+            if name == "release-ipo":
+                # Reusing a cache must remove reporting definitions when disabled.
+                run(cmake, "-S", str(source), "-B", str(build), "-DMORIS_LOGGER_PRINT_MEMORY_USAGE=OFF")
+                run(cmake, "--build", str(build), "--config", config, "--parallel", "2")
+                run(str(executable))
+    print("Compiler flags, C++17, PIC, IPO, configurations, logger options, and plugin include checks passed.")
 
 
 if __name__ == "__main__":
