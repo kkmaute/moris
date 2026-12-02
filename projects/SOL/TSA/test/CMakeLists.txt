@@ -8,7 +8,7 @@ include_directories(TSA_Test_Proxy)
 # Sources.
 set(TEST_SOURCES
     cl_TSA_Time_Solver_Tests.cpp cl_TSA_Time_Solver_Staggered_Tests.cpp
-    TSA_Test_Proxy/cl_TSA_Solver_Interface_Proxy.cpp
+    UT_TSA_Sensitivity_Ownership.cpp TSA_Test_Proxy/cl_TSA_Solver_Interface_Proxy.cpp
     TSA_Test_Proxy/cl_TSA_Solver_Interface_Proxy2.cpp test_main.cpp
 )
 
@@ -28,3 +28,21 @@ set_target_properties(${TSA_TEST} PROPERTIES OUTPUT_NAME ${TSA_TEST}${EXE_EXT})
 
 # Register tests for the configured MPI process counts.
 moris_register_unit_tests(${TSA_TEST} ${MORIS_TEST_PROCS})
+
+# PETSc cannot be initialized again after finalization; keep this ownership
+# regression separate from tests that may manage another PETSc session.
+if(MORIS_HAVE_PETSC)
+    set(sensitivity_process_counts 1)
+    if(MORIS_HAVE_PARALLEL_TESTS)
+        set(sensitivity_process_counts ${MORIS_TEST_PROCS})
+    endif()
+    foreach(procs IN LISTS sensitivity_process_counts)
+        add_test(NAME TSA-PETSc-Sensitivity-test-${procs}-procs
+                 COMMAND ${MORIS_EXECUTE_COMMAND} -n ${procs} ${VALGRIND} ${VALGRIND_OPTIONS}
+                         $<TARGET_FILE:${TSA_TEST}> "[SensitivityOwnershipPETSc]"
+        )
+        set_tests_properties(
+            TSA-PETSc-Sensitivity-test-${procs}-procs PROPERTIES PROCESSORS ${procs}
+        )
+    endforeach()
+endif()
