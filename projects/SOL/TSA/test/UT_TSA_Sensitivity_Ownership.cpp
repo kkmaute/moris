@@ -106,9 +106,12 @@ namespace moris::tsa
                     Matrix< DDRMat > tValues;
                     tVector->extract_copy( tValues );
                     REQUIRE( tValues.n_cols() == mInput.mColumns );
-                    for ( uint i = 0; i < tValues.numel(); ++i )
+                    for ( uint j = 0; j < tValues.n_cols(); ++j )
                     {
-                        CHECK( tValues( i ) == 0.0 );
+                        for ( uint i = 0; i < tValues.n_rows(); ++i )
+                        {
+                            CHECK( tValues( i, j ) == 0.0 );
+                        }
                     }
 
                     // The next call must clear all state from this invocation.
