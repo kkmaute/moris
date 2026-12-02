@@ -136,7 +136,10 @@ namespace moris::fem
         real tM = tMLeader * tMFollower;
 
         // skip computing residual if selection property is zero
-        if ( std::abs( tM ) < MORIS_REAL_EPS ) return;
+        if ( std::abs( tM ) < MORIS_REAL_EPS )
+        {
+            return;
+        }
 
         // evaluate average traction
         real tTraction =
@@ -227,7 +230,10 @@ namespace moris::fem
             tM = tPropSelect->val()( 0 );
 
             // skip computing residual if projection matrix is zero
-            if ( std::abs( tM ) < MORIS_REAL_EPS ) return;
+            if ( std::abs( tM ) < MORIS_REAL_EPS )
+            {
+                return;
+            }
         }
 
         // evaluate temperature jump

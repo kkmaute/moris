@@ -271,7 +271,7 @@ void MultiVector_PETSc::dirichlet_BC_vector(
     // to those rows can originate anywhere. Exchange only the constrained IDs.
     int tNumRanks = 0;
     MPI_Comm_size( PETSC_COMM_WORLD, &tNumRanks );
-    int tLocalCount = static_cast< int >( tConstraintIds.numel() );
+    int                tLocalCount = static_cast< int >( tConstraintIds.numel() );
     std::vector< int > tCounts( tNumRanks );
     std::vector< int > tOffsets( tNumRanks, 0 );
     MPI_Allgather( &tLocalCount, 1, MPI_INT, tCounts.data(), 1, MPI_INT, PETSC_COMM_WORLD );
