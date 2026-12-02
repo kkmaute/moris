@@ -55,7 +55,9 @@ endif()
 if(NOT TARGET ${MORIS}::armadillo)
     set(MORIS_ARMADILLO_TPLS ${ACML_LAPACK_MKL} "arpack")
 
-    add_library(${MORIS}::armadillo STATIC IMPORTED GLOBAL)
+    # find_library may select either an archive or a shared library. Declaring
+    # a .so STATIC suppresses its directory from installed runtime paths.
+    add_library(${MORIS}::armadillo UNKNOWN IMPORTED GLOBAL)
 
     foreach(TPL ${MORIS_ARMADILLO_TPLS})
         include(${TPL}_new)

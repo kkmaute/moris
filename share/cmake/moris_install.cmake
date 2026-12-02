@@ -3,10 +3,6 @@
 
 # Export the public MORIS configuration and shared definitions.
 # Component packages retain their existing names and installation directories.
-# Target to catch general moris properties
-add_library(${MORIS}_general INTERFACE)
-target_compile_definitions(${MORIS}_general INTERFACE ${MORIS_DEFINITIONS})
-target_compile_features(${MORIS}_general INTERFACE cxx_std_17)
 
 # Needed for the following macros
 include(CMakePackageConfigHelpers)

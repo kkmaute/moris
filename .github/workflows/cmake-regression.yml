@@ -22,9 +22,12 @@ jobs:
         run: python -m pip install cmakelang==0.6.13
       - name: Check CMake formatting
         run: python share/cmake/tests/check_format.py
+      - name: Install MPI consumer-test dependency
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libopenmpi-dev
       - name: Run dependency-light regression tests
         run: |
           python share/cmake/tests/test_build_configuration.py
+          python share/cmake/tests/test_dense_library_imports.py
           python share/cmake/tests/test_shared_library.py
           python share/cmake/tests/test_external_input.py
           python share/cmake/tests/test_module_selection.py
@@ -32,3 +35,5 @@ jobs:
           python share/cmake/tests/test_runtime_configuration.py
           python share/cmake/tests/test_test_registration.py
           python share/cmake/tests/test_example_isolation.py
+          python share/cmake/tests/test_linalg_coverage.py
+          python share/cmake/tests/test_mpi_configuration.py

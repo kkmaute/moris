@@ -42,6 +42,7 @@ set(MORIS_COMPILE_DEFINITIONS "${MORIS_DEFINITIONS}")
 # use the unprefixed copy so older CMake versions handle them consistently.
 list(TRANSFORM MORIS_DEFINITIONS PREPEND "-D")
 add_compile_definitions(${MORIS_COMPILE_DEFINITIONS})
+include("${MORIS_CMAKE_DIR}/moris_configuration.cmake")
 include_directories(${MORIS_INCDIRS})
 set(EXECUTABLE "${MORIS}.exe")
 set(EXE_EXT ".exe")

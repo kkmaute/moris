@@ -121,6 +121,9 @@
     "UT_LINALG_Backend_Parity.cpp",
     "UT_LINALG_Function_Edges.cpp"
   ],
+  "fn_join_vert.hpp": [
+    "fn_join_vert.cpp"
+  ],
   "fn_linsolve.hpp": [
     "cl_Matrix.cpp",
     "fn_linsolve.cpp",
@@ -138,6 +141,9 @@
     "fn_lu.cpp",
     "UT_LINALG_Backend_Parity.cpp",
     "UT_LINALG_Function_Edges.cpp"
+  ],
+  "fn_mat_to_vec.hpp": [
+    "fn_mat_to_vec.cpp"
   ],
   "fn_max.hpp": [
     "UT_LINALG_Backend_Parity.cpp",

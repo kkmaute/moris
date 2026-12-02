@@ -13,6 +13,7 @@
 # #########################################################
 @PACKAGE_INIT@
 set(_moris_package_prefix "${PACKAGE_PREFIX_DIR}")
+include("${_moris_package_prefix}/@CONFIG_INSTALL_DIR@/@MORIS@/@MORIS@Targets.cmake")
 
 # Resolve the imported target referenced by libraries built with OpenMP.
 if(@MORIS_USE_OPENMP@)
@@ -91,7 +92,6 @@ set(@MORIS@_FOUND TRUE)
 check_required_components(@MORIS@)
 
 # Get general moris properties target
-include("@PACKAGE_CONFIG_INSTALL_DIR@/@MORIS@/@MORIS@Targets.cmake")
 list(INSERT @MORIS@_LIBRARIES 0 @MORIS@_general)
 
 # Create target for all built moris subpackages

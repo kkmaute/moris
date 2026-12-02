@@ -8,6 +8,7 @@ selection or installation rules:
 * ``moris_options.cmake`` declares the public cache options and their defaults.
 * ``moris_paths.cmake`` defines the established build and installation layout.
 * ``moris_features.cmake`` validates numerical backends and defines feature macros.
+* ``moris_configuration.cmake`` publishes the common public header configuration.
 * ``moris_compiler.cmake`` handles C++17, warnings, PIC, IPO/LTO, and instrumentation.
 * ``moris_runtime.cmake`` locates the runtime libraries needed by existing TPLs.
 * ``moris_packages.cmake`` selects modules, tests, examples, and Valgrind commands.
@@ -65,6 +66,12 @@ components; omitting COMPONENTS imports all installed library packages. Missing
 required components fail discovery, while missing OPTIONAL_COMPONENTS are allowed.
 Repeated lookups may add components. Executables and examples are not advertised
 as installed library components.
+
+Direct component targets and ``moris::all_libs`` propagate the same public
+configuration, including identifier types, runtime checks, backend ABI settings,
+and logger reporting. Header-only components carry these requirements too.
+Consumers may use ``project(Client LANGUAGES CXX)``; MPI discovery requests C
+support only when C is enabled in that project.
 
 Build compatibility
 -------------------
@@ -218,11 +225,19 @@ the examples alias. The package-configuration test builds and runs relocated
 static/shared consumers with OpenMP off and on, including cyclic dependencies,
 repeated lookups, and missing required/optional components. Its OpenMP cases
 require a compiler with OpenMP support.
+It checks public configuration propagation through standalone components,
+header-only targets, namespaced component targets, and ``moris::all_libs``.
 It also checks profiling requirements using a small stand-in library by default;
 set ``MORIS_TEST_GPERFTOOLS_PREFIX`` to an installed gperftools prefix to exercise
 the real profiler. The runtime test covers explicit prefixes, cache changes,
 Intel/non-Intel discovery, and absence of directory-wide link requirements.
 The registration test covers serial/MPI transitions and CTest processor counts.
+The MPI wrapper regression additionally needs an installed MPI C/C++ development
+package. It compiles and links real CXX-only and C/CXX clients, with both new
+and previously imported MPI targets::
+
+    python3 share/cmake/tests/test_mpi_configuration.py
+
 The example-isolation test checks that listing EXA cases preserves existing
 files, cleanup removes only named per-rank Exodus/HDF5 outputs, and isolated
 single/multi-config runs load both input libraries and their callbacks through

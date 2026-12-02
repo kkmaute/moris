@@ -4,6 +4,7 @@
 """Build and consume relocated component packages in static/shared and OpenMP modes."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -53,7 +54,10 @@ def main():
             set(CONFIG_INSTALL_DIR share)
             set(LIB_INSTALL_DIR lib)
             set(EXE_INSTALL_DIR bin)
-            set(MORIS_SOURCE_DIRS XTK CNT)
+            set(MORIS_SOURCE_DIRS XTK CNT COR)
+            include("${MORIS_CMAKE_DIR}/moris_options.cmake")
+            include("${MORIS_CMAKE_DIR}/moris_features.cmake")
+            include("${MORIS_CMAKE_DIR}/moris_configuration.cmake")
             include("${MORIS_CMAKE_DIR}/utilities/moris_shared.cmake")
             include("${MORIS_CMAKE_DIR}/utilities/moris_package.cmake")
             if(MORIS_USE_OPENMP)
@@ -69,6 +73,9 @@ def main():
                 set(${component}_CONFIG_BUILD_DIR "${CONFIG_BUILD_DIR}/${component}")
                 set(${component}_CONFIG_INSTALL_DIR "share/${component}")
                 moris_add_module(${component}-lib ${component}_TARGET ${component}.cpp)
+                target_include_directories(${${component}_TARGET} PUBLIC
+                    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/headers>"
+                    "$<INSTALL_INTERFACE:include>")
                 target_link_libraries(${${component}_TARGET} PUBLIC moris::gperftools)
                 if(MORIS_USE_OPENMP)
                     target_link_libraries(${${component}_TARGET} PUBLIC OpenMP::OpenMP_CXX)
@@ -80,6 +87,17 @@ def main():
             target_link_libraries(${CNT_TARGET} PUBLIC XTK-lib)
             moris_install_component_package(XTK TARGET ${XTK_TARGET} DEPENDENCIES CNT-lib TPLS gperftools)
             moris_install_component_package(CNT TARGET ${CNT_TARGET} DEPENDENCIES XTK-lib TPLS gperftools)
+            # Header-only components need the public contract without depending
+            # on a compiled component that could supply it transitively.
+            set(COR_CONFIG_BUILD_DIR "${CONFIG_BUILD_DIR}/COR")
+            set(COR_CONFIG_INSTALL_DIR share/COR)
+            add_library(COR-lib INTERFACE)
+            target_include_directories(COR-lib INTERFACE
+                "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/headers>"
+                "$<INSTALL_INTERFACE:include>")
+            moris_install_component_package(COR TARGET COR-lib DEPENDENCIES TPLS)
+            install(TARGETS COR-lib EXPORT CORTargets)
+            install(EXPORT CORTargets DESTINATION share/COR)
             moris_finalize_shared_library()
             get_property(MORIS_INSTALLED_COMPONENTS GLOBAL PROPERTY MORIS_INSTALLED_COMPONENTS)
             get_property(MORIS_INSTALLED_COMPONENT_DIRS GLOBAL PROPERTY MORIS_INSTALLED_COMPONENT_DIRS)
@@ -87,19 +105,47 @@ def main():
                 "${CONFIG_BUILD_DIR}/moris/morisConfig.cmake"
                 INSTALL_DESTINATION share/moris PATH_VARS CONFIG_INSTALL_DIR)
             install(FILES "${CONFIG_BUILD_DIR}/moris/morisConfig.cmake" DESTINATION share/moris)
-            add_library(moris_general INTERFACE)
             install(TARGETS moris_general EXPORT morisTargets)
             install(EXPORT morisTargets DESTINATION share/moris)
+            install(DIRECTORY headers/ DESTINATION include)
             install(FILES "${MORIS_CMAKE_DIR}/find_modules/FindGperftools.cmake" DESTINATION share/find_modules)
             install(FILES "${MORIS_CMAKE_DIR}/find_wrappers/gperftools_new.cmake" DESTINATION share/find_wrappers)
             install(FILES "${MORIS_CMAKE_DIR}/utilities/moris_macros.cmake" DESTINATION share/utilities)
         ''')
-        write(source / "XTK.cpp", 'int cnt();\nint xtk() { return cnt() + 2; }\n')
+        repository = cmake_dir.parents[1]
+        for name in ("core.hpp", "common.hpp", "moris_typedefs.hpp"):
+            destination = source / "headers" / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(repository / "projects/MRS/COR/src" / name, destination)
+        shutil.copy2(repository / "projects/MRS/IOS/src/Log_Constants.hpp", source / "headers")
+        write(source / "headers/configuration.hpp", '''
+            #include "Log_Constants.hpp"
+            inline int configuration() {
+                int result = sizeof(moris::uint);
+                result += LOGGER_PRINT_TIME ? 8 : 0;
+                result += LOGGER_PRINT_WALL_TIME ? 16 : 0;
+                result += LOGGER_PRINT_MEMORY_USAGE ? 32 : 0;
+            #ifdef MORIS_HAVE_DEBUG
+                result += 64;
+            #endif
+                return result;
+            }
+            int library_configuration();
+        ''')
+        write(source / "XTK.cpp", '#include "configuration.hpp"\nint cnt();\nint xtk() { return cnt() + 2; }\nint library_configuration() { return configuration(); }\n')
         write(source / "CNT.cpp", 'int cnt() { return 40; }\n')
         consumer = root / "consumer"
         write(consumer / "CMakeLists.txt", '''
             cmake_minimum_required(VERSION 3.17)
             project(Consumer LANGUAGES CXX)
+            set(CMAKE_CXX_STANDARD 11)
+            if(ONLY_HEADER)
+                find_package(COR REQUIRED CONFIG)
+                add_executable(check_header header.cpp)
+                target_compile_definitions(check_header PRIVATE EXPECTED_CONFIG=${EXPECTED_CONFIG})
+                target_link_libraries(check_header PRIVATE COR-lib)
+                return()
+            endif()
             if(CHECK_MISSING)
                 find_package(moris REQUIRED COMPONENTS Missing)
                 message(FATAL_ERROR "Accepted missing required component")
@@ -119,10 +165,16 @@ def main():
             if(NOT TARGET moris::CNT OR NOT TARGET moris::XTK)
                 message(FATAL_ERROR "Repeated package lookup lost components")
             endif()
-            add_executable(check main.cpp)
-            target_link_libraries(check PRIVATE moris::all_libs)
+            # Each public entry point must carry the same header configuration.
+            foreach(entry IN ITEMS XTK-lib moris::XTK moris::all_libs)
+                string(REPLACE "::" "_" executable "check_${entry}")
+                add_executable(${executable} main.cpp)
+                target_compile_definitions(${executable} PRIVATE EXPECTED_CONFIG=${EXPECTED_CONFIG})
+                target_link_libraries(${executable} PRIVATE ${entry})
+            endforeach()
         ''')
-        write(consumer / "main.cpp", '#include <gperftools/profiler.h>\nint xtk();\nint main() { if (!ProfilerStart("consumer.prof")) return 2; ProfilerStop(); return xtk() == 42 ? 0 : 1; }\n')
+        write(consumer / "main.cpp", '#include <gperftools/profiler.h>\n#include "configuration.hpp"\nint xtk();\nint main() { if (!ProfilerStart("consumer.prof")) return 2; ProfilerStop(); return xtk() == 42 && configuration() == EXPECTED_CONFIG && library_configuration() == EXPECTED_CONFIG ? 0 : 1; }\n')
+        write(consumer / "header.cpp", '#include "configuration.hpp"\nint main() { return configuration() == EXPECTED_CONFIG ? 0 : 1; }\n')
         for shared in ("OFF", "ON"):
             for openmp in ("OFF", "ON"):
                 case = root / ("shared-" + shared + "-openmp-" + openmp)
@@ -131,16 +183,29 @@ def main():
                     "-DMORIS_CMAKE_DIR=" + str(cmake_dir),
                     "-DCMAKE_INSTALL_PREFIX=" + str(prefix),
                     "-DCMAKE_PREFIX_PATH=" + profiling_prefix,
-                    "-DMORIS_HAVE_SHARED=" + shared, "-DMORIS_USE_OPENMP=" + openmp)
+                    "-DMORIS_HAVE_SHARED=" + shared, "-DMORIS_USE_OPENMP=" + openmp,
+                    "-DMORIS_HAVE_DEBUG=" + openmp,
+                    "-DMORIS_LOGGER_PRINT_TIME=" + openmp,
+                    "-DMORIS_LOGGER_PRINT_WALL_TIME=" + openmp,
+                    "-DMORIS_LOGGER_PRINT_MEMORY_USAGE=" + openmp)
                 run("cmake", "--build", str(build), "--parallel", "2")
                 run("cmake", "--install", str(build))
                 relocated = case / "relocated"
                 prefix.rename(relocated)
                 consumer_build = case / "consumer"
                 run("cmake", "-S", str(consumer), "-B", str(consumer_build),
-                    "-DCMAKE_PREFIX_PATH=" + str(relocated) + ";" + profiling_prefix, "-DEXPECT_OPENMP=" + openmp)
+                    "-DCMAKE_PREFIX_PATH=" + str(relocated) + ";" + profiling_prefix,
+                    "-DEXPECT_OPENMP=" + openmp,
+                    "-DEXPECTED_CONFIG=" + str(124 if openmp == "ON" else 4))
                 run("cmake", "--build", str(consumer_build), "--parallel", "2")
-                subprocess.run([str(consumer_build / "check")], cwd=str(consumer_build), check=True)
+                for entry in ("XTK-lib", "moris_XTK", "moris_all_libs"):
+                    subprocess.run([str(consumer_build / ("check_" + entry))], cwd=str(consumer_build), check=True)
+                header_build = case / "header-consumer"
+                run("cmake", "-S", str(consumer), "-B", str(header_build),
+                    "-DCMAKE_PREFIX_PATH=" + str(relocated) + ";" + profiling_prefix,
+                    "-DONLY_HEADER=ON", "-DEXPECTED_CONFIG=" + str(124 if openmp == "ON" else 4))
+                run("cmake", "--build", str(header_build), "--parallel", "2")
+                subprocess.run([str(header_build / "check_header")], cwd=str(header_build), check=True)
                 result = subprocess.run(
                     ["cmake", "-S", str(consumer), "-B", str(case / "missing"),
                      "-DCMAKE_PREFIX_PATH=" + str(relocated) + ";" + profiling_prefix, "-DCHECK_MISSING=ON"],

@@ -10,13 +10,20 @@ if(NOT TARGET ${MORIS}::mpi)
     if(NOT MORIS_USE_MPI IN_LIST MORIS_MPI_LIBS AND MORIS_MPI_LIBS)
         message(FATAL_ERROR "MORIS_USE_MPI supported packages: ${MORIS_MPI_LIBS}")
     endif()
+    # Installed C++ clients need not enable C. The MORIS build itself enables
+    # both languages, so retain its C MPI target for C-based dependencies.
+    get_property(moris_enabled_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
+    set(moris_mpi_languages CXX)
+    if("C" IN_LIST moris_enabled_languages)
+        list(APPEND moris_mpi_languages C)
+    endif()
     set(moris_new_mpi_targets)
-    foreach(language IN ITEMS C CXX)
+    foreach(language IN LISTS moris_mpi_languages)
         if(NOT TARGET MPI::MPI_${language})
             list(APPEND moris_new_mpi_targets MPI::MPI_${language})
         endif()
     endforeach()
-    find_package(MPI REQUIRED COMPONENTS C CXX)
+    find_package(MPI REQUIRED COMPONENTS ${moris_mpi_languages})
     # FindMPI targets can be created below the top-level directory in static mode.
     # Promote them so all component interfaces can refer to the same targets.
     foreach(mpi_target IN LISTS moris_new_mpi_targets)
