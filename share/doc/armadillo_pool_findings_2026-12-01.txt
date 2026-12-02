@@ -1,0 +1,93 @@
+Armadillo pooling: findings and follow-up recommendations
+Date: 2026-12-01
+
+Decision
+Exclude pooling from the cmake-refactor merge. Preserve the experiment for a
+future workload with stronger evidence of benefit. The implementation and
+measurements are archived on branch experiment/armadillo-pool, commit
+d7ec2d691, including share/maintenance/armadillo-pool-study-20261201/.
+That snapshot also includes prerequisite merge-audit fixes; do not merge the
+whole snapshot blindly. The active branch retains the independent Armadillo
+and ARPACK imported-library corrections and the earlier audit fixes.
+Pooling options and APIs described below apply only to the archived experiment.
+
+Controlled measurements
+Three alternating repetitions, native / hooks-disabled / pooled, on an idle
+host. Matching Release optimization, physical settings, solver tolerances,
+logging, MPI core binding, and single-thread math libraries. Pool budget:
+32 MiB per process. Times are median maximum-rank wall seconds. RSS is the
+median largest-rank peak, not simultaneous aggregate memory.
+
+Case                              Ranks Native Disabled Pooled RSS delta/native
+2D Boxbeam optimization               1  10.28    10.37  10.29       +27.6 MiB
+2D hole-seeding optimization          4  38.87    39.01  38.86        +5.0 MiB
+3D immersed linear vessel            1   9.93     9.98   9.54        -6.5 MiB
+3D immersed quadratic vessel         4  26.69    26.77  26.10       +21.2 MiB
+
+The optimization cases had no meaningful net speedup. The measured 3D cases
+improved 3.9% and 2.2%; selective use may justify the memory cost. These results
+do not establish behavior for 3D optimization or larger production problems.
+Boxbeam used 3 GCMMA evaluations; hole-seeding used 21. These were fixed-budget
+tests, not demonstrations of optimization convergence. Both 3D cases had one
+active material, with Young modulus and conductivity equal to one.
+
+What the evidence means
+- Allocation volume does not measure allocator execution time. An earlier DG
+  scratch-buffer experiment reduced cumulative allocated bytes by 38.5% and
+  allocation count by 7.2%, but improved native runtime only 0.4-1.0% with no
+  consistent RSS benefit. That prototype was reverted.
+- Pooling reuses byte storage. It does not remove expression evaluation,
+  initialization, copying, matrix arithmetic, or FEM assembly operations.
+- The earlier DG CPU profile (4660 samples) attributed 9.5% of flat samples
+  to add_lifted_rows, 5.4% to memcpy, and 2.8% to memset, alongside substantial
+  BLAS and FEM Jacobian work. This is evidence about that DG example; it does
+  not establish the dominant phase in Boxbeam or hole-seeding.
+- Hook calls and bookkeeping have a cost. The disabled-hook control was
+  slightly slower than native; optimization pooling mostly recovered it.
+- Coverage is bounded: buffers above 1 MiB, exhausted pool bins/budget, and
+  allocations by non-owner threads use the system allocator. Per-case hit
+  rates and allocator time were not measured in the integrated timing study.
+- Retained blocks, size rounding, and metadata can raise RSS. Pooling does not
+  lower the application's required live matrix storage. A lower RSS sample
+  in the linear vessel is not evidence of a general memory-saving effect.
+
+Recommended next investigation, when resumed
+1. Profile Boxbeam and hole-seeding by phase: mesh/update, assembly, linear
+   solves, sensitivity work, optimization, and output. Then sample CPU hotspots
+   within the dominant phases. Do not infer their bottlenecks from DG alone.
+2. For DG, investigate add_lifted_rows storage-order traversal and repeated
+   copying/zeroing or temporary-producing assembly operations. Preserve field
+   ordering, temporal coupling, ownership, and numerical/sensitivity results.
+3. Prefer changes that remove measured work. Keep allocator experiments opt-in
+   unless repeated end-to-end gains justify their retained-memory cost.
+4. Continue alternating native comparisons with identical numerical settings,
+   MPI binding and math-library thread counts; report both runtime and RSS.
+
+Validation and limitations
+Independent field/design/history comparisons found no pool-specific numerical
+regression. Boxbeam and vessel outputs matched exactly; hole-seeding was not
+bitwise repeatable, and its observed differences were within native-repeat
+variation. Legacy optimization checkers are weak (the parallel hole-seeding
+checker returns before its old assertions), so independent comparisons matter.
+Allocator Valgrind tests passed; this is not a whole-MORIS leak proof. LINALG
+MPI 1/2/4, CMake regression, installed/standalone input, and shared-core checks
+passed. This note records measured findings, not universal performance bounds.
+
+Implementation and evidence
+Direct official Armadillo allocation/free hooks; no global malloc interposition
+and no modification to the installed Armadillo package. One shared allocator
+state per process. build_opt was preserved; build_arma_pool enabled the pool.
+Archived configuration and ownership documentation: share/cmake/README.rst
+on experiment/armadillo-pool.
+
+Detailed artifacts (under /tmp; may not survive cleanup or host replacement):
+  /tmp/moris-armadillo-integrated-20261201/RESULTS.txt
+  /tmp/moris-armadillo-integrated-20261201/benchmark-summary.json
+  /tmp/moris-armadillo-integrated-20261201/numerical-comparison.json
+  /tmp/moris-armadillo-integrated-20261201/pool-changes.patch
+  /tmp/moris-allocation-study-20261201/RESULTS.txt
+  /tmp/moris-allocation-study-20261201/cpu-Time_DG_Cantilever-SensitivityLinear-1-procs/flat.txt
+
+The experimental branch preserves source, numerical comparisons, timing data,
+and benchmark scripts in Git; build binaries remain machine-local. The active
+cmake-refactor checkout keeps this findings note but no pooling implementation.
