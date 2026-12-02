@@ -141,6 +141,7 @@ namespace
             set.set_set_type( Element_Type::TIME_SIDESET );
             set.mEquationModel = &model;
             model.set_time( time );
+
             set.mUniqueDofTypeMap.set_size( uint( MSI::Dof_Type::END_ENUM ) + 1, 1, -1 );
             set.mLeaderDofTypeMap                              = set.mUniqueDofTypeMap;
             set.mUniqueDofTypeMap( uint( MSI::Dof_Type::UX ) ) = 0;
@@ -150,16 +151,20 @@ namespace
             previous_manager.mDofTypeMap                       = set.mLeaderDofTypeMap;
             manager.mMaxNumDofFI                               = 1;
             previous_manager.mMaxNumDofFI                      = 1;
-            set.mResDofAssemblyMap                             = { Matrix< DDSMat >{ { 0, 15 } } };
-            set.mJacDofAssemblyMap                             = { Matrix< DDSMat >{ { 0, 15 } } };
-            set.mResidual                                      = { Matrix< DDRMat >( 16, 1, 0.0 ) };
+
+            set.mResDofAssemblyMap = { Matrix< DDSMat >{ { 0, 15 } } };
+            set.mJacDofAssemblyMap = { Matrix< DDSMat >{ { 0, 15 } } };
+            set.mResidual          = { Matrix< DDRMat >( 16, 1, 0.0 ) };
             set.mJacobian.set_size( 16, 16, 0.0 );
+
             geometry.set_space_coeff( Matrix< DDRMat >{ { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } } );
             geometry.set_time_coeff( time );
             geometry.set_param_coeff();
             previous_geometry.set_space_coeff( geometry.get_space_coeff() );
             previous_geometry.set_time_coeff( time );
             previous_geometry.set_param_coeff();
+
+            // Each component has two temporal blocks of four spatial coefficients.
             Matrix< DDRMat > coeff( 8, 2 );
             for ( uint c = 0; c < 2; ++c )
             {
@@ -170,22 +175,26 @@ namespace
             }
             current.set_coeff( coeff );
             previous.set_coeff( coeff );
+
             manager.mFI                              = { &current };
             manager.mIPGeometryInterpolator          = &geometry;
             manager.mIGGeometryInterpolator          = &geometry;
             previous_manager.mFI                     = { &previous };
             previous_manager.mIPGeometryInterpolator = &previous_geometry;
             previous_manager.mIGGeometryInterpolator = &previous_geometry;
-            iwg                                      = IWG_Factory().create_IWG( IWG_Type::TIME_DG_MASS );
+
+            iwg = IWG_Factory().create_IWG( IWG_Type::TIME_DG_MASS );
             iwg->set_name( "mass" );
             iwg->set_set_pointer( &set );
             iwg->set_cluster_pointer( &cluster );
             iwg->set_residual_dof_type( types );
             iwg->set_dof_type_list( types );
             iwg->mRequestedLeaderGlobalDofTypes = types;
-            auto density                        = std::make_shared< Property >();
+
+            auto density = std::make_shared< Property >();
             density->set_parameters( { Matrix< DDRMat >{ { 1.7 } } } );
             iwg->set_property( density, "Density" );
+
             iwg->set_field_interpolator_manager( &manager );
             iwg->set_field_interpolator_manager_previous_time( &previous_manager );
             manager.set_space_time( Matrix< DDRMat >{ { 0.23 }, { -0.31 }, { -1.0 } } );
@@ -786,12 +795,16 @@ TEST_CASE( "Time DG spatial residual preserves a large unused Jacobian", "[FEM][
 TEST_CASE( "Time DG history IWG previous tangent and delayed adjoint multiple RHS", "[FEM][TimeDG][Adjoint][IWG]" )
 {
     Mass_Fixture           f;
-    const Matrix< DDRMat > coeff       = f.previous.get_coeff();
-    auto&                  history     = f.cluster.get_cluster_ISV_data().mTimeHistory;
-    auto                   set_history = [ & ]( const Matrix< DDRMat >& q ) {
+    const Matrix< DDRMat > coeff   = f.previous.get_coeff();
+    auto&                  history = f.cluster.get_cluster_ISV_data().mTimeHistory;
+
+    // Reconstruct the incoming velocity on two unequal committed slabs, using
+    // four spatial coefficients per temporal block and one column per component.
+    auto set_history = [ & ]( const Matrix< DDRMat >& q ) {
         history.clear();
         history.stage( "TimeDG/mass/Velocity", 0.0, 0.2, Matrix< DDRMat >( 4, 2, 0.0 ) );
         history.commit( "TimeDG/mass/Velocity" );
+
         Matrix< DDRMat > velocity( 4, 2 );
         for ( uint c = 0; c < 2; ++c )
         {
@@ -800,14 +813,19 @@ TEST_CASE( "Time DG history IWG previous tangent and delayed adjoint multiple RH
                 velocity( i, c ) = ( -3.0 * q( i, c ) + q( i + 4, c ) + 0.12 ) / 0.3;
             }
         }
+
         history.stage( "TimeDG/mass/Velocity", 0.2, 0.5, velocity );
         history.commit( "TimeDG/mass/Velocity" );
     };
+
     f.time = { { 0.5 }, { 0.9 } };
     f.model.set_time( f.time );
     set_history( coeff );
     f.iwg->compute_jacobian_previous( 0.63 );
     const Matrix< DDRMat > jac = f.set.mJacobian;
+
+    // Perturb each previous-slab coefficient and compare the tangent column
+    // ordered by component, temporal basis, then spatial basis.
     for ( uint c = 0; c < 2; ++c )
     {
         for ( uint i = 0; i < 8; ++i )
@@ -819,8 +837,10 @@ TEST_CASE( "Time DG history IWG previous tangent and delayed adjoint multiple RH
                 q( i, c ) += sign * 1e-7;
                 f.previous.set_coeff( q );
                 set_history( q );
+
                 f.set.mResidual( 0 ).fill( 0.0 );
                 f.iwg->compute_residual( 0.63 );
+
                 if ( sign == 1 )
                 {
                     plus = f.set.mResidual( 0 );
@@ -833,9 +853,12 @@ TEST_CASE( "Time DG history IWG previous tangent and delayed adjoint multiple RH
             }
         }
     }
+
+    // Restore the committed trajectory before staging two adjoint RHS columns.
     set_history( coeff );
     Vector< Matrix< DDRMat > > adjoint = { Matrix< DDRMat >( 16, 1, 0.0 ), Matrix< DDRMat >( 16, 1, 0.0 ) };
     Vector< Matrix< DDRMat > > rhs     = adjoint;
+
     for ( uint r = 0; r < 2; ++r )
     {
         for ( uint i = 0; i < 16; ++i )
@@ -843,12 +866,18 @@ TEST_CASE( "Time DG history IWG previous tangent and delayed adjoint multiple RH
             adjoint( r )( i ) = 0.1 * ( 1 + i + 3 * r );
         }
     }
+
+    // The velocity history delays this contribution to the preceding slab.
     f.iwg->add_adjoint_history( 0.63, 2, 3, adjoint, rhs );
     REQUIRE( norm( rhs( 0 ) ) == 0.0 );
+
     f.time = { { 0.2 }, { 0.5 } };
     f.model.set_time( f.time );
     Vector< Matrix< DDRMat > > zero = { Matrix< DDRMat >( 16, 1, 0.0 ), Matrix< DDRMat >( 16, 1, 0.0 ) };
     f.iwg->add_adjoint_history( 0.63, 2, 3, zero, rhs );
+
+    // Each RHS stores component-major blocks with two temporal bases. Only
+    // the outgoing temporal block receives the delayed velocity contribution.
     for ( uint r = 0; r < 2; ++r )
     {
         for ( uint c = 0; c < 2; ++c )
@@ -858,6 +887,7 @@ TEST_CASE( "Time DG history IWG previous tangent and delayed adjoint multiple RH
             {
                 contraction += f.current.NBuild()( i ) * ( adjoint( r )( c * 8 + i ) + 4.0 * adjoint( r )( c * 8 + 4 + i ) );
             }
+
             for ( uint i = 0; i < 4; ++i )
             {
                 CHECK( rhs( r )( c * 8 + i ) == 0.0 );

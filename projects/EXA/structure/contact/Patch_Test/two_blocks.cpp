@@ -614,20 +614,37 @@ namespace moris
         if ( tContactType == "mlika" )
         {
             if ( tContactBias == "symmetric" )
+            {
                 tContactIWGType = IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_SYMMETRIC;
+            }
+
             if ( tContactBias == "unsymmetric" )
+            {
                 tContactIWGType = IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_UNSYMMETRIC;
+            }
+
             if ( tContactBias == "neutral" )
+            {
                 tContactIWGType = IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_NEUTRAL;
+            }
         }
+
         if ( tContactType == "small" )
         {
             if ( tContactBias == "symmetric" )
+            {
                 tContactIWGType = IWG_Type::STRUC_LINEAR_CONTACT_NORMAL_SYMMETRIC_NITSCHE_UNBIASED;
+            }
+
             if ( tContactBias == "unsymmetric" )
+            {
                 tContactIWGType = IWG_Type::STRUC_LINEAR_CONTACT_NORMAL_UNSYMMETRIC_NITSCHE_UNBIASED;
+            }
+
             if ( tContactBias == "neutral" )
+            {
                 tContactIWGType = IWG_Type::STRUC_LINEAR_CONTACT_NORMAL_NEUTRAL_NITSCHE_UNBIASED;
+            }
         }
 
         pl = prm::create_IWG_parameter_list();

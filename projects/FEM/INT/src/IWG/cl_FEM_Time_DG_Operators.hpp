@@ -10,8 +10,10 @@
 
 namespace moris::fem
 {
-    /** Energy-corrected DG(1), report Sections 7 and 17. Temporal coordinates
-     * below are xi in [0,1]; MORIS field interpolators use tau = 2*xi-1.
+    /** Energy-corrected DG(1); see @ref fem_time_dg_elastodynamics for the
+     * displacement-only formulation and explicit temporal matrices.
+     * Temporal coordinates below are xi in [0,1]; MORIS field interpolators
+     * use tau = 2*xi-1.
      * Rows 0 and 1 are respectively the constant weak test and collocation.
      */
     struct Time_DG_Operators
@@ -29,7 +31,7 @@ namespace moris::fem
                 , G( 2, 2, 0.0 )
                 , e( 2, 1, 0.0 )
         {
-            // Generate the reduced rows by Gauss quadrature, Eq. (26)-(28).
+            // Integrate the constant weak-test row over xi in [0,1].
             for ( real tXi : { 0.5 - 0.5 / std::sqrt( 3.0 ), 0.5 + 0.5 / std::sqrt( 3.0 ) } )
             {
                 H( 0, 0 ) += 0.5 * ( 1.0 - tXi );
@@ -37,6 +39,9 @@ namespace moris::fem
                 G( 0, 0 ) -= 0.5;
                 G( 0, 1 ) += 0.5;
             }
+
+            // Add the incoming displacement jump to the integrated row, then
+            // impose incoming-endpoint collocation with correction alpha=4.
             G( 0, 0 ) += 1.0;
             H( 1, 0 ) = 1.0;
             G( 1, 0 ) = -1.0 + 4.0;

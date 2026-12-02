@@ -135,42 +135,50 @@ namespace moris
 
       public:
         using Data_Type = Type;
+
         Matrix()
                 : mMatrix( mOwned.data(), mOwned.rows(), mOwned.cols() )
         {
         }
+
         Matrix( size_t aRows, size_t aCols )
                 : Matrix()
         {
             resize_storage( aRows, aCols );
             fill_with_NANs();
         }
+
         explicit Matrix( size_t aSize )
                 : Matrix( aSize, 1 )
         {
         }
+
         Matrix( size_t aRows, size_t aCols, const Type& aValue )
                 : Matrix( aRows, aCols )
         {
             fill( aValue );
         }
+
         Matrix( const Matrix& aOther )
                 : Matrix()
         {
             assign( aOther.matrix_data() );
         }
+
         template< typename Other >
         Matrix( const Matrix< Other >& aOther )
                 : Matrix()
         {
             assign( aOther.matrix_data() );
         }
+
         template< typename E >
         Matrix( const Eigen::EigenBase< E >& aExpression )
                 : Matrix()
         {
             assign( aExpression.derived() );
         }
+
         Matrix( Matrix&& aOther ) noexcept( std::is_nothrow_move_constructible< Native >::value )
                 : mOwned( std::move( aOther.mOwned ) )
                 , mMatrix( aOther.mExternal ? aOther.mExternal : mOwned.data(), aOther.n_rows(), aOther.n_cols() )
@@ -181,12 +189,14 @@ namespace moris
             aOther.mStrict   = false;
             aOther.remap( aOther.mOwned.data(), aOther.mOwned.rows(), aOther.mOwned.cols() );
         }
+
         Matrix( const Type* const & aData, size_t aRows, size_t aCols )
                 : Matrix()
         {
             resize_storage( aRows, aCols );
             mMatrix = Eigen::Map< const Native >( aData, aRows, aCols );
         }
+
         Matrix( Type* aData, size_t aRows, size_t aCols, bool aCopy, bool aStrict = false )
                 : Matrix()
         {
@@ -203,6 +213,7 @@ namespace moris
                 remap( aData, aRows, aCols );
             }
         }
+
         Matrix( std::initializer_list< std::initializer_list< Type > > aValues )
                 : Matrix()
         {
@@ -230,6 +241,7 @@ namespace moris
             }
             return *this;
         }
+
         Matrix& operator=( Matrix&& aOther )
         {
             if ( this != &aOther )
@@ -254,32 +266,38 @@ namespace moris
             }
             return *this;
         }
+
         template< typename Other >
         Matrix& operator=( const Matrix< Other >& aOther )
         {
             assign( aOther.matrix_data() );
             return *this;
         }
+
         template< typename E >
         Matrix& operator=( const Eigen::EigenBase< E >& aExpression )
         {
             assign( aExpression.derived() );
             return *this;
         }
+
         Matrix& operator=( const Type& aValue )
         {
             resize_storage( 1, 1 );
             mMatrix( 0, 0 ) = aValue;
             return *this;
         }
+
         Matrix& operator+=( const Matrix& aOther )
         {
             return *this += aOther.matrix_data();
         }
+
         Matrix& operator-=( const Matrix& aOther )
         {
             return *this -= aOther.matrix_data();
         }
+
         template< typename E >
         Matrix& operator+=( const Eigen::MatrixBase< E >& aExpression )
         {
@@ -293,6 +311,7 @@ namespace moris
             }
             return *this;
         }
+
         template< typename E >
         Matrix& operator-=( const Eigen::MatrixBase< E >& aExpression )
         {
@@ -306,56 +325,68 @@ namespace moris
             }
             return *this;
         }
+
         Matrix& operator+=( const Type& aValue )
         {
             mMatrix.array() += aValue;
             return *this;
         }
+
         Matrix& operator-=( const Type& aValue )
         {
             mMatrix.array() -= aValue;
             return *this;
         }
+
         size_t n_rows() const
         {
             return mMatrix.rows();
         }
+
         size_t n_cols() const
         {
             return mMatrix.cols();
         }
+
         size_t numel() const
         {
             return mMatrix.size();
         }
+
         size_t capacity() const
         {
             return numel() * sizeof( Type );
         }
+
         size_t size( size_t aDim ) const
         {
             MORIS_ASSERT( aDim < 2, "Matrix - invalid dimension." );
             return aDim == 0 ? n_rows() : n_cols();
         }
+
         size_t length() const
         {
             MORIS_ASSERT( !numel() || n_rows() == 1 || n_cols() == 1, "Matrix - length requires a vector." );
             return numel() ? std::max( n_rows(), n_cols() ) : 0;
         }
+
         Matrix copy() const
         {
             return Matrix( *this );
         }
+
         void set_size( size_t aRows, size_t aCols )
         {
             resize_storage( aRows, aCols );
             fill_with_NANs();
         }
+
         void set_size( size_t aRows, size_t aCols, const Type& aValue )
         {
             resize_storage( aRows, aCols );
             fill( aValue );
         }
+
         void resize( size_t aRows, size_t aCols )
         {
             if ( aRows == n_rows() && aCols == n_cols() )
@@ -369,6 +400,7 @@ namespace moris
             const size_t tCols                  = std::min( aCols, static_cast< size_t >( tOld.cols() ) );
             mMatrix.block( 0, 0, tRows, tCols ) = tOld.block( 0, 0, tRows, tCols );
         }
+
         void reshape( size_t aRows, size_t aCols )
         {
             Native tOld( mMatrix );
@@ -376,11 +408,13 @@ namespace moris
             mMatrix.setZero();
             std::copy_n( tOld.data(), std::min( numel(), static_cast< size_t >( tOld.size() ) ), data() );
         }
+
         void inplace_trans()
         {
             Eigen::Matrix< Type, Eigen::Dynamic, Eigen::Dynamic > tCopy( mMatrix.adjoint() );
             assign( tCopy );
         }
+
         void fill( const Type& aValue )
         {
             // The wrapper's owned and borrowed Maps are contiguous. Avoid an
@@ -390,56 +424,69 @@ namespace moris
             // triggers GCC 13 stringop-overflow diagnostics in optimized builds.
             std::fill_n( data(), mMatrix.size(), aValue );
         }
+
         View& matrix_data()
         {
             return mMatrix;
         }
+
         const View& matrix_data() const
         {
             return mMatrix;
         }
+
         Type* data()
         {
             return mMatrix.data();
         }
+
         const Type* data() const
         {
             return mMatrix.data();
         }
+
         Type* colptr( size_t aCol )
         {
             MORIS_ASSERT( aCol < n_cols(), "Matrix - invalid column." );
             return data() + aCol * n_rows();
         }
+
         const Type* colptr( size_t aCol ) const
         {
             MORIS_ASSERT( aCol < n_cols(), "Matrix - invalid column." );
             return data() + aCol * n_rows();
         }
+
         Type* begin()
         {
             return data();
         }
+
         const Type* begin() const
         {
             return data();
         }
+
         const Type* cbegin() const
         {
             return data();
         }
+
         Type* end()
         {
             return numel() ? data() + numel() : data();
         }
+
         const Type* end() const
         {
             return numel() ? data() + numel() : data();
         }
+
         const Type* cend() const
         {
             return end();
         }
+
         Type& operator()( size_t i, size_t j )
         {
             MORIS_ASSERT( i < n_rows() && j < n_cols(), "Matrix - index out of bounds." );
@@ -458,6 +505,7 @@ namespace moris
             return mMatrix( i, j );
 #endif
         }
+
         const Type& operator()( size_t i, size_t j ) const
         {
             MORIS_ASSERT( i < n_rows() && j < n_cols(), "Matrix - index out of bounds." );
@@ -476,75 +524,91 @@ namespace moris
             return mMatrix( i, j );
 #endif
         }
+
         Type& operator()( size_t i )
         {
             MORIS_ASSERT( ( n_rows() == 1 || n_cols() == 1 ) && i < numel(), "Matrix - invalid vector index." );
             return data()[ i ];
         }
+
         const Type& operator()( size_t i ) const
         {
             MORIS_ASSERT( ( n_rows() == 1 || n_cols() == 1 ) && i < numel(), "Matrix - invalid vector index." );
             return data()[ i ];
         }
+
         auto operator()( const std::pair< size_t, size_t >& i, const std::pair< size_t, size_t >& j )
         {
             return mMatrix.block( i.first, j.first, i.second - i.first + 1, j.second - j.first + 1 );
         }
+
         auto operator()( const std::pair< size_t, size_t >& i, const std::pair< size_t, size_t >& j ) const
         {
             return mMatrix.block( i.first, j.first, i.second - i.first + 1, j.second - j.first + 1 );
         }
+
         auto operator()( const std::pair< size_t, size_t >& i, size_t j )
         {
             return mMatrix.col( j ).segment( i.first, i.second - i.first + 1 );
         }
+
         auto operator()( const std::pair< size_t, size_t >& i, size_t j ) const
         {
             return mMatrix.col( j ).segment( i.first, i.second - i.first + 1 );
         }
+
         auto operator()( const std::pair< size_t, size_t >& i )
         {
             return ( *this )( i, 0 );
         }
+
         auto operator()( const std::pair< size_t, size_t >& i ) const
         {
             return ( *this )( i, 0 );
         }
+
         auto get_row( size_t i )
         {
             MORIS_ASSERT( i < n_rows(), "Matrix - invalid row." );
             return mMatrix.row( i );
         }
+
         auto get_row( size_t i ) const
         {
             MORIS_ASSERT( i < n_rows(), "Matrix - invalid row." );
             return mMatrix.row( i );
         }
+
         auto get_column( size_t j )
         {
             MORIS_ASSERT( j < n_cols(), "Matrix - invalid column." );
             return mMatrix.col( j );
         }
+
         auto get_column( size_t j ) const
         {
             MORIS_ASSERT( j < n_cols(), "Matrix - invalid column." );
             return mMatrix.col( j );
         }
+
         template< typename Other >
         void get_row( size_t i, Matrix< Other >& aRow ) const
         {
             aRow = get_row( i );
         }
+
         template< typename Other >
         void get_column( size_t j, Matrix< Other >& aColumn ) const
         {
             aColumn = get_column( j );
         }
+
         template< typename Other >
         void set_row( size_t i, const Matrix< Other >& aRow )
         {
             set_row( i, aRow.matrix_data() );
         }
+
         template< typename E >
         void set_row( size_t i, const Eigen::MatrixBase< E >& aRow )
         {
@@ -565,11 +629,13 @@ namespace moris
                 mMatrix.row( i ) = aRow.block( 0, 0, aRow.rows(), 1 ).transpose();
             }
         }
+
         template< typename Other >
         void set_column( size_t j, const Matrix< Other >& aColumn )
         {
             set_column( j, aColumn.matrix_data() );
         }
+
         template< typename E >
         void set_column( size_t j, const Eigen::MatrixBase< E >& aColumn )
         {
@@ -584,16 +650,19 @@ namespace moris
                 mMatrix.col( j ) = aColumn;
             }
         }
+
         Type min() const
         {
             uint tRow = 0, tCol = 0;
             return min( tRow, tCol );
         }
+
         Type max() const
         {
             uint tRow = 0, tCol = 0;
             return max( tRow, tCol );
         }
+
         Type min( uint& i, uint& j ) const
         {
             if constexpr ( Eigen::NumTraits< Type >::IsComplex )
@@ -605,6 +674,7 @@ namespace moris
                 return mMatrix.minCoeff( &i, &j );
             }
         }
+
         Type max( uint& i, uint& j ) const
         {
             if constexpr ( Eigen::NumTraits< Type >::IsComplex )

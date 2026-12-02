@@ -25,11 +25,6 @@ namespace moris::fem
         Geometry_Interpolator* tLeaderIGGI   = aLeaderFieldInterpolatorManager->get_IG_geometry_interpolator();
         Geometry_Interpolator* tFollowerIGGI = aFollowerFieldInterpolatorManager->get_IG_geometry_interpolator();
 
-        //        // reset evaluation flags for the geometry interpolators -
-        //        // FIXME: not sure whether this is needed
-        //        tLeaderIGGI->reset_eval_flags();
-        //        tFollowerIGGI->reset_eval_flags();
-
         // get the integration point location
         const Matrix< DDRMat >& tIGPoint = tLeaderIGGI->valx();
 
