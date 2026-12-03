@@ -168,7 +168,10 @@ namespace
         std::remove( tFile.c_str() );
         barrier();
 
-        std::string tLibrary     = std::string( BDDC_INPUT_DIRECTORY ) + "/" + aLibrary + ".so";
+        REQUIRE( ( aLibrary == "BDDC_Plane_Stress" || aLibrary == "BDDC_Elasticity_3D" ) );
+        std::string tLibrary     = aLibrary == "BDDC_Plane_Stress"
+                                         ? MORIS_EXAMPLE_INPUT_BDDC_Plane_Stress
+                                         : MORIS_EXAMPLE_INPUT_BDDC_Elasticity_3D;
         char        tProgram[]   = "";
         char*       tArguments[] = { tProgram, tLibrary.data() };
 

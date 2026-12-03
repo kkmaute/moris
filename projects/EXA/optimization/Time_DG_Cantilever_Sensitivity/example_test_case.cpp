@@ -35,7 +35,7 @@ namespace
         gDGBeamHeight               = 0.43;
         gDGDensity                  = 1.0;
         gDGAmplitude                = 0.15;
-        std::string         library = MORIS_DG_SENSITIVITY_LIBRARY;
+        std::string         library = MORIS_EXAMPLE_INPUT_Time_DG_Cantilever_Sensitivity;
         std::vector< char > argument( library.begin(), library.end() );
         argument.push_back( '\0' );
         char  name[]      = "";

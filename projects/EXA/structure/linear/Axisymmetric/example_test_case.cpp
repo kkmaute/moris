@@ -162,12 +162,12 @@ TEST_CASE( "Axisymmetric_Problem_Linear",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Axisymmetric_Problem.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Axisymmetric_Problem;
 
     char *argv[ 2 ] = { tString1, tString2 };
 
     char tString1_thermal[] = "";
-    char tString2_thermal[] = "./Axisymmetric_Problem_ConstantThermalField.so";
+    char tString2_thermal[] = MORIS_EXAMPLE_INPUT_Axisymmetric_Problem_ConstantThermalField;
 
     char *argv_thermal[ 2 ] = { tString1_thermal, tString2_thermal };
 

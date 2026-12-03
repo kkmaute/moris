@@ -167,7 +167,7 @@ TEST_CASE( "Shape_Sensitivity_Circle_Sweep_Transient",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Shape_Sensitivity_Circle_Sweep_Transient.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Circle_Sweep_Transient;
 
     char* argv[ 2 ] = { tString1, tString2 };
 
@@ -191,7 +191,7 @@ TEST_CASE( "Shape_Sensitivity_Circle_Sweep_Transient_Vol_2",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Shape_Sensitivity_Circle_Sweep_Transient_Vol_2.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Circle_Sweep_Transient_Vol_2;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

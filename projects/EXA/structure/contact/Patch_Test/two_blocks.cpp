@@ -35,6 +35,11 @@ using moris::fem::IWG_Type;
 
 //---------------------------------------------------------------
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "two_blocks.so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -71,7 +76,7 @@ namespace moris
 
     /* ------------------------------------------ File I/O ------------------------------------------ */
     std::string tOutputFileName = "two_blocks";
-    std::string tSoFile         = "two_blocks.so";
+    std::string tSoFile         = MORIS_EXAMPLE_INPUT_LIBRARY;
     std::string tHdf5File       = "two_blocks.hdf5";
 
     /* ------------------------------------------- Solver ------------------------------------------- */

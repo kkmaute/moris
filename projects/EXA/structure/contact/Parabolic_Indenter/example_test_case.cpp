@@ -213,7 +213,7 @@ TEST_CASE( "Parabolic_Indenter_Linear",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Parabolic_Indenter_Linear.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Parabolic_Indenter_Linear;
 
     char *argv[ 2 ] = { tString1, tString2 };
 
@@ -252,7 +252,7 @@ TEST_CASE( "Parabolic_Indenter_NonLinear",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Parabolic_Indenter_NonLinear.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Parabolic_Indenter_NonLinear;
 
     char *argv[ 2 ] = { tString1, tString2 };
 
@@ -296,7 +296,7 @@ namespace
         std::string tOutput = "Parabolic_Indenter_NonLinear_Case_" + std::to_string( gCaseIndex ) + ".exo";
         std::remove( tOutput.c_str() );
         std::remove( "Seitz_Indenter_Sensitivity.hdf5" );
-        std::string         tLibrary = MORIS_INDENTER_NONLINEAR_LIBRARY;
+        std::string         tLibrary = MORIS_EXAMPLE_INPUT_Parabolic_Indenter_NonLinear;
         std::vector< char > tArgument( tLibrary.begin(), tLibrary.end() );
         tArgument.push_back( '\0' );
         char  tName[]      = "";

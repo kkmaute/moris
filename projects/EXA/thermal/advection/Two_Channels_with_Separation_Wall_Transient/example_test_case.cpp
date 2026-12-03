@@ -25,7 +25,7 @@ TEST_CASE("Two_Channels_with_Separation_Wall_Transient",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./bin/Two_Channels_with_Separation_Wall_Transient.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Two_Channels_with_Separation_Wall_Transient;
 
     char * argv[2] = {tString1,tString2};
 

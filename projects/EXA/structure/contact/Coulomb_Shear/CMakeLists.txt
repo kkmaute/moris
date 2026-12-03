@@ -77,10 +77,6 @@ endforeach()
 
 # The input and shared EXA main use driver globals for fixed regression settings.
 target_compile_definitions(Coulomb_Shear PRIVATE MORIS_COULOMB_SHEAR_DRIVER)
-target_compile_definitions(
-    ${EXAMPLE_MAIN} PRIVATE MORIS_COULOMB_SHEAR_LIBRARY="$<TARGET_FILE:Coulomb_Shear>"
-)
-add_dependencies(${EXAMPLE_MAIN} Coulomb_Shear)
 
 foreach(CASE Cycle SubdividedLoad RefinedMesh)
     set(CASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/runs/$<CONFIG>/${CASE}-1")
@@ -90,3 +86,6 @@ foreach(CASE Cycle SubdividedLoad RefinedMesh)
                      "[CoulombShear${CASE}]"
     )
 endforeach()
+
+# Share target-based paths without changing this example's data/run layout.
+moris_configure_example_inputs(${EXAMPLE_MAIN} ${EXAMPLE_FILES})

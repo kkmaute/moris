@@ -118,7 +118,7 @@ TEST_CASE( "Plane_Strain_Problem_Linear",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Plane_Strain_Problem.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Plane_Strain_Problem;
 
     char *argv[ 2 ] = { tString1, tString2 };
 

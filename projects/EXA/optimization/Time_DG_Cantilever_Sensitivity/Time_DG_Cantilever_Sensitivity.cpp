@@ -30,8 +30,8 @@ moris::real gDGBeamHeight = 0.43;
 moris::real gDGDensity    = 1.0;
 moris::real gDGAmplitude  = 0.15;
 #endif
-#ifndef MORIS_DG_INPUT_LIBRARY
-#define MORIS_DG_INPUT_LIBRARY "Time_DG_Cantilever_Sensitivity.so"
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "Time_DG_Cantilever_Sensitivity.so"
 #endif
 
 extern "C" {
@@ -77,7 +77,7 @@ namespace moris
     {
         aLists.set( "is_optimization_problem", true );
         aLists.set( "problem", "user_defined" );
-        aLists.set( "library", MORIS_DG_INPUT_LIBRARY );
+        aLists.set( "library", MORIS_EXAMPLE_INPUT_LIBRARY );
         aLists( OPT::ALGORITHMS ).add_parameter_list( opt::Optimization_Algorithm_Type::SWEEP );
         aLists.set( "hdf5_path", "Time_DG_Cantilever_Sensitivity.hdf5" );
         aLists.set( "num_evaluations_per_adv", "1" );

@@ -23,6 +23,11 @@ extern moris::Logger gLogger;
 
 //---------------------------------------------------------------
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY tName + ".so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -121,7 +126,7 @@ namespace moris
 
     std::string tName    = "Oscillator";
     std::string tExoFile = tName + ".exo";
-    std::string tSoFile  = tName + ".so";
+    std::string tSoFile  = MORIS_EXAMPLE_INPUT_LIBRARY;
 
     /* ------------------------------------------------------------------------ */
     // Output Config

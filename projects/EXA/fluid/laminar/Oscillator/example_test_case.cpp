@@ -214,7 +214,7 @@ TEST_CASE( "Oscillator",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Oscillator.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Oscillator;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

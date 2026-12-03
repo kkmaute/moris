@@ -33,7 +33,7 @@ TEST_CASE("Heated_Bubble_2D",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Heated_Bubble_2D.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Heated_Bubble_2D;
 
     char * argv[2] = {tString1,tString2};
 

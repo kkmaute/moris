@@ -81,9 +81,6 @@ foreach(EXAMPLE_FILE ${EXAMPLE_FILES})
     dynamic_link_input(${EXAMPLE_FILE} ${EXAMPLE_FILE} ${EXAMPLE_FILE}.cpp ${SO_INCLUDES})
 endforeach()
 
-# Input plugins are loaded at runtime, so model their build dependency explicitly.
-add_dependencies(${EXAMPLE_MAIN} ${EXAMPLE_FILES})
-
 # Register tests for the configured MPI process counts.
 if(MORIS_HAVE_PARALLEL_TESTS)
     foreach(PROCS ${EXAMPLE_PROCS})
@@ -100,20 +97,10 @@ endif()
 # defaults.
 target_compile_definitions(
     Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient_Staggered
-    PRIVATE
-        MORIS_THERMOELASTIC_TEST_DRIVER
-        MORIS_THERMOELASTIC_INPUT_LIBRARY="$<TARGET_FILE:Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient_Staggered>"
+    PRIVATE MORIS_THERMOELASTIC_TEST_DRIVER
 )
 
 if(MORIS_HAVE_PETSC)
-    target_compile_definitions(
-        ${EXAMPLE_MAIN}
-        PRIVATE
-            MORIS_THERMOELASTIC_STAGGERED_LIBRARY="$<TARGET_FILE:Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient_Staggered>"
-    )
-    add_dependencies(
-        ${EXAMPLE_MAIN} Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient_Staggered
-    )
     set(THERMOELASTIC_PETSC_DIRECTORY
         "${CMAKE_CURRENT_BINARY_DIR}/runs/$<CONFIG>/PETSc-Staggered-1"
     )
@@ -126,3 +113,6 @@ if(MORIS_HAVE_PETSC)
                 $<TARGET_FILE:${EXAMPLE_MAIN}> "[ThermoelasticPetscAdjoint]"
     )
 endif()
+
+# Share target-based paths without changing this example's data/run layout.
+moris_configure_example_inputs(${EXAMPLE_MAIN} ${EXAMPLE_FILES})

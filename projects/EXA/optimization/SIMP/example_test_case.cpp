@@ -29,7 +29,7 @@ TEST_CASE("SIMP",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "SIMP.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_SIMP;
 
     char * argv[2] = {tString1,tString2};
 

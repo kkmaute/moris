@@ -97,16 +97,7 @@ endif()
 
 # Driver globals select Seitz without copying the input implementation. Each
 # case has its own output directory because input/output filenames are reused.
-target_compile_definitions(
-    Parabolic_Indenter_NonLinear
-    PRIVATE MORIS_INDENTER_TEST_DRIVER
-            MORIS_INDENTER_INPUT_LIBRARY="$<TARGET_FILE:Parabolic_Indenter_NonLinear>"
-)
-target_compile_definitions(
-    ${EXAMPLE_MAIN}
-    PRIVATE MORIS_INDENTER_NONLINEAR_LIBRARY="$<TARGET_FILE:Parabolic_Indenter_NonLinear>"
-)
-add_dependencies(${EXAMPLE_MAIN} ${EXAMPLE_FILES})
+target_compile_definitions(Parabolic_Indenter_NonLinear PRIVATE MORIS_INDENTER_TEST_DRIVER)
 
 if(MORIS_HAVE_ARBORX)
     foreach(CASE Frictionless Friction FrictionlessSensitivity FrictionSensitivity)
@@ -120,3 +111,6 @@ if(MORIS_HAVE_ARBORX)
         )
     endforeach()
 endif()
+
+# Share target-based paths without changing this example's data/run layout.
+moris_configure_example_inputs(${EXAMPLE_MAIN} ${EXAMPLE_FILES})

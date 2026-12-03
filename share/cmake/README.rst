@@ -238,19 +238,30 @@ and previously imported MPI targets::
 
     python3 share/cmake/tests/test_mpi_configuration.py
 
-The example-isolation test checks that listing EXA cases preserves existing
+The example-isolation test checks that every EXA input target uses the shared
+path configuration. It also checks that listing EXA cases preserves existing
 files, cleanup removes only named per-rank Exodus/HDF5 outputs, and isolated
 single/multi-config runs load both input libraries and their callbacks through
 target paths. Its multi-config fixture requires Ninja.
 
+Every EXA driver that loads input libraries uses
+``moris_configure_example_inputs(driver input_targets...)``. The helper adds
+build dependencies and defines ``MORIS_EXAMPLE_INPUT_<target>`` as the actual
+target-file path for the driver. Each input receives
+``MORIS_EXAMPLE_INPUT_LIBRARY`` for optimization callbacks that reload that
+same library. Input sources retain a guarded relative-filename fallback for
+standalone builds. These are compile-time paths, independent of the working
+directory and aware of Debug/Release subdirectories and platform suffixes.
+The helper preserves existing working directories and dependent data sequences.
+
 EXA directories with potentially colliding outputs can call
 ``moris_isolate_example_tests(driver input_targets...)`` after registering
 their tests. The helper assigns one working directory per CTest name and build
-configuration, adds input build dependencies, and defines target-file macros
-for drivers and callbacks. Test drivers explicitly remove the outputs used by
-their checks with ``moris::exa::remove_test_outputs`` immediately before the
-workflow. Keep dependent create/restart stages together and preserve their
-intermediate files; the shared EXA main never cleans the working directory.
+configuration and calls the same input-path helper. Test drivers explicitly
+remove the outputs used by their checks with ``moris::exa::remove_test_outputs``
+immediately before the workflow. Keep dependent create/restart stages together
+and preserve their intermediate files; the shared EXA main never cleans the
+working directory.
 
 The Eigen alignment regression additionally requires Eigen headers and an AVX2
 Linux host. It links baseline-SSE and AVX objects to exercise allocation, copying,

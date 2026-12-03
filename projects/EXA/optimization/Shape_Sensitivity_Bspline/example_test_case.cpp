@@ -90,7 +90,7 @@ TEST_CASE( "Shape_Sensitivity_Bspline_2D",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Shape_Sensitivity_Bspline_2D.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Bspline_2D;
 
     char* argv[ 2 ] = { tString1, tString2 };
 
@@ -126,7 +126,7 @@ TEST_CASE( "Shape_Sensitivity_Bspline_3D",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Shape_Sensitivity_Bspline_3D.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Bspline_3D;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

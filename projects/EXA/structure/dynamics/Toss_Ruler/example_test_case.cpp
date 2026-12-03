@@ -284,7 +284,7 @@ namespace
         gTossElementsY               = aFullFlight ? 4 : 2;
         gTossTimeSteps               = aFullFlight ? 800 : 240;
         gTossFinalTime               = aFullFlight ? 0.04 : 0.012;
-        std::string         tLibrary = MORIS_TOSS_LIBRARY;
+        std::string         tLibrary = MORIS_EXAMPLE_INPUT_Toss_Ruler;
         std::vector< char > tArgument( tLibrary.begin(), tLibrary.end() );
         tArgument.push_back( '\0' );
         char  tName[]      = "";

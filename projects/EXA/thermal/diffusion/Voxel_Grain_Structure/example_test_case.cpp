@@ -127,7 +127,7 @@ TEST_CASE( "Voxel_Grain_Structure",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Voxel_Grain_Structure.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Voxel_Grain_Structure;
 
     char *argv[ 2 ] = { tString1, tString2 };
 

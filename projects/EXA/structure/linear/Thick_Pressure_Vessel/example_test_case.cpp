@@ -247,7 +247,7 @@ TEST_CASE( "Pressure_Vessel_3D_Linear",
     int argc = 2;
 
     char        tString1[] = "";
-    std::string tString2   = std::string( PRESSURE_VESSEL_INPUT_DIRECTORY ) + "/Pressure_Vessel_3D.so";
+    std::string tString2   = MORIS_EXAMPLE_INPUT_Pressure_Vessel_3D;
 
     char *argv[ 2 ] = { tString1, tString2.data() };
 
@@ -306,7 +306,7 @@ TEST_CASE( "Pressure_Vessel_3D_Immersed_Linear",
     int argc = 2;
 
     char        tString1[] = "";
-    std::string tString2   = std::string( PRESSURE_VESSEL_INPUT_DIRECTORY ) + "/Pressure_Vessel_3D_Immersed.so";
+    std::string tString2   = MORIS_EXAMPLE_INPUT_Pressure_Vessel_3D_Immersed;
 
     char *argv[ 2 ] = { tString1, tString2.data() };
 
@@ -374,7 +374,7 @@ TEST_CASE( "Pressure_Vessel_3D_Immersed_Quadratic",
     int argc = 2;
 
     char        tString1[] = "";
-    std::string tString2   = std::string( PRESSURE_VESSEL_INPUT_DIRECTORY ) + "/Pressure_Vessel_3D_Immersed.so";
+    std::string tString2   = MORIS_EXAMPLE_INPUT_Pressure_Vessel_3D_Immersed;
 
     char *argv[ 2 ] = { tString1, tString2.data() };
 
@@ -441,7 +441,10 @@ namespace
 
         // Run the same workflow and numerical checks as the direct-solver cases.
         char        tProgram[]   = "";
-        std::string tLibrary     = std::string( PRESSURE_VESSEL_INPUT_DIRECTORY ) + "/" + aLibraryName + ".so";
+        REQUIRE( ( aLibraryName == "Pressure_Vessel_3D" || aLibraryName == "Pressure_Vessel_3D_Immersed" ) );
+        std::string tLibrary     = aLibraryName == "Pressure_Vessel_3D"
+                                         ? MORIS_EXAMPLE_INPUT_Pressure_Vessel_3D
+                                         : MORIS_EXAMPLE_INPUT_Pressure_Vessel_3D_Immersed;
         char       *tArguments[] = { tProgram, tLibrary.data() };
         REQUIRE( fn_WRK_Workflow_Main_Interface( 2, tArguments ) == 0 );
 

@@ -40,9 +40,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${BIN})
 
 # Define the executable and its dependencies.
 add_executable(${EXAMPLE_MAIN} ${EXAMPLE_SOURCES})
-target_compile_definitions(
-    ${EXAMPLE_MAIN} PRIVATE BDDC_INPUT_DIRECTORY="${CMAKE_LIBRARY_OUTPUT_DIRECTORY}"
-)
+
 target_link_libraries(${EXAMPLE_MAIN} PRIVATE ${EXAMPLE_DEPENDENCIES})
 set_target_properties(${EXAMPLE_MAIN} PROPERTIES OUTPUT_NAME ${EXAMPLE_MAIN}${EXE_EXT})
 
@@ -156,3 +154,6 @@ foreach(dim 2 3)
         endforeach()
     endforeach()
 endforeach()
+
+# Share target-based paths without changing this example's data/run layout.
+moris_configure_example_inputs(${EXAMPLE_MAIN} ${EXAMPLE_FILES})

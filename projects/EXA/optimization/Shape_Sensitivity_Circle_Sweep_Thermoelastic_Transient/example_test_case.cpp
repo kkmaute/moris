@@ -221,7 +221,7 @@ TEST_CASE( "Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient;
 
     char* argv[ 2 ] = { tString1, tString2 };
 
@@ -247,7 +247,7 @@ TEST_CASE( "Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient_Staggered",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient_Staggered.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient_Staggered;
 
     char* argv[ 2 ] = { tString1, tString2 };
 
@@ -279,7 +279,7 @@ TEST_CASE( "PETSc staggered thermoelastic transient sensitivity",
     // left by another backend or an earlier run in this dedicated directory.
     std::remove( "shape_opt_test.hdf5" );
     std::remove( "ShapeSensitivitiesThermoelasticTransientStaggered.exo" );
-    std::string         tLibrary = MORIS_THERMOELASTIC_STAGGERED_LIBRARY;
+    std::string         tLibrary = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient_Staggered;
     std::vector< char > tArgument( tLibrary.begin(), tLibrary.end() );
     tArgument.push_back( '\0' );
     char  tName[]      = "";

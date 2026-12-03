@@ -29,7 +29,7 @@ TEST_CASE("Mach_Leading_Edge",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Mach_Leading_Edge.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Mach_Leading_Edge;
 
     char * argv[2] = {tString1,tString2};
 

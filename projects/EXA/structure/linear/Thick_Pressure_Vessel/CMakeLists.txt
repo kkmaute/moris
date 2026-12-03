@@ -40,10 +40,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${BIN})
 # Define the executable and its dependencies.
 add_executable(${EXAMPLE_MAIN} ${EXAMPLE_SOURCES})
 target_link_libraries(${EXAMPLE_MAIN} PRIVATE ${EXAMPLE_DEPENDENCIES})
-# Inputs stay in the build output directory while each test writes to its own case directory.
-target_compile_definitions(
-    ${EXAMPLE_MAIN} PRIVATE PRESSURE_VESSEL_INPUT_DIRECTORY="$<TARGET_FILE_DIR:Pressure_Vessel_3D>"
-)
+
 set_target_properties(${EXAMPLE_MAIN} PROPERTIES OUTPUT_NAME ${EXAMPLE_MAIN}${EXE_EXT})
 
 set(SO_TPLS "trilinos" ${ARMADILLO_EIGEN})
@@ -86,9 +83,6 @@ endforeach()
 foreach(EXAMPLE_FILE ${EXAMPLE_FILES})
     dynamic_link_input(${EXAMPLE_FILE} ${EXAMPLE_FILE} ${EXAMPLE_FILE}.cpp ${SO_INCLUDES})
 endforeach()
-
-# Input plugins are loaded at runtime, so model their build dependency explicitly.
-add_dependencies(${EXAMPLE_MAIN} ${EXAMPLE_FILES})
 
 # Check capabilities before registering the individual BDDC cases.
 if(MORIS_HAVE_PETSC)
@@ -175,3 +169,6 @@ foreach(procs IN LISTS process_counts)
         endforeach()
     endif()
 endforeach()
+
+# Share target-based paths without changing this example's data/run layout.
+moris_configure_example_inputs(${EXAMPLE_MAIN} ${EXAMPLE_FILES})

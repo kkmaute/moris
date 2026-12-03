@@ -82,3 +82,6 @@ if(MORIS_HAVE_PARALLEL_TESTS)
                      $<TARGET_FILE:${EXAMPLE_MAIN}>
     )
 endif()
+
+# Share target-based paths without changing this example's data/run layout.
+moris_configure_example_inputs(${EXAMPLE_MAIN} ${EXAMPLE_FILE})

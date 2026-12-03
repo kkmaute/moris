@@ -333,7 +333,7 @@ TEST_CASE( "Two_Material_Bar_Linear",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Two_Material_Bar.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Two_Material_Bar;
 
     char *argv[ 2 ] = { tString1, tString2 };
 
@@ -382,7 +382,7 @@ TEST_CASE( "Two_Material_Bar_Quadratic",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Two_Material_Bar.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Two_Material_Bar;
 
     char *argv[ 2 ] = { tString1, tString2 };
 

@@ -44,7 +44,7 @@ TEST_CASE("Standard_Monolithic",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Solver_Examples.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Solver_Examples;
 
     char * argv[2] = {tString1,tString2};
 
@@ -97,7 +97,7 @@ TEST_CASE("Staggered_FA_Monolithic_SA",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Solver_Examples.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Solver_Examples;
 
     char * argv[2] = {tString1,tString2};
 
@@ -123,7 +123,7 @@ TEST_CASE("Staggered_FA_and_SA",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Solver_Examples.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Solver_Examples;
 
     char * argv[2] = {tString1,tString2};
 
@@ -149,7 +149,7 @@ TEST_CASE("Staggered_FA_and_SA_Mixed_Time_Elements",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Solver_Examples.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Solver_Examples;
 
     char * argv[2] = {tString1,tString2};
 

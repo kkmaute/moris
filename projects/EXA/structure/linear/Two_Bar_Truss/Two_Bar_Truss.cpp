@@ -24,6 +24,11 @@
 
 #include "AztecOO.h"
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "./Two_Bar_Truss.so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -340,7 +345,7 @@ namespace moris
     {
         aParameterLists.set( "is_optimization_problem", true );
         aParameterLists.set( "problem", "user_defined" );
-        aParameterLists.set( "library", "./Two_Bar_Truss.so" );
+        aParameterLists.set( "library", MORIS_EXAMPLE_INPUT_LIBRARY );
 
         aParameterLists( OPT::ALGORITHMS ).add_parameter_list( opt::Optimization_Algorithm_Type::SWEEP );
         aParameterLists.set( "hdf5_path", "TwoBarTruss.hdf5" );

@@ -82,3 +82,6 @@ if(MORIS_HAVE_PARALLEL_TESTS AND MORIS_HAVE_GCMMA)
              WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
     )
 endif()
+
+# Share target-based paths without changing this example's data/run layout.
+moris_configure_example_inputs(${EXAMPLE_MAIN} ${EXAMPLE_FILE})

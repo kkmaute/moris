@@ -155,7 +155,7 @@ namespace
         // A failed workflow must not leave an old Exodus file to satisfy checks.
         std::remove( "Coulomb_Shear.exo" );
         std::remove( "Coulomb_Shear_history.csv" );
-        const std::string   tLibrary = MORIS_COULOMB_SHEAR_LIBRARY;
+        const std::string   tLibrary = MORIS_EXAMPLE_INPUT_Coulomb_Shear;
         std::vector< char > tArgument( tLibrary.begin(), tLibrary.end() );
         tArgument.push_back( '\0' );
         char  tName[]      = "";

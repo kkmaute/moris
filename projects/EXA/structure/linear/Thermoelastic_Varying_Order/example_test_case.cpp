@@ -125,7 +125,7 @@ TEST_CASE( "Thermoelastic_Bar_Linear_Disp_Quadratic_Diff",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Bar_Lin_Disp_Quad_Diff.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Bar_Lin_Disp_Quad_Diff;
 
     char *argv[ 2 ] = { tString1, tString2 };
 

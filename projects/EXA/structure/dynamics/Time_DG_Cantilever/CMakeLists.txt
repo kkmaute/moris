@@ -82,10 +82,6 @@ foreach(EXAMPLE_FILE ${EXAMPLE_FILES})
     dynamic_link_input(${EXAMPLE_FILE} ${EXAMPLE_FILE} ${EXAMPLE_FILE}.cpp ${SO_INCLUDES})
 endforeach()
 
-target_compile_definitions(
-    ${EXAMPLE_MAIN} PRIVATE MORIS_DG_FORWARD_LIBRARY="$<TARGET_FILE:Time_DG_Cantilever_Forward>"
-)
-add_dependencies(${EXAMPLE_MAIN} ${EXAMPLE_FILES})
 foreach(INPUT ${EXAMPLE_FILES})
     target_compile_definitions(${INPUT} PRIVATE MORIS_DG_CANTILEVER_DRIVER)
 endforeach()
@@ -106,3 +102,6 @@ foreach(PROCS ${DG_PROCESS_COUNTS})
         )
     endforeach()
 endforeach()
+
+# Share target-based paths without changing this example's data/run layout.
+moris_configure_example_inputs(${EXAMPLE_MAIN} ${EXAMPLE_FILES})

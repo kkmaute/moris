@@ -167,7 +167,7 @@ TEST_CASE( "HeatConduction",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./HeatConduction.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_HeatConduction;
 
     char *argv[ 2 ] = { tString1, tString2 };
 

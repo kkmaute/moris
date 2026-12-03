@@ -116,7 +116,7 @@ TEST_CASE( "Homogenization_3D",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Homogenization_3D.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Homogenization_3D;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

@@ -48,8 +48,8 @@ moris::real gIndenterTangentialDisplacement = 0.0;
 moris::uint gIndenterTimeSteps              = 1;
 #endif
 
-#ifndef MORIS_INDENTER_INPUT_LIBRARY
-#define MORIS_INDENTER_INPUT_LIBRARY "./Parabolic_Indenter_NonLinear.so"
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "./Parabolic_Indenter_NonLinear.so"
 #endif
 
 //---------------------------------------------------------------
@@ -266,7 +266,7 @@ namespace moris
         if ( gIndenterSensitivity )
         {
             aParameterLists.set( "problem", "user_defined" );
-            aParameterLists.set( "library", MORIS_INDENTER_INPUT_LIBRARY );
+            aParameterLists.set( "library", MORIS_EXAMPLE_INPUT_LIBRARY );
             aParameterLists( OPT::ALGORITHMS ).add_parameter_list( opt::Optimization_Algorithm_Type::SWEEP );
             aParameterLists.set( "hdf5_path", "Seitz_Indenter_Sensitivity.hdf5" );
             aParameterLists.set( "num_evaluations_per_adv", "1" );

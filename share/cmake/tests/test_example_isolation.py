@@ -3,12 +3,47 @@
 # Licensed under the MIT license. See LICENSE.txt in the MORIS root.
 """Exercise EXA startup, owned-output cleanup, and configuration-aware runs."""
 import json
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 repository = Path(__file__).resolve().parents[3]
+
+
+def check_input_path_inventory():
+    """Keep every EXA driver on the shared target-path contract."""
+    examples = repository / "projects/EXA"
+    count = 0
+    for cmake_file in examples.rglob("CMakeLists.txt"):
+        cmake = re.sub(r"(?m)^\s*#.*$", "", cmake_file.read_text())
+        if "dynamic_link_input(" not in cmake:
+            continue
+        assert re.search(r"moris_(?:configure_example_inputs|isolate_example_tests)\s*\(", cmake), cmake_file
+        input_list = re.search(r"set\(EXAMPLE_FILES?\s+([^)]*)\)", cmake)
+        assert input_list, (cmake_file, "declare EXAMPLE_FILE or EXAMPLE_FILES")
+        inputs = input_list.group(1).split()
+        driver = cmake_file.parent / "example_test_case.cpp"
+        if driver.exists():
+            contents = re.sub(r"/\*[\s\S]*?\*/|//[^\n]*", "", driver.read_text())
+            assert not re.search(r'"[^"\n]*\.so"', contents), driver
+            macros = set(re.findall(r"\bMORIS_EXAMPLE_INPUT_(\w+)", contents))
+            assert macros, (driver, "no shared input-path macro")
+            assert macros <= set(inputs), (driver, "unknown input target", macros - set(inputs))
+        count += 1
+
+    # Callback libraries must follow the same contract as the drivers. A local
+    # filename belongs only in a guarded standalone fallback, never in OPT setup.
+    for source in examples.rglob("*.cpp"):
+        contents = re.sub(r"/\*[\s\S]*?\*/|//[^\n]*", "", source.read_text())
+        for line in contents.splitlines():
+            if re.search(r'"[^"\n]*\.so"', line):
+                assert line.lstrip().startswith("#define MORIS_EXAMPLE_INPUT_LIBRARY "), (source, line)
+        if "MORIS_EXAMPLE_INPUT_LIBRARY" in contents:
+            assert "#ifndef MORIS_EXAMPLE_INPUT_LIBRARY" in contents, source
+
+    print("Shared input-path registration checked in {} EXA directories.".format(count))
 
 
 def run(*args, **kwargs):
@@ -19,6 +54,9 @@ def run(*args, **kwargs):
         print(result.stderr)
     result.check_returncode()
     return result
+
+
+check_input_path_inventory()
 
 
 with tempfile.TemporaryDirectory(prefix="moris exa isolation ") as temporary:
@@ -131,11 +169,25 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 add_library(first SHARED input.cpp)
 add_library(second SHARED input.cpp)
+set_target_properties(second PROPERTIES OUTPUT_NAME "renamed input" PREFIX "" SUFFIX ".input")
 add_executable(driver main.cpp)
 target_link_libraries(driver PRIVATE ${CMAKE_DL_LIBS})
 add_test(NAME first-1-procs COMMAND driver first)
 add_test(NAME second-2-procs COMMAND driver second)
 moris_isolate_example_tests(driver first second)
+add_subdirectory(preserved)
+add_dependencies(driver preserved_driver)
+""")
+    preserved = fixture / "preserved"
+    preserved.mkdir()
+    (preserved / "CMakeLists.txt").write_text("""
+add_executable(preserved_driver ../main.cpp)
+target_link_libraries(preserved_driver PRIVATE ${CMAKE_DL_LIBS})
+set(data_directory "${CMAKE_CURRENT_BINARY_DIR}/data/$<CONFIG>")
+file(GENERATE OUTPUT "${data_directory}/.moris-test-directory" CONTENT "")
+add_test(NAME preserved-1-procs COMMAND preserved_driver first)
+set_tests_properties(preserved-1-procs PROPERTIES WORKING_DIRECTORY "${data_directory}")
+moris_configure_example_inputs(preserved_driver first second)
 """)
     for generator in ("Unix Makefiles", "Ninja Multi-Config"):
         build = root / generator
@@ -151,14 +203,19 @@ moris_isolate_example_tests(driver first second)
             for test in tests:
                 properties = {p["name"]: p["value"] for p in test["properties"]}
                 directory = Path(properties["WORKING_DIRECTORY"])
-                assert directory == build / "runs" / configuration / test["name"]
+                expected = (build / "preserved/data" / configuration
+                            if test["name"] == "preserved-1-procs"
+                            else build / "runs" / configuration / test["name"])
+                assert directory == expected
                 assert directory.is_dir()
                 assert directory not in directories
                 assert properties.get("PROCESSORS", 1) == int(test["name"].split("-")[-2])
                 directories.add(directory)
             run("ctest", "--test-dir", build, "-C", configuration, "-j2", "--output-on-failure")
             for test in tests:
-                directory = build / "runs" / configuration / test["name"]
-                assert (directory / "result.exo").read_text() == test["name"].split("-")[0]
+                properties = {p["name"]: p["value"] for p in test["properties"]}
+                directory = Path(properties["WORKING_DIRECTORY"])
+                expected = "first" if test["name"] == "preserved-1-procs" else test["name"].split("-")[0]
+                assert (directory / "result.exo").read_text() == expected
 
 print("EXA startup preservation, exact output cleanup, target paths, and isolated single/multi-config tests passed.")

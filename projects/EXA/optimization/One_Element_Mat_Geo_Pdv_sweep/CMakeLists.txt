@@ -86,3 +86,6 @@ if(MORIS_HAVE_PARALLEL_TESTS)
         )
     endforeach()
 endif()
+
+# Share target-based paths without changing this example's data/run layout.
+moris_configure_example_inputs(${EXAMPLE_MAIN} ${EXAMPLE_FILE})
