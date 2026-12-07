@@ -4,7 +4,7 @@
  *
  *------------------------------------------------------------------------------------
  *
- * fn_vectorize.cpp
+ * fn_mat_to_vec.cpp
  *
  */
 
@@ -13,6 +13,7 @@
 #include "cl_Matrix.hpp"
 #include "linalg_typedefs.hpp"
 #include "moris_typedefs.hpp"
+#include "fn_vectorize.hpp"
 #include "fn_mat_to_vec.hpp"
 
 namespace moris
