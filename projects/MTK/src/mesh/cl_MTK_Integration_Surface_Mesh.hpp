@@ -42,8 +42,6 @@ namespace moris::mtk
                 Integration_Mesh const           *aIGMesh,
                 const Vector< Side_Set const * > &aSideSets ) const;
 
-        Vector< Side_Set const * >
-        obtain_sidesets_from_names( Integration_Mesh_DataBase_IG const *aIGMesh, const Vector< std::string > &aSideSetNames );
 
         /**
          * Sets the displacement all nodes of an IP cell that correspond to a given facet

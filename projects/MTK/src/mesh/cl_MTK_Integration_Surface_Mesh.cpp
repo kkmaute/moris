@@ -102,22 +102,6 @@ namespace moris::mtk
 
     //--------------------------------------------------------------------------------------------------------------
 
-    Vector< Side_Set const * >
-    Integration_Surface_Mesh::obtain_sidesets_from_names( Integration_Mesh_DataBase_IG const *aIGMesh, const Vector< std::string > &aSideSetNames )
-    {
-        Vector< Side_Set const * > aSideSets;
-
-        auto aSideSetFromName = [ &aIGMesh ]( std::string const &aSideSetName ) -> Side_Set const * {
-            return const_cast< Side_Set const * >( dynamic_cast< Side_Set * >( aIGMesh->get_set_by_name( aSideSetName ) ) );
-        };
-
-        std::transform( aSideSetNames.begin(), aSideSetNames.end(), std::back_inserter( aSideSets ), aSideSetFromName );
-
-        return aSideSets;
-    }
-
-    //--------------------------------------------------------------------------------------------------------------
-
     Vector< Vector< moris_index > > Integration_Surface_Mesh::get_vertex_neighbors() const
     {
         return mData.mVertexNeighbors;

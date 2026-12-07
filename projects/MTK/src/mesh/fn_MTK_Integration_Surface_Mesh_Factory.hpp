@@ -41,8 +41,6 @@ namespace moris::mtk
 
         // methods
 
-        Vector< Side_Set const * >
-        obtain_sidesets_from_names( Integration_Mesh_DataBase_IG const *aIGMesh, const Vector< std::string > &aSideSetNames );
 
         Matrix< DDRMat > get_vertex_coordinates() const
         {
