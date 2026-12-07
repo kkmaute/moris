@@ -4,12 +4,11 @@
  *
  *------------------------------------------------------------------------------------
  *
- * fn_vectorize.hpp
+ * fn_mat_to_vec.hpp
  *
  */
 
-#ifndef PROJECTS_LINALG_SRC_FN_VECTORIZE_HPP_
-#define PROJECTS_LINALG_SRC_FN_VECTORIZE_HPP_
+#pragma once
 
 // MORIS library header files.
 #include "cl_Matrix.hpp"
@@ -55,4 +54,3 @@ namespace moris
     }
 
 }    // namespace moris
-#endif /* PROJECTS_LINALG_SRC_FN_VECTORIZE_HPP_ */
