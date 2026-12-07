@@ -208,7 +208,7 @@ namespace moris::gen
                         }
                     }
 
-                    // PropertyGF
+                    // Property
                     else if ( tDesignType == "property" )
                     {
                         // Create new property
