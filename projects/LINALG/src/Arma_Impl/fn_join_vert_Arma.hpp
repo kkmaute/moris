@@ -4,7 +4,7 @@
  *
  *------------------------------------------------------------------------------------
  *
- * fn_join_horiz_Arma.hpp
+ * fn_join_vert_Arma.hpp
  *
  */
 
@@ -19,7 +19,7 @@ namespace moris
     auto
     join_vert( const ET &aA,
             const ET    &aB )
-            -> decltype( arma::join_horiz( aA, aB ) )
+            -> decltype( arma::join_vert( aA, aB ) )
     {
         return arma::join_vert( aA, aB );
     }
