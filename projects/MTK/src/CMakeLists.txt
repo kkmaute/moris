@@ -70,7 +70,6 @@ set(HEADERS
         contact/cl_MTK_QuadraturePointMapper.hpp
         contact/cl_MTK_QuadraturePointMapper_Ray_Dummy.hpp
         contact/cl_MTK_QuadraturePointMapper_Ray.hpp
-        contact/cl_MTK_Gather_Surface_Mesh_Arrays.hpp
         # contact/cl_MTK_QuadraturePointMapper_Ray_ArborX.hpp ## gets added further down (if ArborX is used)
 
         field/cl_MTK_Field.hpp
