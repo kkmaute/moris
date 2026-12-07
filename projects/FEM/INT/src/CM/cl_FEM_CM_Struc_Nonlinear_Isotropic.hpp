@@ -708,12 +708,9 @@ namespace moris::fem
             //--------------------------------------------------------------------------------------------------------------
             /**
              * evaluate the traction based on cauchy stress t = sigma n
-             * @param[ in ] aNormal normal in the reference configuration
+             * @param[ in ] aNormal normal in the current configuration
              */
-            virtual void eval_traction_cauchy( const Matrix< DDRMat >& aNormal )
-            {
-                MORIS_ERROR( false, "eval_traction_cauchy - Not implemented in parent. " );
-            }
+            virtual void eval_traction_cauchy( const Matrix< DDRMat >& aNormal );
 
             //--------------------------------------------------------------------------------------------------------------
             /**

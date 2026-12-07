@@ -444,21 +444,7 @@ namespace moris::fem
 
     //--------------------------------------------------------------------------------------------------------------
 
-    void
-    CM_Struc_Nonlinear_Isotropic_Saint_Venant_Kirchhoff::eval_traction_cauchy(
-            const Matrix< DDRMat >& aNormal )
-    {
-        // get the 2nd Piola-Kirchhoff stress in full form
-        Matrix< DDRMat > t2PKStressFull;
-        this->voigt_to_full_sym_stress( this->flux( CM_Function_Type::PK2 ), t2PKStressFull );
 
-        // evaluate the Cauchy stress
-        Matrix< DDRMat > tCauchyStressFull =
-                this->deformation_gradient() * t2PKStressFull * trans( this->deformation_gradient() ) / this->volume_change_jacobian();
-
-        // evaluate traction based on Cauchy stress; note the normal is the one in the deformed configuration
-        mCauchyTraction = tCauchyStressFull * aNormal;
-    }
 
     //--------------------------------------------------------------------------------------------------------------
 
