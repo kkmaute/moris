@@ -4,7 +4,7 @@
  *
  *------------------------------------------------------------------------------------
  *
- * fn_join_horiz.hpp
+ * fn_join_vert.hpp
  *
  */
 
@@ -19,7 +19,7 @@
 #endif
 
 #ifdef MORIS_USE_ARMA
-#include "fn_join_horiz_Arma.hpp"
+#include "fn_join_vert_Arma.hpp"
 #endif
 
 namespace moris
@@ -32,7 +32,7 @@ namespace moris
      *
      * @return join the corresponding columns of the given matrices
      *
-     * @note The given matrices must have the same number of rows
+     * @note The given matrices must have the same number of columns
      */
     template< typename Matrix_Type >
     auto
@@ -42,7 +42,7 @@ namespace moris
             -> decltype( join_vert( aA.matrix_data(), aB.matrix_data() ) )
     {
         MORIS_ASSERT( aA.n_cols() == 0 || aB.n_cols() == 0 || aA.n_cols() == aB.n_cols(),
-                "moris::join_horiz - The number of rows in the two matrices must be equal." );
+                "moris::join_vert - The number of columns in the two matrices must be equal." );
 
         return join_vert( aA.matrix_data(), aB.matrix_data() );
     }
