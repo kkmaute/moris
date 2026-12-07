@@ -17,11 +17,6 @@
 
 using namespace moris;
 
-#if MORIS_HAVE_ARBORX
-// initialize Kokkos for the use in the spatial tree library ArborX
-std::unique_ptr< Kokkos::ScopeGuard > guard = !Kokkos::is_initialized() && !Kokkos::is_finalized() ? std::make_unique< Kokkos::ScopeGuard >() : nullptr;
-#endif
-
 // global variable to define test cases
 std::shared_ptr< Vector< std::string > > tGeometrySetup = nullptr;
 
