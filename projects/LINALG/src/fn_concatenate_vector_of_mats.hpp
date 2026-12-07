@@ -27,7 +27,7 @@ namespace moris
 
         Vector< moris_index > tMatSize( 2 );
 
-        MORIS_ASSERT( aFixedDim <= 2, "Fixed dim can be 0 for row or 1 for col." );
+        MORIS_ASSERT( aFixedDim >= 0 && aFixedDim < 2, "Fixed dim can be 0 for row or 1 for col." );
 
         for ( moris::uint i = 0; i < aMat.size(); i++ )
         {
