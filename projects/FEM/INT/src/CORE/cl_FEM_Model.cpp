@@ -17,6 +17,7 @@
 #endif
 
 #include <algorithm>
+#include <set>
 
 // LINALG/src
 #include "cl_Map.hpp"
@@ -426,7 +427,7 @@ namespace moris::fem
             // auto const &tMeshSet = dynamic_cast< fem::Set *const >( tFemSet )->get_mesh_set();
 
             std::vector< moris_index > tRequestedIGCells;
-            std::vector< moris_index > tRequestedIPElements;
+            std::set< moris_index >    tRequestedIPElements;
 
             // Loop through all equation objects (IP elements) and their clusters
             tRequestedIPElements.clear();
@@ -437,7 +438,7 @@ namespace moris::fem
                 const mtk::Cluster                   *tMeshCluster    = tCluster->get_mesh_cluster();
                 Vector< mtk::Cell const * > const     tCellsInCluster = tMeshCluster->get_primary_cells_in_cluster();
                 moris_index                           tIpElemIndex    = tInterpElement->get_ip_cell( mtk::Leader_Follower::LEADER )->get_index();
-                tRequestedIPElements.push_back( tIpElemIndex );
+                tRequestedIPElements.insert( tIpElemIndex );
             }
 
             // Fill tRequestedIGCells with all cell indices from all clusters in the mesh set
@@ -463,11 +464,7 @@ namespace moris::fem
             // The next loop removes all facets that have been found from the set of requested facets. This is to make sure that we could get the displacement from every requested facet.
             for ( auto const &[ tElementIndex, tIPVertexDisplacement ] : tIPVertexDisplacementForSet )
             {
-                auto it = std::find( tRequestedIPElements.begin(), tRequestedIPElements.end(), tElementIndex );
-                if ( it != tRequestedIPElements.end() )
-                {
-                    tRequestedIPElements.erase( it );
-                }
+                tRequestedIPElements.erase( tElementIndex );
             }
             MORIS_ASSERT( tRequestedIPElements.size() == 0, "Not all requested IP element displacements could be found!" );
 #endif
