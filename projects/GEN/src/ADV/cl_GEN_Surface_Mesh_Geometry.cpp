@@ -210,6 +210,7 @@ namespace moris::gen
 
     //--------------------------------------------------------------------------------------------------------------
 
+
     bool Surface_Mesh_Geometry::has_surface_points( mtk::Cell* aCell )
     {
         // Check if Delaunay triangulation is turned on for this geometry
@@ -218,32 +219,7 @@ namespace moris::gen
             return false;
         }
 
-        // Try to see if the pointer is in the stored list
-        auto tIt = std::find( mCurrentVertexBackgroundElements.begin(), mCurrentVertexBackgroundElements.end(), aCell );
-
-        while ( tIt != mCurrentVertexBackgroundElements.end() )
-        {
-            // Get the index of the vertex in this cell
-            uint tVertexIndex = std::distance( mCurrentVertexBackgroundElements.begin(), tIt );
-
-            // Get the basis of this vertex
-            Matrix< DDRMat > tBasis = mCurrentVertexBases.get_column( tVertexIndex );
-
-            // check if any of the bases for the vertex are zero. If so, the point is on the edge of the cell and we should skip it
-            if ( std::any_of( tBasis.cbegin(), tBasis.cend(), [ this ]( real aValue ) { return std::abs( aValue ) < Surface_Mesh::mIntersectionTolerance; } ) )
-            {
-                // Check for another vertex in this element
-                tIt = std::find( std::next( tIt ), mCurrentVertexBackgroundElements.end(), aCell );
-            }
-            else
-            {
-                // The surface point is valid
-                return true;
-            }
-        }
-
-        // No points inside the cell that are not on the cell edge
-        return false;
+        return mCellSurfaceVertexIndices.find( aCell ) != mCellSurfaceVertexIndices.end();
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -253,54 +229,18 @@ namespace moris::gen
         // Get the spatial dimension of the surface mesh
         uint tDim = this->get_spatial_dimension();
 
-        // Get the number of vertices for this surface mesh
-        uint tNumNodes = this->get_number_of_vertices();
-
-        // Initialize matrix
-        Matrix< DDRMat > tSurfacePoints( tNumNodes, tDim );
-
-        // Initialize counter for number of vertices added
-        uint iDelaunayPointIndex = 0;
-
-        // Get the coordinates of the background nodes
-        Matrix< DDRMat > tBackgroundCellCoords = aCell->get_vertex_coords();
-
-        // Get the length of each dimension of the element
-        Vector< real > tElementLengths( tDim );
-        for ( uint iDim = 0; iDim < tDim; iDim++ )
+        auto tIt = mCellSurfaceVertexIndices.find( aCell );
+        if ( tIt == mCellSurfaceVertexIndices.end() )
         {
-            tElementLengths( iDim ) = tBackgroundCellCoords.get_column( iDim ).max() - tBackgroundCellCoords.get_column( iDim ).min();
+            return Matrix< DDRMat >( 0, tDim );
         }
 
-        // Loop over all surface mesh vertices and check if they are in the background element
-        // FIXME: brute force search could be optimized
-        for ( uint iSurfaceMeshVertex = 0; iSurfaceMeshVertex < tNumNodes; iSurfaceMeshVertex++ )
+        const Vector< uint >& tVertexIndices = tIt->second;
+        Matrix< DDRMat >      tSurfacePoints( tVertexIndices.size(), tDim );
+        for ( uint iPoint = 0; iPoint < tVertexIndices.size(); iPoint++ )
         {
-            if ( mCurrentVertexBackgroundElements( iSurfaceMeshVertex ) == aCell )
-            {
-                // Get the basis for this vertex
-                Matrix< DDRMat > tBasis = mCurrentVertexBases.get_column( iSurfaceMeshVertex );
-
-                // If the vertex is on the edge of the background element, skip it as this will cause hanging nodes
-                if ( std::any_of( tBasis.begin(), tBasis.end(), [ this ]( real aVal ) { return std::abs( aVal ) < Surface_Mesh::mIntersectionTolerance; } ) )
-                {
-                    continue;
-                }
-
-                // convert to parametric coordinates
-                Matrix< DDRMat > tParametricCoordinates = trans( this->get_vertex_coordinates( iSurfaceMeshVertex ) ) - tBackgroundCellCoords.get_row( 0 );
-                for ( uint iDim = 0; iDim < tDim; iDim++ )
-                {
-                    tParametricCoordinates( iDim ) = 2.0 / tElementLengths( iDim ) * tParametricCoordinates( iDim ) - 1.0;
-                }
-
-                // Add the vertex to the matrix if lies in the cell and isnt on the edge
-                tSurfacePoints.set_row( iDelaunayPointIndex++, mVertexParametricCoordinates.get_column( iSurfaceMeshVertex ) );
-            }
+            tSurfacePoints.set_row( iPoint, mVertexParametricCoordinates.get_column( tVertexIndices( iPoint ) ) );
         }
-
-        // Trim output matrix
-        tSurfacePoints.resize( iDelaunayPointIndex, tDim );
 
         return tSurfacePoints;
     }
@@ -362,7 +302,6 @@ namespace moris::gen
 
         if ( tParentVertex == MORIS_UINT_MAX )
         {
-            this->write_to_file( "failed.obj" );
             MORIS_ERROR( false, "Floating node %d does not lie on a vertex of surface mesh \"%s\"", aNodeIndex, this->get_name().c_str() );
         }
 
@@ -389,20 +328,6 @@ namespace moris::gen
     {
         // Determine the local coordinate of the intersection and the facet that intersects the parent edge
         std::pair< uint, real > tIntersection = this->compute_intersection_local_coordinate( aBackgroundNodes, aFirstParentNode, aSecondParentNode );
-
-        if ( std::abs( tIntersection.second ) > 1.0 + Surface_Mesh::mIntersectionTolerance or std::isnan( tIntersection.second ) )
-        {
-            std::cout << "First parent node index :" << aFirstParentNode.get_index() << std::endl;
-            PRINT( aFirstParentNode.get_global_coordinates() );
-            std::cout << "Second parent node index :" << aSecondParentNode.get_index() << std::endl;
-            PRINT( aSecondParentNode.get_global_coordinates() );
-            std::cout << "1st Region by raycasting" << get_region_from_raycast( aFirstParentNode.get_global_coordinates() ) << std::endl;
-            std::cout << "2nd Region by raycasting" << get_region_from_raycast( aSecondParentNode.get_global_coordinates() ) << std::endl;
-            std::cout << "1st region from stored data " << mNodeMeshRegions.at( aFirstParentNode.get_index() ) << std::endl;
-            std::cout << "2nd region from stored data " << mNodeMeshRegions.at( aSecondParentNode.get_index() ) << std::endl;
-            tIntersection = this->compute_intersection_local_coordinate( aBackgroundNodes, aFirstParentNode, aSecondParentNode );
-            Surface_Mesh::write_to_file( "failed.obj" );
-        }
 
         MORIS_ERROR( tIntersection.first != MORIS_UINT_MAX and ( tIntersection.second < ( 1.0 + Surface_Mesh::mIntersectionTolerance ) and tIntersection.second > ( -1.0 - Surface_Mesh::mIntersectionTolerance ) ),
                 "Intersection node %d on surface mesh %s has local coordinate %f. Should be [-1, 1]",
@@ -1666,6 +1591,8 @@ namespace moris::gen
 
     void Surface_Mesh_Geometry::update_vertex_basis_data()
     {
+        mCellSurfaceVertexIndices.clear();
+
         if ( mParameters.mDelaunay or this->intended_discretization() )
         {
             Tracer tTracer( "GEN", "Surface Mesh Geometry", "Find background element brute force" );
@@ -1705,6 +1632,13 @@ namespace moris::gen
                     // Get the basis function values at the vertex location
                     Matrix< DDRMat > tBasis = this->compute_vertex_basis( mCurrentVertexBackgroundElements( iVertexIndex ), mVertexParametricCoordinates.get_column( iVertexIndex ) );
                     mCurrentVertexBases.set_column( iVertexIndex, trans( tBasis ) );
+
+                    // Filter out vertices that are too close to the background element edge, as they cause hanging nodes in delaunay triangulation
+                    Matrix< DDRMat > tParametricCoordinates = mVertexParametricCoordinates.get_column( iVertexIndex );
+                    if ( std::all_of( tParametricCoordinates.cbegin(), tParametricCoordinates.cend(), [ this ]( real aValue ) { return std::abs( aValue ) < 1.0 - Surface_Mesh::mIntersectionTolerance; } ) )
+                    {
+                        mCellSurfaceVertexIndices[ mCurrentVertexBackgroundElements( iVertexIndex ) ].push_back( iVertexIndex );
+                    }
                 }
             }
 

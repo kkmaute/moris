@@ -191,11 +191,12 @@ namespace moris::gen
         Matrix< DDRMat >                                               mRegularizationDisplacements;         // Stores the regularization displacements for each vertex, size <number of vertices*dims> x <number of vertices*dims>
 
         // Forward analysis variables
-        const mtk::Mesh*                             mMesh = nullptr;
-        std::unordered_map< uint, mtk::Mesh_Region > mNodeMeshRegions;                    // contains information about the nodes in the interpolation mesh from a flood fill. The nodes that are undefined will be raycast to determine their region.
-        Matrix< DDRMat >                             mCurrentVertexBases;                 // Basis function values for each vertex <number of fields> x <number of vertices>
-        Vector< const mtk::Cell* >                   mCurrentVertexBackgroundElements;    // Index of the background element the facet vertex is in currently
-        Matrix< DDRMat >                             mVertexParametricCoordinates;        // Parametric coordinates of the facet vertex in the background element in the current configuration
+        const mtk::Mesh*                                       mMesh = nullptr;
+        std::unordered_map< uint, mtk::Mesh_Region >           mNodeMeshRegions;                    // contains information about the nodes in the interpolation mesh from a flood fill. The nodes that are undefined will be raycast to determine their region.
+        Matrix< DDRMat >                                       mCurrentVertexBases;                 // Basis function values for each vertex <number of fields> x <number of vertices>
+        Vector< const mtk::Cell* >                             mCurrentVertexBackgroundElements;    // Index of the background element the facet vertex is in currently
+        Matrix< DDRMat >                                       mVertexParametricCoordinates;        // Parametric coordinates of the facet vertex in the background element in the current configuration
+        std::unordered_map< const mtk::Cell*, Vector< uint > > mCellSurfaceVertexIndices;           // Strictly interior surface vertices, in surface mesh order; rebuilt with the vertex basis data
 
       public:
         /**
