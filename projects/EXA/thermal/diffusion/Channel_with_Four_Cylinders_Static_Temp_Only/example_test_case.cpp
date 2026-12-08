@@ -390,7 +390,7 @@ TEST_CASE( "Channel_with_Four_Cylinders_Static_Linear",
     gTestCaseIndex = 0;
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Channel_with_Four_Cylinders_Static_Temp_Only.exo" } );
+    exa::remove_test_outputs( { "Channel_with_Four_Cylinders_Static_Temp_Only.exo" } );
     REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
     // check results
@@ -427,7 +427,7 @@ TEST_CASE( "Channel_with_Four_Cylinders_Static_Linear",
     gTestCaseIndex = 1;
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Channel_with_Four_Cylinders_Static_Temp_Only.exo" } );
+    exa::remove_test_outputs( { "Channel_with_Four_Cylinders_Static_Temp_Only.exo" } );
     REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
     // check results
@@ -481,7 +481,7 @@ TEST_CASE( "Channel_with_Four_Cylinders_Static_Quadratic",
     MORIS_LOG_INFO( " " );
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Channel_with_Four_Cylinders_Static_Temp_Only.exo" } );
+    exa::remove_test_outputs( { "Channel_with_Four_Cylinders_Static_Temp_Only.exo" } );
     REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
     // check results

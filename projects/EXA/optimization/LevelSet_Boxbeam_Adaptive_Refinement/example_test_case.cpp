@@ -174,7 +174,7 @@ TEST_CASE( "Leveset Boxbeam Adaptive Refinement",
     char* argv[ 2 ] = { tString1, tString2 };
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "HMRLagrangeMesh.exo" } );
+    exa::remove_test_outputs( { "HMRLagrangeMesh.exo" } );
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // catch test statements should follow
@@ -220,7 +220,7 @@ TEST_CASE( "Leveset Boxbeam Adaptive Refinement Quadratic",
     char* argv[ 2 ] = { tString1, tString2 };
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "HMRLagrangeMesh_Quadratic.exo" } );
+    exa::remove_test_outputs( { "HMRLagrangeMesh_Quadratic.exo" } );
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // catch test statements should follow

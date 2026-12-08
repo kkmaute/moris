@@ -193,7 +193,7 @@ TEST_CASE( "Laplace_Anasazi",
     char *argv[ 2 ] = { tString1, tString2 };
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Laplace.exo.e-s.0000" } );
+    exa::remove_test_outputs( { "Laplace.exo.e-s.0000" } );
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // check
@@ -222,7 +222,7 @@ TEST_CASE( "Laplace_Slepc",
     char *argv[ 2 ] = { tString1, tString2 };
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Laplace.exo.e-s.0000" } );
+    exa::remove_test_outputs( { "Laplace.exo.e-s.0000" } );
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // check

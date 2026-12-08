@@ -198,7 +198,7 @@ TEST_CASE( "Column_Buckling_2D",
     MORIS_LOG_INFO( " " );
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { tOutputFileName } );
+    exa::remove_test_outputs( { tOutputFileName } );
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // check test statement should follow
@@ -230,7 +230,7 @@ TEST_CASE( "Column_Buckling_2D",
     MORIS_LOG_INFO( " " );
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { tOutputFileName } );
+    exa::remove_test_outputs( { tOutputFileName } );
     tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // check test statement should follow
@@ -265,7 +265,7 @@ TEST_CASE( "Column_Buckling_2D",
     MORIS_LOG_INFO( " " );
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { tOutputFileName } );
+    exa::remove_test_outputs( { tOutputFileName } );
     tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // check test statement should follow
@@ -315,7 +315,7 @@ TEST_CASE( "Column_Buckling_3D",
     MORIS_LOG_INFO( " " );
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { tOutputFileName } );
+    exa::remove_test_outputs( { tOutputFileName } );
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // check test statement should follow
@@ -365,7 +365,7 @@ TEST_CASE( "Column_Buckling_Immersed_2D",
     MORIS_LOG_INFO( " " );
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { tOutputFileName } );
+    exa::remove_test_outputs( { tOutputFileName } );
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // check test statement should follow
@@ -414,7 +414,7 @@ TEST_CASE( "Column_Buckling_Immersed_3D",
     MORIS_LOG_INFO( " " );
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { tOutputFileName } );
+    exa::remove_test_outputs( { tOutputFileName } );
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // check test statement should follow

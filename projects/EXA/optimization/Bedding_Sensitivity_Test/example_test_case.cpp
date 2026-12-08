@@ -402,7 +402,7 @@ TEST_CASE( "Bedding_Sensitivity_Test",
         gTestCaseIndex = 0;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
+        exa::remove_test_outputs( { "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         barrier();
@@ -417,7 +417,7 @@ TEST_CASE( "Bedding_Sensitivity_Test",
         gTestCaseIndex = 10;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
+        exa::remove_test_outputs( { "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         // perform check for Test Case 2
@@ -442,7 +442,7 @@ TEST_CASE( "Bedding_Sensitivity_Test",
         gTestCaseIndex = 1;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
+        exa::remove_test_outputs( { "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         // perform check for Test Case 1
@@ -455,7 +455,7 @@ TEST_CASE( "Bedding_Sensitivity_Test",
         gTestCaseIndex = 11;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
+        exa::remove_test_outputs( { "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         if ( par_rank() == 0 )
@@ -473,7 +473,7 @@ TEST_CASE( "Bedding_Sensitivity_Test",
         gTestCaseIndex = 21;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
+        exa::remove_test_outputs( { "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "Bedding_Sensitivity_Test_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         if ( par_rank() == 0 )

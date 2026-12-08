@@ -13,6 +13,8 @@
 
 #include "cl_Logger.hpp"    // MRS/IOS/src
 
+using namespace moris;
+
 //---------------------------------------------------------------
 
 // global variable for inlet BC
@@ -37,7 +39,7 @@ TEST_CASE( "Channel_2D_Static_Inlet_Velocity",
     char *argv[ 2 ] = { tString1, tString2 };
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Channel_2D_Static.exo" } );
+    exa::remove_test_outputs( { "Channel_2D_Static.exo" } );
     REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 }
 
@@ -55,6 +57,6 @@ TEST_CASE( "Channel_2D_Static_Inlet_Pressure",
     char *argv[ 2 ] = { tString1, tString2 };
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Channel_2D_Static.exo" } );
+    exa::remove_test_outputs( { "Channel_2D_Static.exo" } );
     REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 }

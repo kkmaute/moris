@@ -93,7 +93,7 @@ TEST_CASE( "Leveset Boxbeam",
     char *argv[ 2 ] = { tString1, tString2 };
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Levelset_Boxbeam.exo.e-s.0002" } );
+    exa::remove_test_outputs( { "Levelset_Boxbeam.exo.e-s.0002" } );
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // catch test statements should follow

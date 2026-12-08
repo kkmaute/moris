@@ -43,6 +43,6 @@ TEST_CASE( "Couette_Flow_Static",
     char *argv[ 2 ] = { tString1, tString2 };
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Couette_Flow_Static.exo" } );
+    exa::remove_test_outputs( { "Couette_Flow_Static.exo" } );
     REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 }

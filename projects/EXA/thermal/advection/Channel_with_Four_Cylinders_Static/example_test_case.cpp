@@ -189,7 +189,7 @@ TEST_CASE( "Channel_with_Four_Cylinders_Static_Linear",
     gInterpolationOrder = 1;
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Channel_with_Four_Cylinders_Static.exo" } );
+    exa::remove_test_outputs( { "Channel_with_Four_Cylinders_Static.exo" } );
     REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
     // check results
@@ -234,7 +234,7 @@ TEST_CASE( "Channel_with_Four_Cylinders_Static_Quadratic",
         gInterpolationOrder = 2;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "Channel_with_Four_Cylinders_Static.exo" } );
+        exa::remove_test_outputs( { "Channel_with_Four_Cylinders_Static.exo" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         // check results

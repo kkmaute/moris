@@ -35,7 +35,7 @@ TEST_CASE( "Shape_Sensitivity_Circle_Sweep_Thermoelastic",
         char* argv[ 2 ] = { tString1, tString2 };
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "shape_opt_test.hdf5" } );
+        exa::remove_test_outputs( { "shape_opt_test.hdf5" } );
         int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
         // catch test statements should follow
@@ -133,7 +133,7 @@ TEST_CASE( "Shape_Sensitivity_Circle_Sweep_Thermoelastic_Staggered",
         char* argv[ 2 ] = { tString1, tString2 };
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "shape_opt_test.hdf5" } );
+        exa::remove_test_outputs( { "shape_opt_test.hdf5" } );
         int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
         // catch test statements should follow
@@ -203,7 +203,7 @@ TEST_CASE( "Shape_Sensitivity_Circle_Sweep_Thermoelastic_GCMMA",
     char* argv[ 2 ] = { tString1, tString2 };
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "shape_opt_test.hdf5" } );
+    exa::remove_test_outputs( { "shape_opt_test.hdf5" } );
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // catch test statements should follow

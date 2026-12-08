@@ -191,7 +191,7 @@ TEST_CASE( "Heated_Sphere_Linear",
     MORIS_LOG_INFO( " " );
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Heated_Sphere.exo" } );
+    exa::remove_test_outputs( { "Heated_Sphere.exo" } );
     REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
     // check results

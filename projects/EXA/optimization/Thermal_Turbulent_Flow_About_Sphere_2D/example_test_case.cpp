@@ -434,7 +434,7 @@ TEST_CASE( "Thermal_Turbulent_Flow_About_Sphere_2D",
         gTestCaseIndex = 0;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
+        exa::remove_test_outputs( { "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         // perform check for Test Case 0
@@ -447,7 +447,7 @@ TEST_CASE( "Thermal_Turbulent_Flow_About_Sphere_2D",
         gTestCaseIndex = 2;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
+        exa::remove_test_outputs( { "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         // perform check for Test Case 2
@@ -470,7 +470,7 @@ TEST_CASE( "Thermal_Turbulent_Flow_About_Sphere_2D",
         gTestCaseIndex = 1;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
+        exa::remove_test_outputs( { "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         // perform check for Test Case 1
@@ -483,7 +483,7 @@ TEST_CASE( "Thermal_Turbulent_Flow_About_Sphere_2D",
         gTestCaseIndex = 3;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
+        exa::remove_test_outputs( { "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + ".exo.e-s.0001", "ChannelTurbulent2D_" + std::to_string( gTestCaseIndex ) + "_SEN.hdf5" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         if ( par_rank() == 0 )

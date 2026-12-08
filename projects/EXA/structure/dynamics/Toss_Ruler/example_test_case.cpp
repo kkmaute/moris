@@ -289,7 +289,7 @@ namespace
         tArgument.push_back( '\0' );
         char  tName[]      = "";
         char* tArguments[] = { tName, tArgument.data() };
-        moris::exa::remove_test_outputs( { "Toss_Ruler.exo" } );
+        exa::remove_test_outputs( { "Toss_Ruler.exo" } );
         if ( par_rank() == 0 )
         {
             std::remove( "Toss_Ruler_history.csv" );

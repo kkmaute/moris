@@ -170,7 +170,7 @@ TEST_CASE( "Level_Set_Beam_SIMP_Hole_Seeding",
     char *argv[ 2 ] = { tString1, tString2 };
 
     // call to performance manager main interface
-    moris::exa::remove_test_outputs( { "Level_Set_Beam_SIMP_Hole_Seeding.exo.e-s.0018" } );
+    exa::remove_test_outputs( { "Level_Set_Beam_SIMP_Hole_Seeding.exo.e-s.0018" } );
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
     // catch test statements should follow

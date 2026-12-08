@@ -125,7 +125,7 @@ check_results(
 TEST_CASE( "Levelset Boxbeam create and restart",
         "[moris][example][optimization][levelset_boxbeam_create_file][levelset_boxbeam_restart]" )
 {
-    moris::exa::remove_test_outputs( { "Levelset_Boxbeam_Create_File.exo.e-s.0011",
+    exa::remove_test_outputs( { "Levelset_Boxbeam_Create_File.exo.e-s.0011",
             "ADV_Alg_0_Iter_10.hdf5",
             "HMR_Background_Refinement_Iter_10.hdf5" } );
 
@@ -136,7 +136,7 @@ TEST_CASE( "Levelset Boxbeam create and restart",
     check_results( "Levelset_Boxbeam_Create_File.exo.e-s.0011", "Create" );
 
     // Clean only the restart result; the files produced above are its inputs.
-    moris::exa::remove_test_outputs( { "Levelset_Boxbeam_Restart.exo.e-s.0011" } );
+    exa::remove_test_outputs( { "Levelset_Boxbeam_Restart.exo.e-s.0011" } );
 
     char  tRestartLibrary[] = MORIS_EXAMPLE_INPUT_Levelset_Boxbeam_Restart;
     char* tRestartArgs[]    = { tName, tRestartLibrary };

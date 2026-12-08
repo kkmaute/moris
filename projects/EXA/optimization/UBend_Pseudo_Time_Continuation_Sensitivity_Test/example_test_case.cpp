@@ -314,7 +314,7 @@ TEST_CASE( "UBend_Pseudo_Time_Continuation_Sensitivity_Test",
         gTestCaseIndex = 0;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "uBend_2D_Optimization.exo.e-s.0001", "uBend_2D_Optimization.hdf5" } );
+        exa::remove_test_outputs( { "uBend_2D_Optimization.exo.e-s.0001", "uBend_2D_Optimization.hdf5" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         // perform check for Test Case 0
@@ -327,7 +327,7 @@ TEST_CASE( "UBend_Pseudo_Time_Continuation_Sensitivity_Test",
         gTestCaseIndex = 1;
 
         // call to performance manager main interface
-        moris::exa::remove_test_outputs( { "uBend_2D_Optimization.exo.e-s.0001", "uBend_2D_Optimization.hdf5" } );
+        exa::remove_test_outputs( { "uBend_2D_Optimization.exo.e-s.0001", "uBend_2D_Optimization.hdf5" } );
         REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
 
         // perform check for Test Case 2
