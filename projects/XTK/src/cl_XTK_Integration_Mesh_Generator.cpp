@@ -472,6 +472,9 @@ namespace moris::xtk
         // iterate through all cells
         for ( uint iCell = 0; iCell < tNumCells; iCell++ )
         {
+            bool tDelaunay = false;
+            bool tRegular  = false;
+
             // Initialize a list of all the surface points for every geometry for this cell
             Vector< Matrix< DDRMat > > tSurfacePoints( tNumGeometries );
 
@@ -487,16 +490,7 @@ namespace moris::xtk
             {
                 if ( mXTKModel->get_geom_engine()->has_surface_points( iGeom, &aBackgroundMesh->get_mtk_cell( iCell ) ) )
                 {
-                    // check to see if this cell will be regular subdivided by other geometries - if so, we need to overwrite the subdivision for that cell
-                    auto tIter = std::find( aMeshGenerationData.mRegularSubdivisionBgCellInds.begin(), aMeshGenerationData.mRegularSubdivisionBgCellInds.end(), iCell );
-                    while ( tIter != aMeshGenerationData.mRegularSubdivisionBgCellInds.end() )
-                    {
-                        // remove this cell from the list of regular subdivision cells
-                        aMeshGenerationData.mRegularSubdivisionBgCellInds.erase( tIter );
-
-                        // Check if another geometry added this cell to the list of intersected cells
-                        tIter = std::find( aMeshGenerationData.mRegularSubdivisionBgCellInds.begin(), aMeshGenerationData.mRegularSubdivisionBgCellInds.end(), iCell );
-                    }
+                    tDelaunay = true;
 
                     // Get the surface points for this cell for this geometry and store
                     tSurfacePoints( iGeom ) = mXTKModel->get_geom_engine()->get_surface_points( iGeom, &aBackgroundMesh->get_mtk_cell( iCell ) );
@@ -518,12 +512,7 @@ namespace moris::xtk
                 }
                 else if ( mXTKModel->get_geom_engine()->is_intersected( iGeom, tGeometricQuery.get_query_entity_to_vertex_connectivity() ) )
                 {
-                    // check to see if this cell will be delaunay triangulated by another geometry
-                    if ( std::find( aMeshGenerationData.mDelaunayBgCellInds.begin(), aMeshGenerationData.mDelaunayBgCellInds.end(), iCell ) == aMeshGenerationData.mDelaunayBgCellInds.end() )
-                    {
-                        // add background cell to the list of cells for regular subdivision
-                        aMeshGenerationData.mRegularSubdivisionBgCellInds.push_back( iCell );
-                    }
+                    tRegular = true;
 
                     // add background cell to the list for iGEOM
                     aMeshGenerationData.mIntersectedBackgroundCellIndex( iGeom ).push_back( iCell );
@@ -539,6 +528,11 @@ namespace moris::xtk
                 {
                     aMeshGenerationData.mAllIntersectedBgCellInds.push_back( iCell );
                 }
+            }
+
+            if ( tRegular && !tDelaunay )
+            {
+                aMeshGenerationData.mRegularSubdivisionBgCellInds.push_back( iCell );
             }
 
             // add surface points to the list of all surface points
