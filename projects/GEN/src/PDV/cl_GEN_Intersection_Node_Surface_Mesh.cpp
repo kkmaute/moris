@@ -404,8 +404,6 @@ namespace moris::gen
             // Compute signed area of parallipiped formed by edges
             real tArea = dot( tNormal, tFirstParentNodeCoords - tFacetVertex1 );
 
-            PRINT( 2.0 * tArea / tDet / tDet * tNormal );
-
             // Compute sensitivities
             return 2.0 * tArea / tDet / tDet * tNormal;
         }
