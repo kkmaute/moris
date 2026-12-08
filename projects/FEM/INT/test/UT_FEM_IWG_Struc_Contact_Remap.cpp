@@ -122,7 +122,8 @@ void Test_IWG_Struc_Contact_Remap(
     tSPNitscheInterface->set_property( tPropFollowerEMod, "Material", mtk::Leader_Follower::FOLLOWER );
 
     // create a dummy fem cluster and set it to SP
-    fem::Cluster* tCluster = new fem::Cluster();
+    fem::Cluster  tClusterStorage;
+    fem::Cluster* tCluster = &tClusterStorage;
     tSPNitscheInterface->set_cluster( tCluster );
 
     // define the IWGs
@@ -140,7 +141,17 @@ void Test_IWG_Struc_Contact_Remap(
     // init set info
     //------------------------------------------------------------------------------
     // set a fem set pointer
-    MSI::Equation_Set* tSet = new fem::Set();
+    struct Test_Set : fem::Set
+    {
+        ~Test_Set() override
+        {
+            mLeaderFIManager           = nullptr;
+            mFollowerFIManager         = nullptr;
+            mLeaderPreviousFIManager   = nullptr;
+            mFollowerPreviousFIManager = nullptr;
+        }
+    } tSetStorage;
+    MSI::Equation_Set* tSet = &tSetStorage;
     static_cast< fem::Set* >( tSet )->set_set_type( fem::Element_Type::DOUBLE_SIDESET );
     tIWG->set_set_pointer( static_cast< fem::Set* >( tSet ) );
 
