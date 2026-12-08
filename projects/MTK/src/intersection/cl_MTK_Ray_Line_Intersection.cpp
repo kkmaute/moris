@@ -101,9 +101,7 @@ namespace moris::mtk
             const Matrix< DDRMat >& tTargetLocalCoordinates )
     {
         // Newton solve for ray/line intersection in nonlinearly deformed configuration.
-        int const        tProcRank          = moris::Logger::logger_par_rank();
-        auto const       tRaytraceStartTime = std::chrono::steady_clock::now();
-        uint             tSpaceDim          = mOrigin.n_rows();
+        uint             tSpaceDim = mOrigin.n_rows();
         Matrix< DDRMat > tSolRay( tSpaceDim, 1, 0.0 );
         Matrix< DDRMat > tSolRayPrev( tSpaceDim, 1, 1.0 );
         real             tRayResRefNorm   = 0.0;
@@ -305,57 +303,12 @@ namespace moris::mtk
             }
         }
 
-        bool tPlotRays = true;
-
-        auto const tRaytraceEndTime = std::chrono::steady_clock::now();
-        auto const tRaytraceSeconds = std::chrono::duration< double >( tRaytraceEndTime - tRaytraceStartTime ).count();
-        std::fprintf( stdout,
-                "Rank %d MTK nonlinear raytrace timing converged=%d iters=%u elapsed=%.6f s\n",
-                tProcRank,
-                tNewtonConverged ? 1 : 0,
-                tNewtonIters,
-                tRaytraceSeconds );
-
         // Check if Newton converged
         if ( !tNewtonConverged )
         {
             // return a point with eta set to -2.0
             // mParametricCoordinate.fill( -2.0 );
-
-            // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-            if ( tPlotRays )
-            {
-                sint             tNiter        = (sint)gLogger.get_iteration( "NonLinearAlgorithm", "Newton", "Solve", true );
-                Matrix< DDRMat > tRayCastPoint = mOrigin;
-                Matrix< DDRMat > tTgtPoint     = tRayCastPoint + tSolRay( 0 ) * mDirection;
-
-                if ( tSpaceDim == 2 )
-                {
-                    fprintf( stdout, "MTKNiter = %d Iter = %u NotConverged %e  %e  %e  %e res=%e\n",    //
-                            tNiter,
-                            tNewtonIters,
-                            tRayCastPoint( 0 ),
-                            tRayCastPoint( 1 ),
-                            tTgtPoint( 0 ),
-                            tTgtPoint( 1 ),
-                            tResRayNorm );
-                }
-                else
-                {
-                    fprintf( stdout, "MTKNiter = %d Iter = %u NotConverged %e  %e  %e  %e  %e  %e res=%e\n",    //
-                            tNiter,
-                            tNewtonIters,
-                            tRayCastPoint( 0 ),
-                            tRayCastPoint( 1 ),
-                            tRayCastPoint( 2 ),
-                            tTgtPoint( 0 ),
-                            tTgtPoint( 1 ),
-                            tTgtPoint( 2 ),
-                            tResRayNorm );
-                }
-            }
             mHasIntersection = false;
-            // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
         }
         else
         {
