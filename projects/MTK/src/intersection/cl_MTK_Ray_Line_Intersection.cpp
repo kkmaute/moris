@@ -105,9 +105,7 @@ namespace moris::mtk
         Matrix< DDRMat > tSolRay( tSpaceDim, 1, 0.0 );
         Matrix< DDRMat > tSolRayPrev( tSpaceDim, 1, 1.0 );
         real             tRayResRefNorm   = 0.0;
-        real             tResRayNorm      = 0.0;
         bool             tNewtonConverged = false;
-        uint             tNewtonIters     = 0;
         // Matrix< DDRMat > tTargetParamPoint( tSpaceDim - 1, 1, 0.0 );
         Matrix< DDRMat > tJacRayInv;
         const real       tRayResRefNormTol    = 1e-10;
@@ -118,7 +116,6 @@ namespace moris::mtk
 
         for ( uint inew = 0; inew < tMaxNewtonSteps; inew++ )
         {
-            tNewtonIters = inew + 1;
             Matrix< DDRMat > tJacRay( tSpaceDim, tSpaceDim );
             if ( tSpaceDim == 2 )
             {
