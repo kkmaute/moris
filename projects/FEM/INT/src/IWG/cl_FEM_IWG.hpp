@@ -48,13 +48,13 @@ namespace moris::fem
         Matrix< DDRMat > mdGap2dv2;
         Matrix< DDRMat > mdGap2duv;
 
-        Matrix< DDRMat >                mEta;
-        Matrix< DDRMat >                mdEtadu;
-        Matrix< DDRMat >                mdEta2du2;
-        Matrix< DDRMat >                mdEtadv;
-        Matrix< DDRMat >                mdEta2dv2;
-        std::vector< Matrix< DDRMat > > mdEta2duv;        // [nEta], each is nDof x nDof 
-        Matrix< DDRMat >                mdEta2duv_mat;    // flattened: (nEta * nDof) x nDof for backward compat
+        Matrix< DDRMat >           mEta;
+        Matrix< DDRMat >           mdEtadu;
+        Matrix< DDRMat >           mdEta2du2;
+        Matrix< DDRMat >           mdEtadv;
+        Matrix< DDRMat >           mdEta2dv2;
+        Vector< Matrix< DDRMat > > mdEta2duv;        // [nEta], each is nDof x nDof
+        Matrix< DDRMat >           mdEta2duv_mat;    // flattened: (nEta * nDof) x nDof for backward compat
 
         Matrix< DDRMat > mLeaderNormal;
         Matrix< DDRMat > mLeaderRefNormal;
@@ -89,7 +89,7 @@ namespace moris::fem
             mdEta2duv.resize( tGapData->mdEta2duv.size() );
             for ( size_t i = 0; i < tGapData->mdEta2duv.size(); ++i )
             {
-                mdEta2duv[ i ] = tGapData->mdEta2duv[ i ];
+                mdEta2duv( i ) = tGapData->mdEta2duv( i );
             }
 
             mLeaderNormal      = tGapData->mLeaderNormal;
@@ -136,7 +136,7 @@ namespace moris::fem
             mdEta2duv.resize( aSpaceDim - 1 );
             for ( uint i = 0; i < aSpaceDim - 1; ++i )
             {
-                mdEta2duv[ i ].set_size( aLeaderNumDofs, aFollowerNumDofs );
+                mdEta2duv( i ).set_size( aLeaderNumDofs, aFollowerNumDofs );
             }
 
             // leader-normal and gap-vector second derivatives: sizes depend on leader/follower pairing
@@ -148,216 +148,216 @@ namespace moris::fem
 
         //----------------------------------------------------------------------------
 
-      void set_first_order_derivatives(
-        const uint              aSpaceDim,
-        const uint              aNumNodes,
-        const Matrix< DDRMat >& adGapdu,
-        const Matrix< DDRMat >& adGapdv,
-        const Matrix< DDRMat >& adEtadu,
-        const Matrix< DDRMat >& adEtadv,
-        const Matrix< DDRMat >& aLeaderdNormaldU,
-        const Matrix< DDRMat >& adGapvecdu,
-        const Matrix< DDRMat >& adGapvecdv )
+        void set_first_order_derivatives(
+                const uint              aSpaceDim,
+                const uint              aNumNodes,
+                const Matrix< DDRMat >& adGapdu,
+                const Matrix< DDRMat >& adGapdv,
+                const Matrix< DDRMat >& adEtadu,
+                const Matrix< DDRMat >& adEtadv,
+                const Matrix< DDRMat >& aLeaderdNormaldU,
+                const Matrix< DDRMat >& adGapvecdu,
+                const Matrix< DDRMat >& adGapvecdv )
         {
-        uint tIcounter = 0;
+            uint tIcounter = 0;
 
-        for ( uint idim = 0; idim < aSpaceDim; idim++ )
-        {
+            for ( uint idim = 0; idim < aSpaceDim; idim++ )
+            {
                 for ( uint in = 0; in < aNumNodes; in++ )
                 {
-                const uint tSrcDof = in * aSpaceDim + idim;
+                    const uint tSrcDof = in * aSpaceDim + idim;
 
-                mdGapdu( tIcounter ) = adGapdu( 0, tSrcDof );
-                mdGapdv( tIcounter ) = adGapdv( 0, tSrcDof );
-                for ( uint iEta = 0; iEta < aSpaceDim - 1; ++iEta )
-                {
+                    mdGapdu( tIcounter ) = adGapdu( 0, tSrcDof );
+                    mdGapdv( tIcounter ) = adGapdv( 0, tSrcDof );
+                    for ( uint iEta = 0; iEta < aSpaceDim - 1; ++iEta )
+                    {
                         mdEtadu( iEta, tIcounter ) = adEtadu( iEta, tSrcDof );
                         mdEtadv( iEta, tIcounter ) = adEtadv( iEta, tSrcDof );
-                }
+                    }
 
-                mLeaderdNormaldu( { 0, aSpaceDim - 1 }, { tIcounter, tIcounter } ) =
-                        aLeaderdNormaldU( { 0, aSpaceDim - 1 }, { tSrcDof, tSrcDof } );
-                mdGapvecdu( { 0, aSpaceDim - 1 }, { tIcounter, tIcounter } ) =
-                        adGapvecdu( { 0, aSpaceDim - 1 }, { tSrcDof, tSrcDof } );
-                mdGapvecdv( { 0, aSpaceDim - 1 }, { tIcounter, tIcounter } ) =
-                        adGapvecdv( { 0, aSpaceDim - 1 }, { tSrcDof, tSrcDof } );
+                    mLeaderdNormaldu( { 0, aSpaceDim - 1 }, { tIcounter, tIcounter } ) =
+                            aLeaderdNormaldU( { 0, aSpaceDim - 1 }, { tSrcDof, tSrcDof } );
+                    mdGapvecdu( { 0, aSpaceDim - 1 }, { tIcounter, tIcounter } ) =
+                            adGapvecdu( { 0, aSpaceDim - 1 }, { tSrcDof, tSrcDof } );
+                    mdGapvecdv( { 0, aSpaceDim - 1 }, { tIcounter, tIcounter } ) =
+                            adGapvecdv( { 0, aSpaceDim - 1 }, { tSrcDof, tSrcDof } );
 
-                tIcounter++;
+                    tIcounter++;
                 }
-        }
+            }
         }
 
         //----------------------------------------------------------------------------
 
         void set_second_order_derivatives(
-        const uint              aSpaceDim,
-        const uint              tNumNodes,
-        const uint              aNumDofs,
-        const Matrix< DDRMat >& tdGap2du2,
-        const Matrix< DDRMat >& tdGap2dv2,
-        const Matrix< DDRMat >& tdGap2duv,
-        const Matrix< DDRMat >& tdEta2du2,
-        const Matrix< DDRMat >& tdEta2dv2,
-        const Matrix< DDRMat >& tdEta2duv,
-        const Matrix< DDRMat >& tLeaderdNormal2dU2,
-        const Matrix< DDRMat >& tdGapvec2du2,
-        const Matrix< DDRMat >& tdGapvec2dv2,
-        const Matrix< DDRMat >& tdGapvec2duv )
+                const uint              aSpaceDim,
+                const uint              tNumNodes,
+                const uint              aNumDofs,
+                const Matrix< DDRMat >& tdGap2du2,
+                const Matrix< DDRMat >& tdGap2dv2,
+                const Matrix< DDRMat >& tdGap2duv,
+                const Matrix< DDRMat >& tdEta2du2,
+                const Matrix< DDRMat >& tdEta2dv2,
+                const Matrix< DDRMat >& tdEta2duv,
+                const Matrix< DDRMat >& tLeaderdNormal2dU2,
+                const Matrix< DDRMat >& tdGapvec2du2,
+                const Matrix< DDRMat >& tdGapvec2dv2,
+                const Matrix< DDRMat >& tdGapvec2duv )
         {
-                const uint tNumEta = aSpaceDim - 1;
+            const uint tNumEta = aSpaceDim - 1;
 
-                // leader and follower DOF counts (aNumDofs is leader DOFs)
-                const uint tLeaderDofs   = aNumDofs;
-                const uint tFollowerDofs = mdEta2duv_mat.n_cols();
+            // leader and follower DOF counts (aNumDofs is leader DOFs)
+            const uint tLeaderDofs   = aNumDofs;
+            const uint tFollowerDofs = mdEta2duv_mat.n_cols();
 
-                // Sanity checks for expected matrix sizes using explicit leader/follower DOFs
-                MORIS_ASSERT( mdEta2du2.n_rows() >= tNumEta * tLeaderDofs,
-                        "GapData::set_second_order_derivatives - mdEta2du2 has unexpected number of rows." );
-                MORIS_ASSERT( mdEta2du2.n_cols() >= tLeaderDofs,
-                        "GapData::set_second_order_derivatives - mdEta2du2 has unexpected number of cols." );
+            // Sanity checks for expected matrix sizes using explicit leader/follower DOFs
+            MORIS_ASSERT( mdEta2du2.n_rows() >= tNumEta * tLeaderDofs,
+                    "GapData::set_second_order_derivatives - mdEta2du2 has unexpected number of rows." );
+            MORIS_ASSERT( mdEta2du2.n_cols() >= tLeaderDofs,
+                    "GapData::set_second_order_derivatives - mdEta2du2 has unexpected number of cols." );
 
-                MORIS_ASSERT( mdEta2dv2.n_rows() >= tNumEta * tFollowerDofs,
-                        "GapData::set_second_order_derivatives - mdEta2dv2 has unexpected number of rows." );
-                MORIS_ASSERT( mdEta2dv2.n_cols() >= tFollowerDofs,
-                        "GapData::set_second_order_derivatives - mdEta2dv2 has unexpected number of cols." );
+            MORIS_ASSERT( mdEta2dv2.n_rows() >= tNumEta * tFollowerDofs,
+                    "GapData::set_second_order_derivatives - mdEta2dv2 has unexpected number of rows." );
+            MORIS_ASSERT( mdEta2dv2.n_cols() >= tFollowerDofs,
+                    "GapData::set_second_order_derivatives - mdEta2dv2 has unexpected number of cols." );
 
-                MORIS_ASSERT( mdEta2duv_mat.n_rows() >= tNumEta * tLeaderDofs,
-                        "GapData::set_second_order_derivatives - mdEta2duv_mat has unexpected number of rows." );
-                MORIS_ASSERT( mdEta2duv_mat.n_cols() >= tFollowerDofs,
-                        "GapData::set_second_order_derivatives - mdEta2duv_mat has unexpected number of cols." );
+            MORIS_ASSERT( mdEta2duv_mat.n_rows() >= tNumEta * tLeaderDofs,
+                    "GapData::set_second_order_derivatives - mdEta2duv_mat has unexpected number of rows." );
+            MORIS_ASSERT( mdEta2duv_mat.n_cols() >= tFollowerDofs,
+                    "GapData::set_second_order_derivatives - mdEta2duv_mat has unexpected number of cols." );
 
-                MORIS_ASSERT( tdEta2du2.n_rows() == tNumEta * tLeaderDofs && tdEta2du2.n_cols() == tLeaderDofs,
-                        "GapData::set_second_order_derivatives - tdEta2du2 input has unexpected shape." );
-                MORIS_ASSERT( tdEta2duv.n_rows() == tNumEta * tLeaderDofs && tdEta2duv.n_cols() == tFollowerDofs,
-                        "GapData::set_second_order_derivatives - tdEta2duv input has unexpected shape." );
+            MORIS_ASSERT( tdEta2du2.n_rows() == tNumEta * tLeaderDofs && tdEta2du2.n_cols() == tLeaderDofs,
+                    "GapData::set_second_order_derivatives - tdEta2du2 input has unexpected shape." );
+            MORIS_ASSERT( tdEta2duv.n_rows() == tNumEta * tLeaderDofs && tdEta2duv.n_cols() == tFollowerDofs,
+                    "GapData::set_second_order_derivatives - tdEta2duv input has unexpected shape." );
 
-                MORIS_ASSERT( mdEta2duv.size() == tNumEta,
-                        "GapData::set_second_order_derivatives - mdEta2duv has unexpected size." );
-                for ( uint i = 0; i < mdEta2duv.size(); ++i )
+            MORIS_ASSERT( mdEta2duv.size() == tNumEta,
+                    "GapData::set_second_order_derivatives - mdEta2duv has unexpected size." );
+            for ( uint i = 0; i < mdEta2duv.size(); ++i )
+            {
+                MORIS_ASSERT( mdEta2duv( i ).n_rows() == tLeaderDofs && mdEta2duv( i ).n_cols() == tFollowerDofs,
+                        "GapData::set_second_order_derivatives - mdEta2duv( i ) has unexpected shape." );
+            }
+
+            // Map second-order derivatives using explicit leader and follower DOF/node counts
+            const uint tLeaderNumNodes   = tLeaderDofs / aSpaceDim;
+            const uint tFollowerNumNodes = ( tFollowerDofs > 0 ) ? ( tFollowerDofs / aSpaceDim ) : 0;
+
+            // 1) Leader-leader mappings (du2, leader-side blocks)
+            uint tDstIDofL = 0;
+            for ( uint idim = 0; idim < aSpaceDim; ++idim )
+            {
+                for ( uint in = 0; in < tLeaderNumNodes; ++in, ++tDstIDofL )
                 {
-                        MORIS_ASSERT( mdEta2duv[ i ].n_rows() == tLeaderDofs && mdEta2duv[ i ].n_cols() == tFollowerDofs,
-                                "GapData::set_second_order_derivatives - mdEta2duv[i] has unexpected shape." );
+                    const uint tSrcIDofL = in * aSpaceDim + idim;
+
+                    uint tDstJDofL = 0;
+                    for ( uint jdim = 0; jdim < aSpaceDim; ++jdim )
+                    {
+                        for ( uint jn = 0; jn < tLeaderNumNodes; ++jn, ++tDstJDofL )
+                        {
+                            const uint tSrcJDofL = jn * aSpaceDim + jdim;
+
+                            mdGap2du2( tDstIDofL, tDstJDofL ) = tdGap2du2( tSrcIDofL, tSrcJDofL );
+
+                            for ( uint iEta = 0; iEta < tNumEta; ++iEta )
+                            {
+                                // leader-side eta du2 mapping
+                                if ( ( iEta * tLeaderDofs + tDstIDofL ) < mdEta2du2.n_rows() && tDstJDofL < mdEta2du2.n_cols() )
+                                {
+                                    mdEta2du2( iEta * tLeaderDofs + tDstIDofL, tDstJDofL ) = tdEta2du2( iEta * tLeaderDofs + tSrcIDofL, tSrcJDofL );
+                                }
+                            }
+
+                            // leader-side flattened/vec mappings
+                            mLeaderdNormal2du2( { 0, aSpaceDim - 1 }, { tDstIDofL * tLeaderDofs + tDstJDofL, tDstIDofL * tLeaderDofs + tDstJDofL } ) =
+                                    tLeaderdNormal2dU2( { 0, aSpaceDim - 1 }, { tSrcIDofL * tLeaderDofs + tSrcJDofL, tSrcIDofL * tLeaderDofs + tSrcJDofL } );
+                            mdGapvec2du2( { 0, aSpaceDim - 1 }, { tDstIDofL * tLeaderDofs + tDstJDofL, tDstIDofL * tLeaderDofs + tDstJDofL } ) =
+                                    tdGapvec2du2( { 0, aSpaceDim - 1 }, { tSrcIDofL * tLeaderDofs + tSrcJDofL, tSrcIDofL * tLeaderDofs + tSrcJDofL } );
+                        }
+                    }
                 }
+            }
 
-                // Map second-order derivatives using explicit leader and follower DOF/node counts
-                const uint tLeaderNumNodes   = tLeaderDofs / aSpaceDim;
-                const uint tFollowerNumNodes = ( tFollowerDofs > 0 ) ? ( tFollowerDofs / aSpaceDim ) : 0;
-
-                // 1) Leader-leader mappings (du2, leader-side blocks)
-                uint tDstIDofL = 0;
+            // 2) Follower-follower mappings (dv2, follower-side blocks)
+            if ( tFollowerNumNodes > 0 )
+            {
+                uint tDstIDofF = 0;
                 for ( uint idim = 0; idim < aSpaceDim; ++idim )
                 {
-                        for ( uint in = 0; in < tLeaderNumNodes; ++in, ++tDstIDofL )
-                        {
-                        const uint tSrcIDofL = in * aSpaceDim + idim;
+                    for ( uint in = 0; in < tFollowerNumNodes; ++in, ++tDstIDofF )
+                    {
+                        const uint tSrcIDofF = in * aSpaceDim + idim;
 
-                        uint tDstJDofL = 0;
+                        uint tDstJDofF = 0;
                         for ( uint jdim = 0; jdim < aSpaceDim; ++jdim )
                         {
-                                for ( uint jn = 0; jn < tLeaderNumNodes; ++jn, ++tDstJDofL )
-                                {
-                                const uint tSrcJDofL = jn * aSpaceDim + jdim;
+                            for ( uint jn = 0; jn < tFollowerNumNodes; ++jn, ++tDstJDofF )
+                            {
+                                const uint tSrcJDofF = jn * aSpaceDim + jdim;
 
-                                mdGap2du2( tDstIDofL, tDstJDofL ) = tdGap2du2( tSrcIDofL, tSrcJDofL );
-
-                                for ( uint iEta = 0; iEta < tNumEta; ++iEta )
-                                {
-                                        // leader-side eta du2 mapping
-                                        if ( ( iEta * tLeaderDofs + tDstIDofL ) < mdEta2du2.n_rows() && tDstJDofL < mdEta2du2.n_cols() )
-                                        {
-                                        mdEta2du2( iEta * tLeaderDofs + tDstIDofL, tDstJDofL ) = tdEta2du2( iEta * tLeaderDofs + tSrcIDofL, tSrcJDofL );
-                                        }
-                                }
-
-                                // leader-side flattened/vec mappings
-                                mLeaderdNormal2du2( { 0, aSpaceDim - 1 }, { tDstIDofL * tLeaderDofs + tDstJDofL, tDstIDofL * tLeaderDofs + tDstJDofL } ) =
-                                        tLeaderdNormal2dU2( { 0, aSpaceDim - 1 }, { tSrcIDofL * tLeaderDofs + tSrcJDofL, tSrcIDofL * tLeaderDofs + tSrcJDofL } );
-                                mdGapvec2du2( { 0, aSpaceDim - 1 }, { tDstIDofL * tLeaderDofs + tDstJDofL, tDstIDofL * tLeaderDofs + tDstJDofL } ) =
-                                        tdGapvec2du2( { 0, aSpaceDim - 1 }, { tSrcIDofL * tLeaderDofs + tSrcJDofL, tSrcIDofL * tLeaderDofs + tSrcJDofL } );
-                                }
-                        }
-                        }
-                }
-
-                // 2) Follower-follower mappings (dv2, follower-side blocks)
-                if ( tFollowerNumNodes > 0 )
-                {
-                        uint tDstIDofF = 0;
-                        for ( uint idim = 0; idim < aSpaceDim; ++idim )
-                        {
-                        for ( uint in = 0; in < tFollowerNumNodes; ++in, ++tDstIDofF )
-                        {
-                                const uint tSrcIDofF = in * aSpaceDim + idim;
-
-                                uint tDstJDofF = 0;
-                                for ( uint jdim = 0; jdim < aSpaceDim; ++jdim )
-                                {
-                                for ( uint jn = 0; jn < tFollowerNumNodes; ++jn, ++tDstJDofF )
-                                {
-                                        const uint tSrcJDofF = jn * aSpaceDim + jdim;
-
-                                        mdGap2dv2( tDstIDofF, tDstJDofF ) = tdGap2dv2( tSrcIDofF, tSrcJDofF );
-
-                                        for ( uint iEta = 0; iEta < tNumEta; ++iEta )
-                                        {
-                                        if ( ( iEta * tFollowerDofs + tDstIDofF ) < mdEta2dv2.n_rows() && tDstJDofF < mdEta2dv2.n_cols() )
-                                        {
-                                                mdEta2dv2( iEta * tFollowerDofs + tDstIDofF, tDstJDofF ) = tdEta2dv2( iEta * tFollowerDofs + tSrcIDofF, tSrcJDofF );
-                                        }
-                                        }
-
-                                        mdGapvec2dv2( { 0, aSpaceDim - 1 }, { tDstIDofF * tFollowerDofs + tDstJDofF, tDstIDofF * tFollowerDofs + tDstJDofF } ) =
-                                                tdGapvec2dv2( { 0, aSpaceDim - 1 }, { tSrcIDofF * tFollowerDofs + tSrcJDofF, tSrcIDofF * tFollowerDofs + tSrcJDofF } );
-                                }
-                                }
-                        }
-                        }
-                }
-
-                // 3) Mixed leader-follower mapping for mdEta2duv (rows = leader DOFs, cols = follower DOFs)
-                for ( uint idim = 0, tDstID = 0; idim < aSpaceDim; ++idim )
-                {
-                        for ( uint in = 0; in < tLeaderNumNodes; ++in, ++tDstID )
-                        {
-                        const uint tSrcID = in * aSpaceDim + idim;
-
-                        // iterate over follower columns
-                        for ( uint jdim = 0, tDstJ = 0; jdim < aSpaceDim; ++jdim )
-                        {
-                                for ( uint jn = 0; jn < tFollowerNumNodes; ++jn, ++tDstJ )
-                                {
-                                const uint tSrcJ = jn * aSpaceDim + jdim;
-
-                                mdGap2duv( tDstID, tDstJ ) = tdGap2duv( tSrcID, tSrcJ );
+                                mdGap2dv2( tDstIDofF, tDstJDofF ) = tdGap2dv2( tSrcIDofF, tSrcJDofF );
 
                                 for ( uint iEta = 0; iEta < tNumEta; ++iEta )
                                 {
-                                        uint tRowIdx = iEta * tLeaderDofs + tDstID;
-                                        uint tColIdx = tDstJ;
-                                        if ( tRowIdx < mdEta2duv_mat.n_rows() && tColIdx < mdEta2duv_mat.n_cols() )
-                                        {
-                                        mdEta2duv_mat( tRowIdx, tColIdx ) = tdEta2duv( iEta * tLeaderDofs + tSrcID, tSrcJ );
-                                        }
-
-                                        if ( mdEta2duv.size() > iEta )
-                                        {
-                                        if ( tDstID < mdEta2duv[ iEta ].n_rows() && tDstJ < mdEta2duv[ iEta ].n_cols() )
-                                        {
-                                                mdEta2duv[ iEta ]( tDstID, tDstJ ) = tdEta2duv( iEta * tLeaderDofs + tSrcID, tSrcJ );
-                                        }
-                                        }
-
-                                        const uint tGapVecCol = tDstID * tFollowerDofs + tDstJ;
-                                        if ( tGapVecCol < mdGapvec2duv.n_cols() )
-                                        {
-                                        mdGapvec2duv( { 0, aSpaceDim - 1 }, { tGapVecCol, tGapVecCol } ) =
-                                                tdGapvec2duv( { 0, aSpaceDim - 1 }, { tSrcID * tFollowerDofs + tSrcJ, tSrcID * tFollowerDofs + tSrcJ } );
-                                        }
+                                    if ( ( iEta * tFollowerDofs + tDstIDofF ) < mdEta2dv2.n_rows() && tDstJDofF < mdEta2dv2.n_cols() )
+                                    {
+                                        mdEta2dv2( iEta * tFollowerDofs + tDstIDofF, tDstJDofF ) = tdEta2dv2( iEta * tFollowerDofs + tSrcIDofF, tSrcJDofF );
+                                    }
                                 }
-                                }
+
+                                mdGapvec2dv2( { 0, aSpaceDim - 1 }, { tDstIDofF * tFollowerDofs + tDstJDofF, tDstIDofF * tFollowerDofs + tDstJDofF } ) =
+                                        tdGapvec2dv2( { 0, aSpaceDim - 1 }, { tSrcIDofF * tFollowerDofs + tSrcJDofF, tSrcIDofF * tFollowerDofs + tSrcJDofF } );
+                            }
                         }
-                        }
+                    }
                 }
+            }
+
+            // 3) Mixed leader-follower mapping for mdEta2duv (rows = leader DOFs, cols = follower DOFs)
+            for ( uint idim = 0, tDstID = 0; idim < aSpaceDim; ++idim )
+            {
+                for ( uint in = 0; in < tLeaderNumNodes; ++in, ++tDstID )
+                {
+                    const uint tSrcID = in * aSpaceDim + idim;
+
+                    // iterate over follower columns
+                    for ( uint jdim = 0, tDstJ = 0; jdim < aSpaceDim; ++jdim )
+                    {
+                        for ( uint jn = 0; jn < tFollowerNumNodes; ++jn, ++tDstJ )
+                        {
+                            const uint tSrcJ = jn * aSpaceDim + jdim;
+
+                            mdGap2duv( tDstID, tDstJ ) = tdGap2duv( tSrcID, tSrcJ );
+
+                            for ( uint iEta = 0; iEta < tNumEta; ++iEta )
+                            {
+                                uint tRowIdx = iEta * tLeaderDofs + tDstID;
+                                uint tColIdx = tDstJ;
+                                if ( tRowIdx < mdEta2duv_mat.n_rows() && tColIdx < mdEta2duv_mat.n_cols() )
+                                {
+                                    mdEta2duv_mat( tRowIdx, tColIdx ) = tdEta2duv( iEta * tLeaderDofs + tSrcID, tSrcJ );
+                                }
+
+                                if ( mdEta2duv.size() > iEta )
+                                {
+                                    if ( tDstID < mdEta2duv( iEta ).n_rows() && tDstJ < mdEta2duv( iEta ).n_cols() )
+                                    {
+                                        mdEta2duv( iEta )( tDstID, tDstJ ) = tdEta2duv( iEta * tLeaderDofs + tSrcID, tSrcJ );
+                                    }
+                                }
+
+                                const uint tGapVecCol = tDstID * tFollowerDofs + tDstJ;
+                                if ( tGapVecCol < mdGapvec2duv.n_cols() )
+                                {
+                                    mdGapvec2duv( { 0, aSpaceDim - 1 }, { tGapVecCol, tGapVecCol } ) =
+                                            tdGapvec2duv( { 0, aSpaceDim - 1 }, { tSrcID * tFollowerDofs + tSrcJ, tSrcID * tFollowerDofs + tSrcJ } );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         //----------------------------------------------------------------------------

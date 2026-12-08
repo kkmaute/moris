@@ -730,7 +730,7 @@ void Test_IWG_Struc_Contact_Remap(
                             for ( uint jdof = 0; jdof < tNumDofs; ++jdof )
                             {
                                 tNomEta2du2( iEta, jdof ) = tNominalGapData->mdEta2du2( iEta * tNumDofs + tCounter, jdof );
-                                tNomEta2duv( iEta, jdof ) = tNominalGapData->mdEta2duv[ iEta ]( tCounter, jdof );
+                                tNomEta2duv( iEta, jdof ) = tNominalGapData->mdEta2duv( iEta )( tCounter, jdof );
                             }
                         }
 
@@ -867,7 +867,7 @@ void Test_IWG_Struc_Contact_Remap(
                             for ( uint jdof = 0; jdof < tNumDofs; ++jdof )
                             {
                                 tNomEta2dv2( iEta, jdof ) = tNominalGapData->mdEta2dv2( iEta * tNumDofs + tCounter, jdof );
-                                tNomEta2duv( iEta, jdof ) = tNominalGapData->mdEta2duv[ iEta ]( jdof, tCounter );
+                                tNomEta2duv( iEta, jdof ) = tNominalGapData->mdEta2duv( iEta )( jdof, tCounter );
                             }
                         }
 
@@ -1166,7 +1166,7 @@ TEST_CASE( "GapData_second_order_storage_layout", "[moris],[fem],[GapData_second
     REQUIRE( tGapData.mdEta2du2( 0, 1 ) == Approx( 14.0 ) );
     REQUIRE( tGapData.mdEta2dv2( 1, 0 ) == Approx( 19.0 ) );
     REQUIRE( tGapData.mdEta2duv_mat( 0, 1 ) == Approx( 22.0 ) );
-    REQUIRE( tGapData.mdEta2duv[ 0 ]( 0, 1 ) == Approx( 22.0 ) );
+    REQUIRE( tGapData.mdEta2duv( 0 )( 0, 1 ) == Approx( 22.0 ) );
     REQUIRE( tGapData.mdGapvec2duv( 0, 1 ) == Approx( 71.0 ) );
 }
 
