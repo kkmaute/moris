@@ -551,22 +551,9 @@ namespace moris::mtk
         // Get the facets that the ray could intersect
         Vector< Vector< Vector< uint > > > tCandidateFacets = this->batch_preselect_with_arborx( aOrigins, aDirections );
 #else
-
-        // initialize the candidate vector
-        Vector< Vector< Vector< uint > > > tCandidateFacets( tNumberOfOrigins, Vector< Vector< uint > >( tNumberOfDirections ) );
-
-        // Get all of the facets
+        // All rays share the same candidate list when no spatial index is available.
         Vector< uint > tAllFacetIndices( this->get_number_of_facets() );
         std::iota( tAllFacetIndices.begin(), tAllFacetIndices.end(), 0 );
-
-        // Assign all of the facets to the candidate vector
-        for ( uint iOrigin = 0; iOrigin < tNumberOfOrigins; iOrigin++ )
-        {
-            for ( uint iDirection = 0; iDirection < tNumberOfDirections; iDirection++ )
-            {
-                tCandidateFacets( iOrigin )( iDirection ) = tAllFacetIndices;
-            }
-        }
 #endif
 
         // Initialize return variables
@@ -584,7 +571,11 @@ namespace moris::mtk
                 bool tWarning;
 
                 // Get the candidate facets for this ray
-                Vector< uint > tCandidateFacetsForRay = tCandidateFacets( iOrigin )( iDirection );
+#if MORIS_HAVE_ARBORX
+                const Vector< uint >& tCandidateFacetsForRay = tCandidateFacets( iOrigin )( iDirection );
+#else
+                const Vector< uint >& tCandidateFacetsForRay = tAllFacetIndices;
+#endif
 
                 // Compute which facets are intersected, remove duplicates, sort, and store in output
                 tAllIntersections( iOrigin )( iDirection ) = this->determine_valid_intersections_from_candidates(
@@ -638,31 +629,14 @@ namespace moris::mtk
             }
         }
 #else
-
-        // initialize the candidate vector
-        Vector< Vector< Vector< uint > > > tCandidateFacets( tNumberOfOrigins );
-
-        // Get all of the facets
+        // All rays share the same candidate list when no spatial index is available.
         Vector< uint > tAllFacetIndices( this->get_number_of_facets() );
         std::iota( tAllFacetIndices.begin(), tAllFacetIndices.end(), 0 );
-
-        // Assign all of the facets to the candidate vector
-        for ( uint iOrigin = 0; iOrigin < tNumberOfOrigins; iOrigin++ )
+        if ( !aIgnoreWarnings )
         {
-            // Get the number of directions for this origin
-            uint tNumberOfDirections = aDirections( iOrigin ).n_cols();
-
-            // resize the candidates and the warnings
-            tCandidateFacets( iOrigin ).resize( tNumberOfDirections );
-            if ( not aIgnoreWarnings )
+            for ( uint iOrigin = 0; iOrigin < tNumberOfOrigins; ++iOrigin )
             {
-                aWarnings( iOrigin ).resize( tNumberOfDirections );
-            }
-
-            // fill the candidate vector with all facets
-            for ( uint iDirection = 0; iDirection < tNumberOfDirections; iDirection++ )
-            {
-                tCandidateFacets( iOrigin )( iDirection ) = tAllFacetIndices;
+                aWarnings( iOrigin ).resize( aDirections( iOrigin ).n_cols() );
             }
         }
 #endif
@@ -685,7 +659,11 @@ namespace moris::mtk
                 bool tWarning;
 
                 // Get the candidate facets for this ray
-                Vector< uint > tCandidateFacetsForRay = tCandidateFacets( iOrigin )( iDirection );
+#if MORIS_HAVE_ARBORX
+                const Vector< uint >& tCandidateFacetsForRay = tCandidateFacets( iOrigin )( iDirection );
+#else
+                const Vector< uint >& tCandidateFacetsForRay = tAllFacetIndices;
+#endif
 
                 // Compute which facets are intersected, remove duplicates, sort, and store in output
                 tAllIntersections( iOrigin )( iDirection ) = this->determine_valid_intersections_from_candidates(
@@ -1030,11 +1008,17 @@ namespace moris::mtk
         const uint tNumOrigins = aOrigins.n_cols();
         uint       tNumRays    = 0;
 
-        // Calculate the total number of rays
+        Kokkos::View< uint*, MemorySpace > tRayOffsets( "ray_offsets", tNumOrigins );
+        auto                               tHostOffsets = Kokkos::create_mirror_view( tRayOffsets );
+
+        // Calculate the total number of rays and each origin's starting offset.
         for ( uint iOrigin = 0; iOrigin < tNumOrigins; iOrigin++ )
         {
+            tHostOffsets( iOrigin ) = tNumRays;
             tNumRays += aDirections( iOrigin ).n_cols();
         }
+
+        Kokkos::deep_copy( aExecutionSpace, tRayOffsets, tHostOffsets );
 
         // Initialize the Kokkos View to store the rays
         Kokkos::View< ArborX::Experimental::Ray*, MemorySpace > tRays( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:rays" ), tNumRays );
@@ -1052,11 +1036,7 @@ namespace moris::mtk
                         const uint tNumDirections = aDirections( iOrigin ).n_cols();
 
                         // Calculate the starting index for the rays
-                        uint tPreviousSize = 0;
-                        for ( uint i = 0; i < iOrigin; ++i )
-                        {
-                            tPreviousSize += aDirections( i ).n_cols();
-                        }
+                        const uint tPreviousSize = tRayOffsets( iOrigin );
 
                         // Build a ray for every direction
                         Kokkos::parallel_for(
