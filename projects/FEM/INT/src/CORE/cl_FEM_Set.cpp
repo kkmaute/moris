@@ -2370,61 +2370,29 @@ namespace moris::fem
         // Build IP element displacement matrices
         std::vector< std::tuple< moris_index, Matrix< DDRMat > > > tIPElementDisplacements;
 
-        for ( const auto& iCellIndex : aRequestedIGCells )
+        std::set< moris_index > tRequestedCells( aRequestedIGCells.begin(), aRequestedIGCells.end() );
+        std::set< moris_index > tCollectedElements;
+        for ( auto* tEquationObject : mEquationObjList )
         {
-            moris_index tElementIndex = -1;
-            // Find the IP element from the cell index
-            for ( auto* tEquationObject : mEquationObjList )
+            auto*             tInterpElement = dynamic_cast< fem::Interpolation_Element* >( tEquationObject );
+            const auto        tCluster       = tInterpElement->get_cluster( 0 );
+            const auto        tCells         = tCluster->get_mesh_cluster()->get_primary_cells_in_cluster();
+            const bool        tRequested     = std::any_of( tCells.begin(), tCells.end(), [ & ]( const mtk::Cell* aCell ) { return tRequestedCells.count( aCell->get_index() ) > 0; } );
+            const moris_index tElementIndex  = tInterpElement->get_ip_cell( mtk::Leader_Follower::LEADER )->get_index();
+            if ( !tRequested || !tCollectedElements.insert( tElementIndex ).second )
             {
-                auto* const                           tInterpElement  = dynamic_cast< fem::Interpolation_Element* >( tEquationObject );
-                std::shared_ptr< fem::Cluster > const tCluster        = tInterpElement->get_cluster( 0 );    // for non-conformal there are 2 clusters per IP element - we get only the leader as for now
-                const mtk::Cluster*                   tMeshCluster    = tCluster->get_mesh_cluster();
-                Vector< mtk::Cell const * > const     tCellsInCluster = tMeshCluster->get_primary_cells_in_cluster();
-                for ( uint i = 0; i < tCellsInCluster.size(); ++i )
-                {
-                    moris_index tCellIndex = tCellsInCluster( i )->get_index();
-
-                    if ( tCellIndex == iCellIndex )
-                    {
-                        tElementIndex = tInterpElement->get_ip_cell( mtk::Leader_Follower::LEADER )->get_index();
-
-                        // DEBUG OUTPUT
-                        // std::cout << "Element Index: " << tElementIndex << std::endl;
-                        // std::cout << "Processing facet with cell index: " << iCellIndex << std::endl;
-
-                        // Check if there is already a displacement for this IP Element
-                        for ( const auto& [ existingElementIndex, _ ] : tIPElementDisplacements )
-                        {
-                            if ( existingElementIndex == tElementIndex )
-                            {
-                                break;
-                            }
-                        }
-
-                        tInterpElement->compute_my_pdof_values();
-                        if ( get_time_continuity() )
-                        {
-                            tInterpElement->compute_previous_pdof_values();
-                        }
-                        tInterpElement->set_field_interpolators_coefficients();
-
-                        // Get displacement field interpolator
-                        Field_Interpolator* tFiX = get_field_interpolator_manager( mtk::Leader_Follower::LEADER )
-                                                           ->get_field_interpolators_for_type( MSI::Dof_Type::UX );
-
-                        // Get displacement values of IP Element nodes
-                        Matrix< DDRMat > const & tDispVec = tFiX->get_coeff();
-                        // Create displacement matrix to store displacements at IP Elements corresponding to the requested IG cells
-                        tIPElementDisplacements.push_back( std::make_tuple( tElementIndex, tDispVec ) );
-
-                        // DEBUG OUTPUT
-                        // std::cout << "Displacement Matrix for Element " << tElementIndex << " (Cell Index " << iCellIndex << "):\n"
-                        //           << std::endl;
-                        // PRINT( tDispVec );
-                        break;
-                    }
-                }
+                continue;
             }
+
+            tInterpElement->compute_my_pdof_values();
+            if ( get_time_continuity() )
+            {
+                tInterpElement->compute_previous_pdof_values();
+            }
+            tInterpElement->set_field_interpolators_coefficients();
+            Field_Interpolator* tFiX = get_field_interpolator_manager( mtk::Leader_Follower::LEADER )
+                                               ->get_field_interpolators_for_type( MSI::Dof_Type::UX );
+            tIPElementDisplacements.emplace_back( tElementIndex, tFiX->get_coeff() );
         }
         return tIPElementDisplacements;
     }
