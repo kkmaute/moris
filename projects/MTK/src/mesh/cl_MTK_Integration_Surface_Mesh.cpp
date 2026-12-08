@@ -154,7 +154,7 @@ namespace moris::mtk
 
     void Integration_Surface_Mesh::set_ip_element_displacement( moris_index aIPCellIndex, const Matrix< DDRMat > &aIPElementDisplacements )
     {
-        // Store the displacement of the IP element corresponding to the given facet index
+        // Store the nodal displacements keyed by IP cell index.
         mIPElementDisplacements[ aIPCellIndex ] = aIPElementDisplacements;
 
         // -------------------------------------------------------------------

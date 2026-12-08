@@ -69,12 +69,12 @@ namespace moris::fem
 
     void Element_Nonconformal_Sideset::initialize_leader_follower_ig_interpolator( mtk::Leader_Follower const aLeaderFollowerType ) const
     {
-        // call the parent class function to
+        // initialize the current-time IG interpolator through the parent class
         Element_Double_Sideset::initialize_leader_follower_ig_interpolator( aLeaderFollowerType );
 
         if ( mSet->get_time_continuity() )
         {
-          initialize_leader_follower_ig_interpolator_previous_time( aLeaderFollowerType );
+            initialize_leader_follower_ig_interpolator_previous_time( aLeaderFollowerType );
         }
     }
 

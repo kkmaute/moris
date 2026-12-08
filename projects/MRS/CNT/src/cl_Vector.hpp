@@ -505,7 +505,7 @@ namespace moris
         /**
          * @brief Removes specified element from the container
          *
-         * @param[in] pos std::iterator to the element to be removed
+         * @param[in] it Iterator to the element to be removed
          * @return std::iterator to the element following the last removed element
          */
 
@@ -537,7 +537,7 @@ namespace moris
 
         /**
          * @brief Removes specified element from the container lying in the range
-         *        [ pos1, it2 ).
+         *        [ it1, it2 ).
          *
          * @param[in] it1 iterator of first element to be removed
          * @param[in] it2 iterator of last element to be removed + 1

@@ -128,7 +128,7 @@ namespace moris::mtk
                 tSolRay( 1 ) = std::min( 1.0, std::max( -1.0, tSolRay( 1 ) ) );    // tSolRay = (s,eta)
 
                 Matrix< DDRMat > tTargetEtagp = { { tSolRay( 1 ) } };
-                
+
                 if ( tTargetEtagp.n_rows() == 2 )
                 {
                     assert_param_in_bounds_box( tTargetEtagp, "Ray_Line_Intersection::perform_nonlinear_2D_postclamp (box)" );

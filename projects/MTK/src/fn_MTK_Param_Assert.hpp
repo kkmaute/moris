@@ -8,7 +8,7 @@ namespace moris::mtk
 {
     /**
      * @brief Checks that the parametric coordinates lie within a quad with local coordinates
-     * 
+     *
      * @param aParam parametric coordinates of a point in 3D space (2D parametric). size: 2x1
      * @param aContext Error message printing message to determine where the check occurred
      */
@@ -39,7 +39,7 @@ namespace moris::mtk
 
         /**
      * @brief Checks that the parametric coordinates lie within a triangle with local coordinates
-     * 
+     *
      * @param aParam parametric coordinates of a point in 3D space (2D parametric). size: 2x1
      * @param aContext Error message printing message to determine where the check occurred
      */

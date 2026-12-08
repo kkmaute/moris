@@ -27,7 +27,7 @@
 #include "fn_Parsing_Tools.hpp"
 
 namespace moris::sdf
-{      
+{
     //-------------------------------------------------------------------------------
 
     inline void

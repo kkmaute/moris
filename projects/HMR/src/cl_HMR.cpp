@@ -1950,7 +1950,7 @@ namespace moris::hmr
 
         delete tMesh;
         tMesh = nullptr;
-        
+
         // return number of flagged elements
         return aElementCounter;
     }

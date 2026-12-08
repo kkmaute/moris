@@ -17,7 +17,5 @@ namespace moris::ge
     {
       private:
         Cell< std::shared_ptr< Field > > mFields;
-
-        
     };
 }    // namespace moris::ge

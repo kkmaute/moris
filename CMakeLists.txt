@@ -513,13 +513,13 @@ if (MORIS_HAVE_SYMBOLIC)
     #if (HAVE_ANALYZER_DBG)
     #    set(MORIS_CXX_FLAGS "${MORIS_CXX_FLAGS} -fanalyzer")
     #endif()
-    
+
     if (MORIS_HAVE_SANITIZE)
         check_cxx_compiler_flag("-fsanitize=address,undefined,leak,alignment,signed-integer-overflow,vptr,pointer-compare" HAVE_SAN_DBG)
         if (HAVE_SAN_DBG)
              set(MORIS_CXX_FLAGS "${MORIS_CXX_FLAGS} -fsanitize=address,undefined,leak,alignment,signed-integer-overflow,vptr,pointer-compare")
              # ,signed-integer-overflow,vptr
-        endif() 
+        endif()
     endif()
 else()    
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type Release" FORCE)
@@ -617,7 +617,7 @@ if (MORIS_HAVE_PEDANTIC)
 check_cxx_compiler_flag(-std=c++17 HAVE_STD_CPP17)
 if (HAVE_STD_CPP17)
     set(MORIS_CXX_FLAGS "${MORIS_CXX_FLAGS} -std=c++17")
-    
+
     set(CMAKE_CXX_STANDARD 17)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

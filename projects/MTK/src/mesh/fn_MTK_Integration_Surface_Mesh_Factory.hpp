@@ -4,7 +4,7 @@
  *
  *------------------------------------------------------------------------------------
  *
- * cl_MTK_Integration_Surface_Mesh_Data.hpp
+ * fn_MTK_Integration_Surface_Mesh_Factory.hpp
  *
  */
 
@@ -20,10 +20,9 @@
 namespace moris::mtk
 {
     /**
-     * @brief This class is used to extract (or better: to provide a view of) a surface mesh from a given integration mesh.
-     * This class does not store any vertex or cell data but only provides the necessary information to access the data in the integration mesh.
-     * The surface mesh will use local indices that only refer to the vertices/facets in the surface mesh.
-     * A corresponding mapping between the global and local indices is provided.
+     * @brief Data used to construct a surface mesh from integration mesh side sets.
+     * Stores surface coordinates and connectivity, mappings to the integration mesh,
+     * and references to the parent mesh and clusters.
      */
     struct Integration_Surface_Mesh_Data
     {

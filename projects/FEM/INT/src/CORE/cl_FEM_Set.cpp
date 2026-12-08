@@ -1266,10 +1266,10 @@ namespace moris::fem
             mFollowerPreviousFIManager->set_IG_cell_shape( mMeshSet->get_IG_cell_shape() );
             mFollowerPreviousFIManager->set_IP_cell_shape( mMeshSet->get_IP_cell_shape() );
 
-            // create the geometry interpolators on the leader FI manager
+            // create the geometry interpolators on the follower FI manager
             mFollowerPreviousFIManager->create_geometry_interpolators();
 
-            // create the field interpolators on the leader FI manager
+            // create the field interpolators on the follower FI manager
             mFollowerPreviousFIManager->create_field_interpolators( aModelSolverInterface );
         }
 

@@ -4,7 +4,7 @@
  *
  *------------------------------------------------------------------------------------
  *
- * UT_FEM_IWG_Struc_Linear_Contact_Nitsche.cpp
+ * UT_FEM_IWG_Struc_Nonlinear_Contact_Nitsche.cpp
  *
  */
 

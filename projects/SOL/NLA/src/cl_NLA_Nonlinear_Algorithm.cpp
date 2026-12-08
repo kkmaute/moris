@@ -53,7 +53,7 @@ void Nonlinear_Algorithm::set_linear_solver_for_adjoint_solve( dla::Linear_Solve
 moris::real
 Nonlinear_Algorithm::calculate_time_needed( const clock_t aTime )
 {
-    moris::real tDeltaTime = ( moris::real )( clock() - aTime ) / CLOCKS_PER_SEC;
+    moris::real tDeltaTime = (moris::real)( clock() - aTime ) / CLOCKS_PER_SEC;
 
     moris::real tDeltaTimeMax = max_all( tDeltaTime );
 
@@ -93,5 +93,3 @@ void Nonlinear_Algorithm::set_sensitivity_analysis_pause_function( Void_Function
 {
     mSensitivityPauseFunction = aPauseFunction;
 }
-
-

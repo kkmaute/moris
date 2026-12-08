@@ -828,7 +828,6 @@ namespace moris::fem
          * while the new method uses phases and phase-pairs to define the applicable sets. Old input files can be detected by the number of
          * elements in the ParameterList. If it is 8, then the legacy method was used, if it is 9, the new method was used.
          */
-        // Remap nonconformal sets after updating IP element displacements.
         std::unique_ptr< Model_Initializer > tModelInitializer;
         switch ( mParameterList.size() )
         {

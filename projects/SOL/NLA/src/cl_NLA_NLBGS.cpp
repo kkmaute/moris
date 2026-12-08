@@ -140,7 +140,7 @@ void NonLinBlockGaussSeidel::solver_nonlinear_system( Nonlinear_Problem* aNonlin
         {
             // Pause if needed
             mForwardPauseFunction();
-            
+
             // Loop over all non-linear systems
             for ( uint Ik = tNonLinSysStartIt; Ik < tNumNonLinSystems; Ik++ )
             {

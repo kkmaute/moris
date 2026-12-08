@@ -785,7 +785,7 @@ namespace moris
         pl = moris::prm::create_time_solver_algorithm_parameter_list();
         pl.set( "TSA_Num_Time_Steps", 1 );
         pl.set( "TSA_Time_Frame", 10.0 ); // nonlinear 100.0
-        pl.set( "TSA_Nonlinear_Solver", 1 );  
+        pl.set( "TSA_Nonlinear_Solver", 1 );
         aParameterLists( SOL::TIME_SOLVER_ALGORITHMS ).add_parameter_list( pl );
 
         /* -------------------------------------------------------------------------------------------- */

@@ -22,10 +22,9 @@
 namespace moris::mtk
 {
     /**
-     * @brief This class is used to extract (or better: to provide a view of) a surface mesh from a given integration mesh.
-     * This class does not store any vertex or cell data but only provides the necessary information to access the data in the integration mesh.
-     * The surface mesh will use local indices that only refer to the vertices/facets in the surface mesh.
-     * A corresponding mapping between the global and local indices is provided.
+     * @brief Surface mesh extracted from an integration mesh.
+     * Stores surface coordinates, connectivity, and IP element displacements, together with
+     * mappings between local surface indices and indices in the integration mesh.
      */
     class Integration_Surface_Mesh : public Surface_Mesh
     {
@@ -44,10 +43,10 @@ namespace moris::mtk
 
 
         /**
-         * Sets the displacement all nodes of an IP cell that correspond to a given facet
+         * Stores the nodal displacements of an IP cell and updates its surface facet vertices.
          *
-         * @param aFacetIndex local index of the facet in the surface mesh
-         * @param aIPElementDisplacements <dimension> x <number of vertices> matrix containing displacment data for all vertices of the IP cell that correspond to the facet
+         * @param aFacetIndex Index of the parent interpolation cell.
+         * @param aIPElementDisplacements <number of IP nodes> x <dimension> matrix of nodal displacements.
          */
         void set_ip_element_displacement( moris_index aFacetIndex, Matrix< DDRMat > const &aIPElementDisplacements );
 
@@ -136,13 +135,13 @@ namespace moris::mtk
         Integration_Surface_Mesh_Data mData;
 
         /**
-         * @brief Stores the background IP element displacements for each facet in the surface mesh
+         * @brief Stores nodal displacements keyed by background IP element index.
          */
         std::map< moris_index, Matrix< DDRMat > > mIPElementDisplacements;
 
         const Interpolation_Rule mFieldInterpRule;    // Interpolation rule for the field space (displacement field)
 
-        /**1
+        /**
          * @brief Space interpolator for the displacement field.
          * This is used to interpolate the displacement from the background IP element to the surface mesh vertices.
          */

@@ -43,7 +43,7 @@ namespace moris
     /* -------------------------------------- Geometry Setting -------------------------------------- */
     real tDomainHeight = 0.065;
     real tDomainWidth  = 0.05;
-    
+
     real tBoxHeight = 0.01;
     real tBoxWidth  = 0.05;
 
@@ -56,10 +56,10 @@ namespace moris
 
     real tEmod = 2e11;
     real tPois = 0.3;
-    
+
     /* --------------------------------------- Domain Setting --------------------------------------- */
     real tDomainOffsetX = -0.5 * tDomainWidth;
-    real tDomainOffsetY =  0.0;
+    real tDomainOffsetY = 0.0;
 
     std::string tInterpolationOrder     = "2";
     std::string tDomainTop              = "HMR_dummy_n_p2,HMR_dummy_c_p2";
@@ -71,48 +71,48 @@ namespace moris
 
     /* ------------------------------------------ File I/O ------------------------------------------ */
     std::string tOutputFileName = "two_blocks";
-    std::string tSoFile    = "two_blocks.so";
-    std::string tHdf5File  = "two_blocks.hdf5";
-    
+    std::string tSoFile         = "two_blocks.so";
+    std::string tHdf5File       = "two_blocks.hdf5";
+
     /* ------------------------------------------- Solver ------------------------------------------- */
-    int tMaxIterations = 180;
+    int  tMaxIterations  = 180;
     real tRelResNormDrop = 1e-6;
-    real tRelaxation = 1.0;
-    
-    int tNewtonMaxIter = 15;
-    real tNewtonRelRes=1.0e-12;
-    
-    int  tLoadControlSteps = 40;
-    real tLoadControlFactor = 1.0/tLoadControlSteps;
-    real tLoadControlRelRes = 1e0;
+    real tRelaxation     = 1.0;
+
+    int  tNewtonMaxIter = 15;
+    real tNewtonRelRes  = 1.0e-12;
+
+    int  tLoadControlSteps    = 40;
+    real tLoadControlFactor   = 1.0 / tLoadControlSteps;
+    real tLoadControlRelRes   = 1e0;
     real tLoadControlExponent = 1.0;
-    
-    real tT1 = 1.0-10.0/tLoadControlSteps;
-    real tT2 = 1.0-2.0/tLoadControlSteps;
-    real tT3 = 1.0-1.0/tLoadControlSteps;
-    
-    real tRemapResidualChange = -1e-2;
-    int  tRemapLoadStepFrequency = 1;
+
+    real tT1 = 1.0 - 10.0 / tLoadControlSteps;
+    real tT2 = 1.0 - 2.0 / tLoadControlSteps;
+    real tT3 = 1.0 - 1.0 / tLoadControlSteps;
+
+    real tRemapResidualChange     = -1e-2;
+    int  tRemapLoadStepFrequency  = 1;
     int  tRemapIterationFrequency = 1;
-    auto tRaytracingStrategy = sol::SolverRaytracingStrategy::EveryNthIteration;
-    real tMaxNegativeRayLength = -0.005;
-    real tMaxPositiveRayLength = 0.005;
-    
+    auto tRaytracingStrategy      = sol::SolverRaytracingStrategy::EveryNthIteration;
+    real tMaxNegativeRayLength    = -0.005;
+    real tMaxPositiveRayLength    = 0.005;
+
     mtk::Integration_Order tNonconformalIntegrationOrder = mtk::Integration_Order::BAR_4;
 
     /* ------------------------------------------- Contact ------------------------------------------ */
-    //std::string tContactType = "mlika_frieder";
-    std::string tContactType = "mlika";
-    std::string tContactBias = "neutral";
-    bool tUseAnalyticalJacbian= true;
+    // std::string tContactType = "mlika_frieder";
+    std::string tContactType          = "mlika";
+    std::string tContactBias          = "neutral";
+    bool        tUseAnalyticalJacbian = true;
     std::string tConsistentProjection = "1/0";
-    std::string tContactStabilization = "100.0/0.0";   
+    std::string tContactStabilization = "100.0/0.0";
 
 
     /* -------------------------------------- Control Variables ------------------------------------- */
-    bool tOnlyGenerateMesh   = false;
-    bool tUseGhost           = true;
-    
+    bool tOnlyGenerateMesh = false;
+    bool tUseGhost         = true;
+
     /* ---------------------------------------------------------------------------------------------- */
     /*                                         Field Functions                                        */
     /* ---------------------------------------------------------------------------------------------- */
@@ -120,29 +120,28 @@ namespace moris
     /* --------------------------------------- Phase Indexing --------------------------------------- */
     uint Phase_Index_Split( const Bitset< 4 > &aGeometrySigns )
     {
-        if ( ! aGeometrySigns.test( 2 ) )
+        if ( !aGeometrySigns.test( 2 ) )
         {
-           return 1;    // bottom domain
-        }
-    
-        if ( ! aGeometrySigns.test( 3 ) )
-        {
-           return 0;    // gap  (void)
-        }
-           
-    if ( ! aGeometrySigns.test( 0 ) )
-        {
-           return 0;    // upper left domain (void)
+            return 1;    // bottom domain
         }
 
-    if ( ! aGeometrySigns.test( 1 ) )
+        if ( !aGeometrySigns.test( 3 ) )
         {
-           return 2;    // top domain
+            return 0;    // gap  (void)
+        }
+
+        if ( !aGeometrySigns.test( 0 ) )
+        {
+            return 0;    // upper left domain (void)
+        }
+
+        if ( !aGeometrySigns.test( 1 ) )
+        {
+            return 2;    // top domain
         }
 
         return 3;    // upper right domain (void)
-
-      }
+    }
 
     /* ----------------------------------- Property Field Function ---------------------------------- */
 
@@ -153,105 +152,101 @@ namespace moris
         aPropMatrix = aParameters( 0 );
     }
 
-    void Func_Dirichlet_IFC( 
+    void Func_Dirichlet_IFC(
             Matrix< DDRMat >                &aPropMatrix,
             Vector< Matrix< DDRMat > >      &aParameters,
             fem::Field_Interpolator_Manager *aFIManager )
     {
-         real tTime = gLogger.get_action_data("NonLinearAlgorithm", "NLBGS", "Solve", "LoadFactor");
+        real tTime = gLogger.get_action_data( "NonLinearAlgorithm", "NLBGS", "Solve", "LoadFactor" );
 
-        const Matrix< DDRMat > tX = trans(aFIManager->get_IP_geometry_interpolator()->valx());
-        const Matrix< DDRMat > tC   = { {0.0},{tUpperCenter }};
-        const Matrix< DDRMat > tEy  = { {0.0},{ 1.0 }};
-        
-        const real tAngle  = std::acos(0) * std::min(1.0, tTime/tT1);
-	const real tYShift = std::min(1.0,std::max(0.0,( tTime - tT1 )/(tT2-tT1))) *(tC(1)-1.5000*tBoxHeight+0.0001);
-	
-        const Matrix< DDRMat > tRot = { {std::cos(tAngle), -std::sin(tAngle)},{std::sin(tAngle), std::cos(tAngle) }};
-        
-        const Matrix< DDRMat > tNewX = tC + tRot*(tX-tC) - tYShift*tEy;
-    
+        const Matrix< DDRMat > tX  = trans( aFIManager->get_IP_geometry_interpolator()->valx() );
+        const Matrix< DDRMat > tC  = { { 0.0 }, { tUpperCenter } };
+        const Matrix< DDRMat > tEy = { { 0.0 }, { 1.0 } };
+
+        const real tAngle  = std::acos( 0 ) * std::min( 1.0, tTime / tT1 );
+        const real tYShift = std::min( 1.0, std::max( 0.0, ( tTime - tT1 ) / ( tT2 - tT1 ) ) ) * ( tC( 1 ) - 1.5000 * tBoxHeight + 0.0001 );
+
+        const Matrix< DDRMat > tRot = { { std::cos( tAngle ), -std::sin( tAngle ) }, { std::sin( tAngle ), std::cos( tAngle ) } };
+
+        const Matrix< DDRMat > tNewX = tC + tRot * ( tX - tC ) - tYShift * tEy;
+
         aPropMatrix = tNewX - tX;
-	
-	const Matrix< DDRMat > tRefPoint = {{tBoxHeight/2.0},{tDomainHeight}};
-	
-	if ( norm(tX-tRefPoint)<1e-3)
-	{
-	    Matrix<DDRMat> tDisp = aFIManager->get_field_interpolators_for_type( MSI::Dof_Type::UX )->val();
-	    
-	    Matrix<DDRMat> tCurPos = tX + tDisp;
-	
-	    fprintf(stdout," xyx time = %f  x-pos = %f  y-pos = %f  x-new = %f  y-new = %f  x-cur = %f  y-cur = %f  u = %f  v = %f yshift = %f (%f,%f)\n",
-	        tTime,tX(0),tX(1),tNewX(0),tNewX(1),tCurPos(0),tCurPos(1),aPropMatrix(0),aPropMatrix(1),
-		tYShift, std::min(1.0,std::max(0.0,( tTime - tT1 )/(tT2-tT1))),tC(1)-1.5*tBoxHeight);
-	}
+
+        const Matrix< DDRMat > tRefPoint = { { tBoxHeight / 2.0 }, { tDomainHeight } };
+
+        if ( norm( tX - tRefPoint ) < 1e-3 )
+        {
+            Matrix< DDRMat > tDisp = aFIManager->get_field_interpolators_for_type( MSI::Dof_Type::UX )->val();
+
+            Matrix< DDRMat > tCurPos = tX + tDisp;
+
+            fprintf( stdout, " xyx time = %f  x-pos = %f  y-pos = %f  x-new = %f  y-new = %f  x-cur = %f  y-cur = %f  u = %f  v = %f yshift = %f (%f,%f)\n", tTime, tX( 0 ), tX( 1 ), tNewX( 0 ), tNewX( 1 ), tCurPos( 0 ), tCurPos( 1 ), aPropMatrix( 0 ), aPropMatrix( 1 ), tYShift, std::min( 1.0, std::max( 0.0, ( tTime - tT1 ) / ( tT2 - tT1 ) ) ), tC( 1 ) - 1.5 * tBoxHeight );
+        }
     }
-    
-    void Func_Select_IFC( 
+
+    void Func_Select_IFC(
             Matrix< DDRMat >                &aPropMatrix,
             Vector< Matrix< DDRMat > >      &aParameters,
             fem::Field_Interpolator_Manager *aFIManager )
     {
-        real tTime = gLogger.get_action_data("NonLinearAlgorithm", "NLBGS", "Solve", "LoadFactor");
+        real tTime = gLogger.get_action_data( "NonLinearAlgorithm", "NLBGS", "Solve", "LoadFactor" );
 
         aPropMatrix.set_size( 2, 2, 0.0 );
- 
-        aPropMatrix( 0, 0 ) = tTime>tT3 ? 0.0: 1.0;
-        aPropMatrix( 1, 1 ) = tTime>tT3 ? 0.0: 1.0;
-	
-        const Matrix< DDRMat > tX = trans(aFIManager->get_IP_geometry_interpolator()->valx());
 
-	const Matrix< DDRMat > tRefPoint = {{tBoxHeight/2.0},{tDomainHeight}};
-	
-	if ( norm(tX-tRefPoint)<1e-3)
-	{
-             fprintf(stdout," xyx ifc time = %f  x-pos = %f  y-pos = %f  x-prescribed = %f  y-prescribed = %f\n",
-	         tTime,tX(0),tX(1),aPropMatrix( 0, 0 ),aPropMatrix( 1, 1 ));
-	}
+        aPropMatrix( 0, 0 ) = tTime > tT3 ? 0.0 : 1.0;
+        aPropMatrix( 1, 1 ) = tTime > tT3 ? 0.0 : 1.0;
+
+        const Matrix< DDRMat > tX = trans( aFIManager->get_IP_geometry_interpolator()->valx() );
+
+        const Matrix< DDRMat > tRefPoint = { { tBoxHeight / 2.0 }, { tDomainHeight } };
+
+        if ( norm( tX - tRefPoint ) < 1e-3 )
+        {
+            fprintf( stdout, " xyx ifc time = %f  x-pos = %f  y-pos = %f  x-prescribed = %f  y-prescribed = %f\n", tTime, tX( 0 ), tX( 1 ), aPropMatrix( 0, 0 ), aPropMatrix( 1, 1 ) );
+        }
     }
 
-    void Func_Select_SS3( 
+    void Func_Select_SS3(
             Matrix< DDRMat >                &aPropMatrix,
             Vector< Matrix< DDRMat > >      &aParameters,
             fem::Field_Interpolator_Manager *aFIManager )
     {
-        real tTime = gLogger.get_action_data("NonLinearAlgorithm", "NLBGS", "Solve", "LoadFactor");
+        real tTime = gLogger.get_action_data( "NonLinearAlgorithm", "NLBGS", "Solve", "LoadFactor" );
 
         aPropMatrix.set_size( 2, 2, 0.0 );
- 
-        aPropMatrix( 0, 0 ) =  1.0;
-        aPropMatrix( 1, 1 ) =  tTime>tT3 ? 0.0: 1.0;
-	
-        const Matrix< DDRMat > tX = trans(aFIManager->get_IP_geometry_interpolator()->valx());
 
-	const Matrix< DDRMat > tRefPoint = {{-tBoxHeight/2.0},{tDomainHeight}};
-	
-	if ( norm(tX-tRefPoint)<1e-3)
-	{
-             fprintf(stdout," xyx ss3 time = %f  x-pos = %f  y-pos = %f  x-prescribed = %f  y-prescribed = %f\n",
-	          tTime,tX(0),tX(1),aPropMatrix( 0, 0 ),aPropMatrix( 1, 1 ));
-	}
+        aPropMatrix( 0, 0 ) = 1.0;
+        aPropMatrix( 1, 1 ) = tTime > tT3 ? 0.0 : 1.0;
+
+        const Matrix< DDRMat > tX = trans( aFIManager->get_IP_geometry_interpolator()->valx() );
+
+        const Matrix< DDRMat > tRefPoint = { { -tBoxHeight / 2.0 }, { tDomainHeight } };
+
+        if ( norm( tX - tRefPoint ) < 1e-3 )
+        {
+            fprintf( stdout, " xyx ss3 time = %f  x-pos = %f  y-pos = %f  x-prescribed = %f  y-prescribed = %f\n", tTime, tX( 0 ), tX( 1 ), aPropMatrix( 0, 0 ), aPropMatrix( 1, 1 ) );
+        }
     }
 
-    void Func_SurfaceLoad_IFC( 
+    void Func_SurfaceLoad_IFC(
             Matrix< DDRMat >                &aPropMatrix,
             Vector< Matrix< DDRMat > >      &aParameters,
             fem::Field_Interpolator_Manager *aFIManager )
     {
-        real tTime = gLogger.get_action_data("NonLinearAlgorithm", "NLBGS", "Solve", "LoadFactor");
+        real tTime = gLogger.get_action_data( "NonLinearAlgorithm", "NLBGS", "Solve", "LoadFactor" );
 
         aPropMatrix.set_size( 2, 1, 0.0 );
-	
-        aPropMatrix(1) = tTime>tT3 ? -1.0e4 : 0.0;
-	
-	const Matrix< DDRMat > tX = trans(aFIManager->get_IP_geometry_interpolator()->valx());
 
-	const Matrix< DDRMat > tRefPoint = {{tBoxHeight/2.0},{tDomainHeight}};
-	
-	if ( norm(tX-tRefPoint)<1e-3)
-	{
-             fprintf(stdout," xyx time = %f  x-pos = %f  y-pos = %f  load-x %f  load-y = %f\n",tTime,tX(0),tX(1),aPropMatrix( 0 ),aPropMatrix( 1 ));
-	}
+        aPropMatrix( 1 ) = tTime > tT3 ? -1.0e4 : 0.0;
+
+        const Matrix< DDRMat > tX = trans( aFIManager->get_IP_geometry_interpolator()->valx() );
+
+        const Matrix< DDRMat > tRefPoint = { { tBoxHeight / 2.0 }, { tDomainHeight } };
+
+        if ( norm( tX - tRefPoint ) < 1e-3 )
+        {
+            fprintf( stdout, " xyx time = %f  x-pos = %f  y-pos = %f  load-x %f  load-y = %f\n", tTime, tX( 0 ), tX( 1 ), aPropMatrix( 0 ), aPropMatrix( 1 ) );
+        }
     }
 
     bool Output_Criterion( tsa::Time_Solver *aTimeSolver ) { return true; }
@@ -317,41 +312,41 @@ namespace moris
         /* -------------------------------------------------------------------------------------------- */
         aParameterLists.set( "number_of_phases", 4 );
         aParameterLists.set( "phase_function_name", F2STR( Phase_Index_Split ) );
-        aParameterLists.set( "output_mesh_file","gen.exo");
+        aParameterLists.set( "output_mesh_file", "gen.exo" );
         /* -------------------------------------------------------------------------------------------- */
         /*                                      Geometry Parameter                                      */
         /* -------------------------------------------------------------------------------------------- */
         auto pl = prm::create_level_set_geometry_parameter_list( gen::Field_Type::LINE );
-        pl.set( "center_x", -tBoxHeight/2.0 );
-        pl.set( "center_y", 0.0);
-        pl.set( "normal_x", 1.0);
-        pl.set( "normal_y", 0.0);     
+        pl.set( "center_x", -tBoxHeight / 2.0 );
+        pl.set( "center_y", 0.0 );
+        pl.set( "normal_x", 1.0 );
+        pl.set( "normal_y", 0.0 );
         pl.set( "use_multilinear_interpolation", true );
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list(pl);
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( pl );
 
         pl = prm::create_level_set_geometry_parameter_list( gen::Field_Type::LINE );
-        pl.set( "center_x", tBoxHeight/2.0 );
-        pl.set( "center_y", 0.0);
-        pl.set( "normal_x", 1.0);
-        pl.set( "normal_y", 0.0);     
+        pl.set( "center_x", tBoxHeight / 2.0 );
+        pl.set( "center_y", 0.0 );
+        pl.set( "normal_x", 1.0 );
+        pl.set( "normal_y", 0.0 );
         pl.set( "use_multilinear_interpolation", true );
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list(pl);
-    
-        pl = prm::create_level_set_geometry_parameter_list( gen::Field_Type::LINE );
-        pl.set( "center_x", 0.0 );
-        pl.set( "center_y", tBoxHeight);
-        pl.set( "normal_x", 0.0);
-        pl.set( "normal_y", 1.0);     
-        pl.set( "use_multilinear_interpolation", true );
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list(pl);
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( pl );
 
         pl = prm::create_level_set_geometry_parameter_list( gen::Field_Type::LINE );
         pl.set( "center_x", 0.0 );
-        pl.set( "center_y", tUpperCenter - 0.5*tBoxWidth);
-        pl.set( "normal_x", 0.0);
-        pl.set( "normal_y", 1.0);     
+        pl.set( "center_y", tBoxHeight );
+        pl.set( "normal_x", 0.0 );
+        pl.set( "normal_y", 1.0 );
         pl.set( "use_multilinear_interpolation", true );
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list(pl);
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( pl );
+
+        pl = prm::create_level_set_geometry_parameter_list( gen::Field_Type::LINE );
+        pl.set( "center_x", 0.0 );
+        pl.set( "center_y", tUpperCenter - 0.5 * tBoxWidth );
+        pl.set( "normal_x", 0.0 );
+        pl.set( "normal_y", 1.0 );
+        pl.set( "use_multilinear_interpolation", true );
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( pl );
     }
 
     /* ---------------------------------------------------------------------------------------------- */
@@ -376,7 +371,7 @@ namespace moris
         pl.set( "phase_name", "PhaseBottom" );
         pl.set( "phase_indices", "1" );
         aParameterLists( FEM::PHASES ).add_parameter_list( pl );
- 
+
         pl = prm::create_phase_parameter_list();
         pl.set( "phase_name", "PhaseTopRight" );
         pl.set( "phase_indices", "3" );
@@ -416,7 +411,7 @@ namespace moris
         pl.set( "property_name", "PropDirichletIFC" );
         pl.set( "value_function", F2STR( Func_Dirichlet_IFC ) );
         aParameterLists( FEM::PROPERTIES ).add_parameter_list( pl );
- 
+
         pl = prm::create_property_parameter_list();
         pl.set( "property_name", "PropSelectX" );
         pl.set( "function_parameters", "1.0,0.0;0.0,0.0" );
@@ -456,7 +451,7 @@ namespace moris
         pl.set( "properties",
                 "PropYoungsModulus,YoungsModulus;"
                 "PropPoisson,PoissonRatio" );
-        pl.set( "model_type",  fem::Model_Type::PLANE_STRAIN ) ;
+        pl.set( "model_type", fem::Model_Type::PLANE_STRAIN );
         aParameterLists( FEM::CONSTITUTIVE_MODELS ).add_parameter_list( pl );
 
         /* -------------------------------- Elastic Material Bottom ----------------------------------- */
@@ -469,7 +464,7 @@ namespace moris
         pl.set( "properties",
                 "PropYoungsModulus,YoungsModulus;"
                 "PropPoisson,PoissonRatio" );
-        pl.set( "model_type",  fem::Model_Type::PLANE_STRAIN ) ;
+        pl.set( "model_type", fem::Model_Type::PLANE_STRAIN );
         aParameterLists( FEM::CONSTITUTIVE_MODELS ).add_parameter_list( pl );
 
         /* -------------------------------------------------------------------------------------------- */
@@ -541,7 +536,7 @@ namespace moris
         pl.set( "leader_phase_name", "PhaseTop" );
         pl.set( "leader_constitutive_models", "MaterialTop,ElastLinIso" );
         aParameterLists( FEM::IWG ).add_parameter_list( pl );
- 
+
         /* ----------------------------- Body Material Bottom (Left or Whole) ------------------------- */
         pl = prm::create_IWG_parameter_list();
         pl.set( "IWG_name", "IWGBulkStructBottom" );
@@ -559,10 +554,10 @@ namespace moris
         pl.set( "IWG_bulk_type", (uint)fem::Element_Type::SIDESET );
         pl.set( "dof_residual", "UX,UY" );
         pl.set( "leader_phase_name", "PhaseTop" );
-	pl.set( "neighbor_phases", "PhaseTopRight" );
+        pl.set( "neighbor_phases", "PhaseTopRight" );
         pl.set( "leader_properties", "PropSurfaceLoadIFC,Traction" );
         aParameterLists( FEM::IWG ).add_parameter_list( pl );
-        
+
         /* ---------------------------------------- Dirichlet Bottomm --------------------------------- */
         pl = prm::create_IWG_parameter_list();
         pl.set( "IWG_name", "IWGDirichletBottomY" );
@@ -587,7 +582,7 @@ namespace moris
         pl.set( "leader_constitutive_models", "MaterialBottom,ElastLinIso" );
         pl.set( "stabilization_parameters", "SPDirichletNitscheBottom,DirichletNitsche" );
         aParameterLists( FEM::IWG ).add_parameter_list( pl );
-	
+
         /* ---------------------------------------- Dirichlet Top ---------------------------- */
         pl = prm::create_IWG_parameter_list();
         pl.set( "IWG_name", "IWGDirichletTopIFC" );
@@ -595,7 +590,7 @@ namespace moris
         pl.set( "IWG_bulk_type", (uint)fem::Element_Type::SIDESET );
         pl.set( "dof_residual", "UX,UY" );
         pl.set( "leader_phase_name", "PhaseTop" );
-	pl.set( "neighbor_phases", "PhaseTopRight" );
+        pl.set( "neighbor_phases", "PhaseTopRight" );
         pl.set( "leader_properties", "PropDirichletIFC,Dirichlet;PropSelectIFC,Select" );
         pl.set( "leader_constitutive_models", "MaterialTop,ElastLinIso" );
         pl.set( "stabilization_parameters", "SPDirichletNitscheTop,DirichletNitsche" );
@@ -612,7 +607,7 @@ namespace moris
         pl.set( "leader_constitutive_models", "MaterialTop,ElastLinIso" );
         pl.set( "stabilization_parameters", "SPDirichletNitscheTop,DirichletNitsche" );
         aParameterLists( FEM::IWG ).add_parameter_list( pl );
-         
+
         /* ------------------------------------- Contact Interface ------------------------------------ */
         // determine the requested contact type
         IWG_Type tContactIWGType = IWG_Type::END_IWG_TYPE;
@@ -691,7 +686,7 @@ namespace moris
         /* -------------------------------------------------------------------------------------------- */
 
         Vector< std::pair< std::string, std::string > > tSides      = { { "Top", "Bottom" },
-                 { "Bottom", "Top" } };
+            { "Bottom", "Top" } };
         Vector< std::pair< int, std::string > >         tComponents = { { 0, "X" }, { 1, "Y" } };
         for ( auto const &[ tLeaderSide, tFollowerSide ] : tSides )
         {
@@ -743,14 +738,14 @@ namespace moris
             pl.set( "neighbor_phases", "PhaseVoid" );
             pl.set( "follower_phase_name", "Phase" + tFollowerSide );
             aParameterLists( FEM::IQI ).add_parameter_list( pl );
-            */  
-       }
+            */
+        }
 
         /* -------------------------------------------------------------------------------------------- */
         /*                                   Computation Parameter List                                 */
         /* -------------------------------------------------------------------------------------------- */
         aParameterLists( FEM::COMPUTATION ).set( "is_analytical_forward", true );
-    
+
         aParameterLists.set( "nonconformal_integration_order", static_cast< uint >( tNonconformalIntegrationOrder ) );
         aParameterLists.set( "nonconformal_max_negative_ray_length", tMaxNegativeRayLength );
         aParameterLists.set( "nonconformal_max_positive_ray_length", tMaxPositiveRayLength );
@@ -759,99 +754,99 @@ namespace moris
     /* ---------------------------------------------------------------------------------------------- */
     /*                                           ### SOL ###                                          */
     /* ---------------------------------------------------------------------------------------------- */
-    void SOLParameterList(Module_Parameter_Lists &aParameterLists) 
+    void SOLParameterList( Module_Parameter_Lists &aParameterLists )
     {
-      /* -------------------------------------------------------------------------------------------- */
-      /*                    Linear Algorithm                      */
-      /* -------------------------------------------------------------------------------------------- */
-      Parameter_List pl = moris::prm::create_linear_algorithm_parameter_list(sol::SolverType::AMESOS_IMPL);
-      // pl.set("Solver_Type", "Amesos_Umfpack");
-      aParameterLists( SOL::LINEAR_ALGORITHMS ).add_parameter_list( pl );
-   
-      /* -------------------------------------------------------------------------------------------- */
-      /*                     Linear Solver                        */
-      /* -------------------------------------------------------------------------------------------- */
-      pl = moris::prm::create_linear_solver_parameter_list();
-      aParameterLists( SOL::LINEAR_SOLVERS ).add_parameter_list( pl );
-      
-      /* -------------------------------------------------------------------------------------------- */
-      /*                      Nonlinear Algorithm                      */
-      /* -------------------------------------------------------------------------------------------- */
-      pl = moris::prm::create_nonlinear_algorithm_parameter_list();
-      pl.set("NLA_Linear_solver",                   0);
-      pl.set("NLA_max_iter",                        tNewtonMaxIter );
-      pl.set("NLA_rel_res_norm_drop",               tNewtonRelRes);
-      pl.set("NLA_time_offset",                     1.0);
-      //pl.set("NLA_relaxation_parameter",            tRelaxation);
-      pl.set("NLA_relaxation_strategy", 	    sol::SolverRelaxationType::InvResNormAdaptive );
-      pl.set("NLA_relaxation_parameter",	    1.0 );
-      pl.set("NLA_relaxation_damping",  	    0.5 );
-      pl.set("NLA_remap_strategy",                  (uint)tRaytracingStrategy);
-      pl.set("NLA_remap_load_step_frequency",       tRemapLoadStepFrequency);
-      pl.set("NLA_remap_iteration_frequency",       tRemapIterationFrequency);
-      pl.set("NLA_remap_residual_change_tolerance", tRemapResidualChange);
-      aParameterLists( SOL::NONLINEAR_ALGORITHMS ).add_parameter_list( pl );
-   
-      pl = prm::create_nonlinear_algorithm_parameter_list(); 
-      pl.set( "NLA_Solver_Implementation", moris::NLA::NonlinearSolverType::NLBGS_SOLVER );
-      pl.set( "NLA_Linear_solver",         0 );
-      pl.set( "NLA_rel_res_norm_drop",     tRelResNormDrop );
-      pl.set( "NLA_relaxation_parameter",  1.0 );
-      pl.set( "NLA_max_iter",              tMaxIterations );
-      pl.set( "NLA_ref_iter",              1 );
-      pl.set( "NLA_time_offset",           1.0);
-      pl.set( "NLA_load_control_strategy", sol::SolverLoadControlType::Linear );
-      pl.set( "NLA_load_control_factor",   tLoadControlFactor );
-      pl.set( "NLA_load_control_steps",    tLoadControlSteps );
-      pl.set( "NLA_load_control_relres",   tLoadControlRelRes );
-      aParameterLists( SOL::NONLINEAR_ALGORITHMS ).add_parameter_list( pl );
-   
-      /* -------------------------------------------------------------------------------------------- */
-      /*                       Nonlinear Solver                       */
-      /* -------------------------------------------------------------------------------------------- */
-      pl = moris::prm::create_nonlinear_solver_parameter_list();
-      pl.set("NLA_DofTypes", "UX,UY");
-      aParameterLists( SOL::NONLINEAR_SOLVERS ).add_parameter_list( pl );
-   
-      pl = prm::create_nonlinear_solver_parameter_list();
-      pl.set( "NLA_Nonlinear_solver_algorithms", "1" );
-      pl.set( "NLA_Solver_Implementation", moris::NLA::NonlinearSolverType::NLBGS_SOLVER );
-      pl.set( "NLA_Sub_Nonlinear_Solver", "0" );
-      pl.set( "NLA_DofTypes", "UX,UY" );
-      aParameterLists( SOL::NONLINEAR_SOLVERS ).add_parameter_list( pl );
-   
-      /* -------------------------------------------------------------------------------------------- */
-      /*                    Time Algorithm                        */
-      /* -------------------------------------------------------------------------------------------- */
-      pl = moris::prm::create_time_solver_algorithm_parameter_list();
-      pl.set("TSA_Num_Time_Steps", 1);
-      pl.set("TSA_Time_Frame", 100.0);
-      pl.set( "TSA_Nonlinear_Solver", 1 );  
-      aParameterLists( SOL::TIME_SOLVER_ALGORITHMS ).add_parameter_list( pl );
-       
-      /* -------------------------------------------------------------------------------------------- */
-      /*                     Time Solver                          */
-      /* -------------------------------------------------------------------------------------------- */
-      pl = moris::prm::create_time_solver_parameter_list();
-      pl.set("TSA_DofTypes", "UX,UY");
-      pl.set("TSA_Output_Indices", "0");
-      pl.set("TSA_Output_Criteria", F2STR(Output_Criterion));
-      aParameterLists( SOL::TIME_SOLVERS ).add_parameter_list( pl );
-   
-      /* -------------------------------------------------------------------------------------------- */
-      /*                    Solver Warehouse                      */
-      /* -------------------------------------------------------------------------------------------- */
-      pl = moris::prm::create_solver_warehouse_parameterlist();
-      // pl.set("SOL_save_operator_to_matlab", "jacobian");
-      aParameterLists( SOL::SOLVER_WAREHOUSE ).add_parameter_list( pl );
-   
-      /* -------------------------------------------------------------------------------------------- */
-      /*                      Preconditioner List                      */
-      /* -------------------------------------------------------------------------------------------- */
-      pl = moris::prm::create_preconditioner_parameter_list(sol::PreconditionerType::NONE);
-      aParameterLists( SOL::PRECONDITIONERS ).add_parameter_list( pl );
+        /* -------------------------------------------------------------------------------------------- */
+        /*                    Linear Algorithm                      */
+        /* -------------------------------------------------------------------------------------------- */
+        Parameter_List pl = moris::prm::create_linear_algorithm_parameter_list( sol::SolverType::AMESOS_IMPL );
+        // pl.set("Solver_Type", "Amesos_Umfpack");
+        aParameterLists( SOL::LINEAR_ALGORITHMS ).add_parameter_list( pl );
+
+        /* -------------------------------------------------------------------------------------------- */
+        /*                     Linear Solver                        */
+        /* -------------------------------------------------------------------------------------------- */
+        pl = moris::prm::create_linear_solver_parameter_list();
+        aParameterLists( SOL::LINEAR_SOLVERS ).add_parameter_list( pl );
+
+        /* -------------------------------------------------------------------------------------------- */
+        /*                      Nonlinear Algorithm                      */
+        /* -------------------------------------------------------------------------------------------- */
+        pl = moris::prm::create_nonlinear_algorithm_parameter_list();
+        pl.set( "NLA_Linear_solver", 0 );
+        pl.set( "NLA_max_iter", tNewtonMaxIter );
+        pl.set( "NLA_rel_res_norm_drop", tNewtonRelRes );
+        pl.set( "NLA_time_offset", 1.0 );
+        // pl.set("NLA_relaxation_parameter",            tRelaxation);
+        pl.set( "NLA_relaxation_strategy", sol::SolverRelaxationType::InvResNormAdaptive );
+        pl.set( "NLA_relaxation_parameter", 1.0 );
+        pl.set( "NLA_relaxation_damping", 0.5 );
+        pl.set( "NLA_remap_strategy", (uint)tRaytracingStrategy );
+        pl.set( "NLA_remap_load_step_frequency", tRemapLoadStepFrequency );
+        pl.set( "NLA_remap_iteration_frequency", tRemapIterationFrequency );
+        pl.set( "NLA_remap_residual_change_tolerance", tRemapResidualChange );
+        aParameterLists( SOL::NONLINEAR_ALGORITHMS ).add_parameter_list( pl );
+
+        pl = prm::create_nonlinear_algorithm_parameter_list();
+        pl.set( "NLA_Solver_Implementation", moris::NLA::NonlinearSolverType::NLBGS_SOLVER );
+        pl.set( "NLA_Linear_solver", 0 );
+        pl.set( "NLA_rel_res_norm_drop", tRelResNormDrop );
+        pl.set( "NLA_relaxation_parameter", 1.0 );
+        pl.set( "NLA_max_iter", tMaxIterations );
+        pl.set( "NLA_ref_iter", 1 );
+        pl.set( "NLA_time_offset", 1.0 );
+        pl.set( "NLA_load_control_strategy", sol::SolverLoadControlType::Linear );
+        pl.set( "NLA_load_control_factor", tLoadControlFactor );
+        pl.set( "NLA_load_control_steps", tLoadControlSteps );
+        pl.set( "NLA_load_control_relres", tLoadControlRelRes );
+        aParameterLists( SOL::NONLINEAR_ALGORITHMS ).add_parameter_list( pl );
+
+        /* -------------------------------------------------------------------------------------------- */
+        /*                       Nonlinear Solver                       */
+        /* -------------------------------------------------------------------------------------------- */
+        pl = moris::prm::create_nonlinear_solver_parameter_list();
+        pl.set( "NLA_DofTypes", "UX,UY" );
+        aParameterLists( SOL::NONLINEAR_SOLVERS ).add_parameter_list( pl );
+
+        pl = prm::create_nonlinear_solver_parameter_list();
+        pl.set( "NLA_Nonlinear_solver_algorithms", "1" );
+        pl.set( "NLA_Solver_Implementation", moris::NLA::NonlinearSolverType::NLBGS_SOLVER );
+        pl.set( "NLA_Sub_Nonlinear_Solver", "0" );
+        pl.set( "NLA_DofTypes", "UX,UY" );
+        aParameterLists( SOL::NONLINEAR_SOLVERS ).add_parameter_list( pl );
+
+        /* -------------------------------------------------------------------------------------------- */
+        /*                    Time Algorithm                        */
+        /* -------------------------------------------------------------------------------------------- */
+        pl = moris::prm::create_time_solver_algorithm_parameter_list();
+        pl.set( "TSA_Num_Time_Steps", 1 );
+        pl.set( "TSA_Time_Frame", 100.0 );
+        pl.set( "TSA_Nonlinear_Solver", 1 );
+        aParameterLists( SOL::TIME_SOLVER_ALGORITHMS ).add_parameter_list( pl );
+
+        /* -------------------------------------------------------------------------------------------- */
+        /*                     Time Solver                          */
+        /* -------------------------------------------------------------------------------------------- */
+        pl = moris::prm::create_time_solver_parameter_list();
+        pl.set( "TSA_DofTypes", "UX,UY" );
+        pl.set( "TSA_Output_Indices", "0" );
+        pl.set( "TSA_Output_Criteria", F2STR( Output_Criterion ) );
+        aParameterLists( SOL::TIME_SOLVERS ).add_parameter_list( pl );
+
+        /* -------------------------------------------------------------------------------------------- */
+        /*                    Solver Warehouse                      */
+        /* -------------------------------------------------------------------------------------------- */
+        pl = moris::prm::create_solver_warehouse_parameterlist();
+        // pl.set("SOL_save_operator_to_matlab", "jacobian");
+        aParameterLists( SOL::SOLVER_WAREHOUSE ).add_parameter_list( pl );
+
+        /* -------------------------------------------------------------------------------------------- */
+        /*                      Preconditioner List                      */
+        /* -------------------------------------------------------------------------------------------- */
+        pl = moris::prm::create_preconditioner_parameter_list( sol::PreconditionerType::NONE );
+        aParameterLists( SOL::PRECONDITIONERS ).add_parameter_list( pl );
     }
-   
+
     void MSIParameterList( Module_Parameter_Lists &aParameterLists )
     {
         /* -------------------------------------------------------------------------------------------- */
@@ -911,7 +906,7 @@ namespace moris
             /*tFieldNames += ",Gap" + tSide;
             tFieldTypes += ",NODAL";
             tIQINames += ",IQIGap" + tSide;
-	    */
+            */
         }
 
         // remove first comma

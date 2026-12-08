@@ -186,8 +186,8 @@ namespace moris::xtk
                 Vector< std::shared_ptr< Node_Hierarchy_Template > >        *aNHTemplate );
 
         /**
-         * Sorts nodes based on how the IG cell is intersected. 
-         * 
+         * Sorts nodes based on how the IG cell is intersected.
+         *
          * @param aIgCell IG cell to sort nodes for. New IG cells are not yet formed in this cell
          * @param aEdgeToVertexOrdinalMap FIXME Documentation
          * @param aCellIndexIntersectedEdgeOrdinals FIXME Documentation

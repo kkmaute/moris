@@ -7,7 +7,7 @@
  * cl_XTK_Delaunay_Subdivision_Interface.hpp
  *
  */
- 
+
 #pragma once
 
 // NOTE: This file only gets compiled if MORIS_HAVE_GEOMPACK is on

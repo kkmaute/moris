@@ -41,7 +41,7 @@ namespace moris
     namespace NLA
     {
         typedef void ( *Void_Function )();
-        
+
         class Nonlinear_Solver;
         class Nonlinear_Problem;
         class Nonlinear_Algorithm
@@ -67,7 +67,7 @@ namespace moris
             //! User defined function to pause forward analysis solver if needed
             Void_Function mForwardPauseFunction = []() {};
 
-            //! User defined function to pause forward analysis solver if needed
+            //! User defined function to pause sensitivity analysis solver if needed
             Void_Function mSensitivityPauseFunction = []() {};
 
             bool mLinSolverOwned = false;
