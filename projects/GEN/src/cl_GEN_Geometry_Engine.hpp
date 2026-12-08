@@ -311,8 +311,9 @@ namespace moris::gen
          * @param aParametricCoordinates Parametric coordinates of the floating node inside its background element
          * @param aBackgroundGeometryType Geometry type of the background element
          * @param aBackgroundInterpolationOrder Interpolation order of the background element
+         * @return Global coordinates of the new floating node
          */
-        void
+        const Matrix< DDRMat >&
         create_floating_node(
                 moris_index              aGeometryIndex,
                 const mtk::Cell&         aParentCell,
