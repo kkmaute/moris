@@ -70,52 +70,16 @@ namespace moris::mtk
             Integration_Surface_Mesh const &tTargetMesh = get_surface_meshes()( tTargetMeshIndex );
             for ( auto const &[ tTargetCellIndex, tRayIndices ] : tTargetCells )
             {
-                moris_index const tGlobalTargetCellIndex = tTargetMesh.get_global_cell_index( tTargetCellIndex );
 
                 // Recover the target facet's coordinates in its parent interpolation cell.
                 const Side_Set     *tSideSet = get_side_sets()( tTargetMeshIndex );
-                const mtk::Cluster *tCluster = nullptr;
-
-                for ( uint iCluster = 0; iCluster < tSideSet->get_num_clusters_on_set(); ++iCluster )
-                {
-                    const mtk::Cluster *tCandidateCluster = tSideSet->get_clusters_by_index( iCluster );
-                    auto                tPrimaryCells     = tCandidateCluster->get_primary_cells_in_cluster( mtk::Leader_Follower::LEADER );
-                    for ( uint iC = 0; iC < tPrimaryCells.size(); ++iC )
-                    {
-                        if ( tPrimaryCells( iC )->get_index() == tGlobalTargetCellIndex )
-                        {
-                            tCluster = tCandidateCluster;
-                            break;
-                        }
-                    }
-                    if ( tCluster ) break;
-                }
-
-                moris_index aLeaderClusterLocalIndex = -1;
-                if ( tCluster )
-                {
-                    auto tNumPrimaryCells = tCluster->get_num_primary_cells();
-                    for ( uint iC = 0; iC < tNumPrimaryCells; ++iC )
-                    {
-                        Vector< moris::mtk::Cell const * > const &tPrimaryCellsInCluster = tCluster->get_primary_cells_in_cluster( mtk::Leader_Follower::LEADER );
-                        if ( tPrimaryCellsInCluster( iC )->get_index() == tGlobalTargetCellIndex )
-                        {
-                            aLeaderClusterLocalIndex = iC;
-                            break;
-                        }
-                    }
-                }
-
-                moris::Matrix< moris::DDRMat > tTargetLocalCoordinates;
-                if ( tCluster )
-                {
-                    tTargetLocalCoordinates = tCluster->get_cell_local_coords_on_side_wrt_interp_cell( aLeaderClusterLocalIndex );
-                }
-
+                const mtk::Cluster *tCluster = tTargetMesh.get_facet_cluster( tTargetCellIndex );
                 if ( tCluster == nullptr )
                 {
                     continue;
                 }
+                const uint       tLocalIndex             = tTargetMesh.get_facet_cluster_local_index( tTargetCellIndex );
+                Matrix< DDRMat > tTargetLocalCoordinates = tCluster->get_cell_local_coords_on_side_wrt_interp_cell( tLocalIndex );
                 const mtk::Cell &tIPElement      = tCluster->get_interpolation_cell();
                 moris_index      tIPElementIndex = tIPElement.get_index();
 

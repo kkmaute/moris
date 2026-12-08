@@ -116,6 +116,10 @@ namespace moris::mtk
          */
         [[nodiscard]] moris_index get_local_cell_index( moris_index aGlobalCellIndex ) const;
 
+        /** Returns the parent cluster and the facet's local index within it. */
+        [[nodiscard]] const mtk::Cluster *get_facet_cluster( moris_index aFacetIndex ) const { return mData.mFacetClusters( aFacetIndex ); }
+        [[nodiscard]] uint                get_facet_cluster_local_index( moris_index aFacetIndex ) const { return mData.mIPClusterLocalIndex( aFacetIndex ); }
+
         [[nodiscard]] uint get_spatial_dimension() const override;
 
         Json to_json() const;
@@ -133,6 +137,8 @@ namespace moris::mtk
          * @brief Contains information about the surface mesh including mapping to the original IG mesh and other useful maps
          */
         Integration_Surface_Mesh_Data mData;
+
+        std::map< moris_index, Vector< uint > > mIPElementFacets;
 
         /**
          * @brief Stores nodal displacements keyed by background IP element index.

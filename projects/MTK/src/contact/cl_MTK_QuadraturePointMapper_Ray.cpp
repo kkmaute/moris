@@ -101,39 +101,8 @@ namespace moris::mtk
             Matrix< DDRMat > const tReferenceVertexNormals = tReferenceSurfaceMesh.get_vertex_normals_of_cell( iCell );
             Matrix< DDRMat > const tNormals                = tSurfaceMesh.get_all_facet_normals();
             Matrix< DDRMat > const tReferenceNormals       = tReferenceSurfaceMesh.get_all_facet_normals();
-            moris_index            tGlobalSourceCellIndex  = tSurfaceMesh.get_global_cell_index( iCell );
-            const Side_Set        *tSideSet                = get_side_sets()( aSourceMeshIndex );
-            const mtk::Cluster    *tCluster                = nullptr;
-
-            // Find the cluster in which the examined cell (tGlobalSourceCellIndex) belongs
-            for ( uint iCluster = 0; iCluster < tSideSet->get_num_clusters_on_set(); ++iCluster )
-            {
-                const mtk::Cluster *tCandidateCluster = tSideSet->get_clusters_by_index( iCluster );
-                auto                tPrimaryCells     = tCandidateCluster->get_primary_cells_in_cluster( mtk::Leader_Follower::LEADER );
-                for ( uint i = 0; i < tPrimaryCells.size(); ++i )
-                {
-                    if ( tPrimaryCells( i )->get_index() == tGlobalSourceCellIndex )
-                    {
-                        tCluster = tCandidateCluster;
-                        break;
-                    }
-                }
-                if ( tCluster ) break;
-            }
-
-            // Get the local index of the cell within the cluster
-            moris_index tSourceCellLocalIndex = -1;
-            auto        numPrimaryCells       = tCluster->get_num_primary_cells();
-            for ( uint i = 0; i < numPrimaryCells; ++i )
-            {
-                Vector< moris::mtk::Cell const * > const &tPrimaryCellsInCluster = tCluster->get_primary_cells_in_cluster( mtk::Leader_Follower::LEADER );
-                if ( tPrimaryCellsInCluster( i )->get_index() == tGlobalSourceCellIndex )
-                {
-                    tSourceCellLocalIndex = i;
-                    break;
-                }
-            }
-
+            const mtk::Cluster    *tCluster                = tSurfaceMesh.get_facet_cluster( iCell );
+            const uint             tSourceCellLocalIndex   = tSurfaceMesh.get_facet_cluster_local_index( iCell );
             Matrix< DDRMat > tSourceLocalCoordinates = tCluster->get_cell_local_coords_on_side_wrt_interp_cell( tSourceCellLocalIndex );
 
             // Get the physical coordinates of the cell vertices (x,y,z)
@@ -324,16 +293,18 @@ namespace moris::mtk
         // Cache IP element displacement matrices on each surface mesh.
         Tracer tTracer( "Quadrature Point Mapper", "Update Facet Displacements", "Update" );
 
-        // std::cout << "=== QuadraturePointMapper_Ray::update_facet_displacements ===" << std::endl;
-        // std::cout << "Received " << aIPElementDisplacements.size() << " facets with param coords and displacements" << std::endl;
-        // std::cout << "Number of surface meshes: " << mSurfaceMeshes.size() << std::endl;
+        // Keep the last displacement for each IP element across all FEM sets.
+        std::map< moris_index, const Matrix< DDRMat > * > tDisplacements;
+        for ( const auto &[ tIndex, tDisplacement ] : aIPElementDisplacements )
+        {
+            tDisplacements[ tIndex ] = &tDisplacement;
+        }
 
         for ( auto &tSurfaceMesh : mSurfaceMeshes )
         {
-            for ( const auto &[ iCellIndex, iDispMat ] : aIPElementDisplacements )
+            for ( const auto &[ iCellIndex, iDispMat ] : tDisplacements )
             {
-                // Store the displacement matrix (we ignore param coords as they're regenerated in get_all_facet_data_with_param_coords)
-                tSurfaceMesh.set_ip_element_displacement( iCellIndex, iDispMat );
+                tSurfaceMesh.set_ip_element_displacement( iCellIndex, *iDispMat );
             }
 
             tSurfaceMesh.refresh_derived_quantities();

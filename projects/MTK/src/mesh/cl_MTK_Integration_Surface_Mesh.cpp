@@ -32,6 +32,10 @@ namespace moris::mtk
             , mFieldInterpRule( get_ip_field_interpolation_rule( aData ) )
             , mFieldSpaceInterpolator( mFieldInterpRule )
     {
+        for ( uint iF = 0; iF < get_number_of_facets(); ++iF )
+        {
+            mIPElementFacets[ mData.mIPElementFacetIndex( iF ) ].push_back( iF );
+        }
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -154,63 +158,31 @@ namespace moris::mtk
 
     void Integration_Surface_Mesh::set_ip_element_displacement( moris_index aIPCellIndex, const Matrix< DDRMat > &aIPElementDisplacements )
     {
-        // Store the nodal displacements keyed by IP cell index.
+        const auto tFacets = mIPElementFacets.find( aIPCellIndex );
+        if ( tFacets == mIPElementFacets.end() )
+        {
+            return;
+        }
         mIPElementDisplacements[ aIPCellIndex ] = aIPElementDisplacements;
 
-        // -------------------------------------------------------------------
-        // Update facet displacement given the IP element displacement
-        // -------------------------------------------------------------------
-
-        // Loop through all facets
-        for ( uint iF = 0; iF < this->get_number_of_facets(); iF++ )
+        for ( uint iF : tFacets->second )
         {
-            if ( mData.mIPElementFacetIndex( iF ) == aIPCellIndex )
+            const mtk::Cluster *tCluster = this->get_facet_cluster( iF );
+            if ( tCluster == nullptr )
             {
-                Vector< moris_index > tVertexIndices = this->get_facets_vertex_indices( iF );
-                size_t const          tNumVertices   = tVertexIndices.size();
+                continue;
+            }
+            Matrix< DDRMat > tLocalCoordinates = tCluster->get_cell_local_coords_on_side_wrt_interp_cell( this->get_facet_cluster_local_index( iF ) );
+            Matrix< DDRMat > tIPElementVertices;
+            tCluster->get_interpolation_cell().get_cell_info()->get_loc_coords_of_cell( tIPElementVertices );
+            mFieldSpaceInterpolator.set_space_coeff( aIPElementDisplacements );
+            mFieldSpaceInterpolator.set_space_param_coeff( tIPElementVertices );
 
-                // Get information about the IP cell and cluster for this facet
-                const mtk::Cluster *tCluster                 = mData.mFacetClusters( iF );
-                uint                tLeaderClusterLocalIndex = mData.mIPClusterLocalIndex( iF );
-
-                if ( tCluster )
-                {
-                    // Now use this index for local coordinates
-                    Matrix< DDRMat > tTargetLocalCoordinates = tCluster->get_cell_local_coords_on_side_wrt_interp_cell( tLeaderClusterLocalIndex );
-
-                    // Get the interpolation cell from the cluster
-                    const mtk::Cell &tIPElement = tCluster->get_interpolation_cell();
-
-                    // Get the local coordinates of the vertices of the interpolation cell
-                    Matrix< DDRMat >      tIPElementVertices;
-                    const mtk::Cell_Info *tIPInfo = tIPElement.get_cell_info();
-                    tIPInfo->get_loc_coords_of_cell( tIPElementVertices );
-
-                    // Go through map to find the displacement for this IP element
-                    moris_index tIPElementIndex = tIPElement.get_index();
-                    auto        tIt             = mIPElementDisplacements.find( tIPElementIndex );
-                    if ( tIt != mIPElementDisplacements.end() )
-                    {
-                        // Get the displacement for this IP element
-                        Matrix< DDRMat > tDispForInterp = tIt->second;
-
-                        // Set field space interpolator coefficients
-                        mFieldSpaceInterpolator.set_space_coeff( tDispForInterp );
-                        mFieldSpaceInterpolator.set_space_param_coeff( tIPElementVertices );
-
-                        // Interpolate displacement to each cell vertex
-                        for ( size_t iV = 0; iV < tNumVertices; iV++ )
-                        {
-                            // Get the local coordinates of the vertex in the parametric space of the IP element
-                            Matrix< DDRMat > tVertexParamCoord = trans( tTargetLocalCoordinates.get_row( iV ) );
-                            mFieldSpaceInterpolator.set_space( tVertexParamCoord );
-
-                            // Interpolate the displacement for this vertex and set it in the surface mesh
-                            Matrix< DDRMat > tVertexDisp = mFieldSpaceInterpolator.valx();    // (dim x 1)
-                            this->set_vertex_displacement( tVertexIndices( iV ), tVertexDisp );
-                        }
-                    }
-                }
+            const Vector< moris_index > &tVertexIndices = get_facets_vertex_indices( iF );
+            for ( uint iV = 0; iV < tVertexIndices.size(); ++iV )
+            {
+                mFieldSpaceInterpolator.set_space( trans( tLocalCoordinates.get_row( iV ) ) );
+                set_vertex_displacement( tVertexIndices( iV ), mFieldSpaceInterpolator.valx() );
             }
         }
     }
