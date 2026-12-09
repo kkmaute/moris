@@ -361,7 +361,7 @@ namespace moris::mtk
                 tDirection = this->random_direction();
 
                 // Cast the ray
-                tIntersections = this->cast_single_ray( aPoint, tDirection, tWarning, true );
+                tIntersections = this->cast_single_ray( aPoint, tDirection, tWarning, false );
 
                 // Increment attempt counter
                 tAttemptCounter++;
@@ -924,9 +924,10 @@ namespace moris::mtk
         }
         else
         {
-            // Check if the u or v parameters are close to an edge case and throw a warning if so
-            aWarning = ( ( std::abs( tU ) < 1e-3 and std::abs( tU ) > mIntersectionTolerance ) or ( std::abs( tU - 1.0 ) < 1e-3 and std::abs( tU - 1.0 ) > mIntersectionTolerance ) )
-                    or ( ( std::abs( tV ) < 1e-3 and std::abs( tV ) > mIntersectionTolerance ) or ( std::abs( tV - 1.0 ) < 1e-3 and std::abs( tV - 1.0 ) > mIntersectionTolerance ) );
+            // Check if the ray is close to any of the edges using barycentric coordinates, throw warning if so
+            aWarning = std::abs( tU ) < 1e-3
+                    or std::abs( tV ) < 1e-3
+                    or std::abs( 1.0 - tU - tV ) < 1e-3;
 
             return tDistance;
         }
