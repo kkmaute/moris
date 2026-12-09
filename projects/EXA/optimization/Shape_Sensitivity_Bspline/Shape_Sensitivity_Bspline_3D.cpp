@@ -63,9 +63,11 @@ namespace moris
     }
 
     Vector< real >
-    Facet_Vertex_Factor( const uint aFacetVertexIndex, const Matrix< DDRMat >& aCoordinates )
+    Facet_Vertex_Factor( const Matrix< DDRMat >& aCoordinates )
     {
-        if ( aFacetVertexIndex == 2 )
+        // Select the upper vertex near x = 0.2 using its original coordinates.
+        // GEN's scaling callback receives coordinates, not a vertex index.
+        if ( aCoordinates( 0 ) < 0.3 && aCoordinates( 2 ) > 0.0 )
         {
             return { 0.5, 1.0, 1.0 };
         }
