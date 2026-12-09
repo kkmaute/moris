@@ -389,8 +389,14 @@ namespace moris::gen
                         tHostADVSensitivities,
                         tIntersectionSensitivities( iNodeIndex - 9 ),
                         1E8, );
-                CHECK_EQUAL(
-                        tNodeManager.get_coordinate_determining_adv_ids_from_derived_node( iNodeIndex ),
+
+                // A chain-rule factor must propagate through both parents of nested intersections.
+                Matrix< DDRMat > tFactor = { { 2.0, 0.3 }, { -0.4, 1.5 } };
+                Matrix< DDRMat > tScaledSensitivities;
+                tNodeManager.append_dcoordinate_dadv_from_derived_node( iNodeIndex, tScaledSensitivities, tFactor );
+                Matrix< DDRMat > tExpectedScaledSensitivities = tFactor * tHostADVSensitivities;
+                CHECK_EQUAL( tScaledSensitivities, tExpectedScaledSensitivities, 1E8, );
+                CHECK_EQUAL( tNodeManager.get_coordinate_determining_adv_ids_from_derived_node( iNodeIndex ),
                         tIntersectionIDs( iNodeIndex - 9 ), );
             }
 
