@@ -25,6 +25,7 @@
 #include "fn_eye.hpp"
 #include "fn_trans.hpp"
 #include "fn_join_horiz.hpp"
+#include "fn_GEN_Find_Cells_Containing_Points.hpp"
 
 #include "cl_MTK_Interpolation_Function_Base.hpp"
 #include "cl_MTK_Interpolation_Function_Factory.hpp"
@@ -1489,76 +1490,37 @@ namespace moris::gen
 
     //--------------------------------------------------------------------------------------------------------------
 
-    Vector< Vector< real > >
+    Matrix< DDRMat >
     Surface_Mesh_Geometry::determine_mtk_cell_bounding_box( const mtk::Cell* aElement )
     {
         // Initialize a bounding box
-        Vector< Vector< real > > tBoundingBox( 2, Vector< real >( Surface_Mesh::get_spatial_dimension() ) );
+        Matrix< DDRMat > tBoundingBox( 2, Surface_Mesh::get_spatial_dimension() );
 
         Matrix< DDRMat > tCurrentSearchElementVertexCoordinates = aElement->get_vertex_coords();
 
         // Build bounding box, set the box as the coordinates for the first vertex
         for ( uint iDimensionIndex = 0; iDimensionIndex < tCurrentSearchElementVertexCoordinates.n_cols(); iDimensionIndex++ )
         {
-            tBoundingBox( 0 )( iDimensionIndex ) = tCurrentSearchElementVertexCoordinates( 0, iDimensionIndex );
-            tBoundingBox( 1 )( iDimensionIndex ) = tCurrentSearchElementVertexCoordinates( 0, iDimensionIndex );
+            tBoundingBox( 0, iDimensionIndex ) = tCurrentSearchElementVertexCoordinates( 0, iDimensionIndex );
+            tBoundingBox( 1, iDimensionIndex ) = tCurrentSearchElementVertexCoordinates( 0, iDimensionIndex );
 
             // Loop over the rest of the vertices
             for ( uint iVertexIndex = 1; iVertexIndex < tCurrentSearchElementVertexCoordinates.n_rows(); iVertexIndex++ )
             {
                 // check if the entry is less than the minimum
-                if ( tCurrentSearchElementVertexCoordinates( iVertexIndex, iDimensionIndex ) < tBoundingBox( 0 )( iDimensionIndex ) )
+                if ( tCurrentSearchElementVertexCoordinates( iVertexIndex, iDimensionIndex ) < tBoundingBox( 0, iDimensionIndex ) )
                 {
-                    tBoundingBox( 0 )( iDimensionIndex ) = tCurrentSearchElementVertexCoordinates( iVertexIndex, iDimensionIndex );
+                    tBoundingBox( 0, iDimensionIndex ) = tCurrentSearchElementVertexCoordinates( iVertexIndex, iDimensionIndex );
                 }
                 // check if the entry is greater than the maximum
-                if ( tCurrentSearchElementVertexCoordinates( iVertexIndex, iDimensionIndex ) > tBoundingBox( 1 )( iDimensionIndex ) )
+                if ( tCurrentSearchElementVertexCoordinates( iVertexIndex, iDimensionIndex ) > tBoundingBox( 1, iDimensionIndex ) )
                 {
-                    tBoundingBox( 1 )( iDimensionIndex ) = tCurrentSearchElementVertexCoordinates( iVertexIndex, iDimensionIndex );
+                    tBoundingBox( 1, iDimensionIndex ) = tCurrentSearchElementVertexCoordinates( iVertexIndex, iDimensionIndex );
                 }
             }
         }
 
         return tBoundingBox;
-    }
-
-    //--------------------------------------------------------------------------------------------------------------
-
-    const mtk::Cell* Surface_Mesh_Geometry::find_background_element_from_global_coordinates(
-            const Matrix< DDRMat >& aCoordinate )
-    {
-        uint tDim = Surface_Mesh::get_spatial_dimension();
-
-        // Loop through each mtk::Cell
-        for ( uint iCellIndex = 0; iCellIndex < mMesh->get_num_elems(); iCellIndex++ )
-        {
-            // get this Cell's bounding box
-            Vector< Vector< real > > tBoundingBox = this->determine_mtk_cell_bounding_box( &mMesh->get_mtk_cell( iCellIndex ) );
-
-            // assume the point is in this bounding box
-            bool tCoordinateInCell = true;
-
-            // Loop over the bounding box and determine if this is true
-            for ( uint iDimensionIndex = 0; iDimensionIndex < tDim; iDimensionIndex++ )
-            {
-                // check if the point is outside the bounding box in this dimension
-                if ( aCoordinate( iDimensionIndex ) < tBoundingBox( 0 )( iDimensionIndex )
-                        or aCoordinate( iDimensionIndex ) > tBoundingBox( 1 )( iDimensionIndex ) )
-                {
-                    tCoordinateInCell = false;
-                }
-            }
-
-            // The coordinate is in the cell if it is within the bounding box in every dimension
-            if ( tCoordinateInCell == true )
-            {
-                // If so, return this element's index
-                return &mMesh->get_mtk_cell( iCellIndex );
-            }
-        }
-
-        // if no element found, return -1
-        return nullptr;
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -1595,7 +1557,7 @@ namespace moris::gen
 
         if ( mParameters.mDelaunay or this->intended_discretization() )
         {
-            Tracer tTracer( "GEN", "Surface Mesh Geometry", "Find background element brute force" );
+            Tracer tTracer( "GEN", "Surface Mesh Geometry", "Find background elements" );
 
             // Get the spatial dimension
             uint tSpatialDimension = Surface_Mesh::get_spatial_dimension();
@@ -1606,26 +1568,35 @@ namespace moris::gen
                 mCurrentVertexBackgroundElements.resize( Surface_Mesh::get_number_of_vertices() );
             }
 
-            // Compute the bases for all facet vertices FIXME brute force is so slow
+            // Cache each local cell's bounds once, then locate all vertices in a batch.
+            Vector< Matrix< DDRMat > > tCellBounds( mMesh->get_num_elems() );
+            for ( uint iCell = 0; iCell < tCellBounds.size(); ++iCell )
+            {
+                tCellBounds( iCell ) = determine_mtk_cell_bounding_box( &mMesh->get_mtk_cell( iCell ) );
+            }
+            const Matrix< DDRMat >      tVertexCoordinates = Surface_Mesh::get_all_vertex_coordinates();
+            const Vector< moris_index > tVertexCells       = find_cells_containing_points( tCellBounds, tVertexCoordinates );
+
+            // Compute the bases for all facet vertices.
             for ( uint iVertexIndex = 0; iVertexIndex < Surface_Mesh::get_number_of_vertices(); iVertexIndex++ )
             {
                 // Get this vertex's coordinates
-                Matrix< DDRMat > tVertexCoordinates = Surface_Mesh::get_vertex_coordinates( iVertexIndex );
+                const moris_index tCellIndex = tVertexCells( iVertexIndex );
 
                 // Determine which element this vertex lies in, will be the same for every field
-                mCurrentVertexBackgroundElements( iVertexIndex ) = this->find_background_element_from_global_coordinates( tVertexCoordinates );
+                mCurrentVertexBackgroundElements( iVertexIndex ) = tCellIndex < 0 ? nullptr : &mMesh->get_mtk_cell( tCellIndex );
 
                 // check if the vertex is inside the mesh domain
                 if ( mCurrentVertexBackgroundElements( iVertexIndex ) != nullptr )
                 {
                     // Get the bounding box for this element
-                    Vector< Vector< real > > tElementBoundingBox = this->determine_mtk_cell_bounding_box( mCurrentVertexBackgroundElements( iVertexIndex ) );
+                    const Matrix< DDRMat >& tElementBoundingBox = tCellBounds( tCellIndex );
 
                     // determine the local coordinates of the vertex inside the mtk::Cell
                     for ( uint iDimensionIndex = 0; iDimensionIndex < tSpatialDimension; iDimensionIndex++ )
                     {
-                        mVertexParametricCoordinates( iDimensionIndex, iVertexIndex ) = 2.0 * ( tVertexCoordinates( iDimensionIndex ) - tElementBoundingBox( 0 )( iDimensionIndex ) )
-                                                                                              / ( tElementBoundingBox( 1 )( iDimensionIndex ) - tElementBoundingBox( 0 )( iDimensionIndex ) )
+                        mVertexParametricCoordinates( iDimensionIndex, iVertexIndex ) = 2.0 * ( tVertexCoordinates( iDimensionIndex, iVertexIndex ) - tElementBoundingBox( 0, iDimensionIndex ) )
+                                                                                              / ( tElementBoundingBox( 1, iDimensionIndex ) - tElementBoundingBox( 0, iDimensionIndex ) )
                                                                                       - 1.0;
                     }
 

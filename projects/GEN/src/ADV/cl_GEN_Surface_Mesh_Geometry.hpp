@@ -608,23 +608,12 @@ namespace moris::gen
         void raycast_remaining_unknown_nodes();
 
         /**
-         * Finds the background elemenent in aField that contains aCoordinates
-         *
-         * @param aCoordinate Search global coordinate location
-         * @param aBoundingBox Return variable that holds the bounding box of the found cell
-         *
-         * @return Index of the element in which aCoordinates resides. If no element is found, -1 is returned
-         */
-        const mtk::Cell*
-        find_background_element_from_global_coordinates( const Matrix< DDRMat >& aCoordinate );
-
-        /**
          * Gets the bounding box of a requested mtk::Cell
          *
          * @param aElement mtk::Cell of which to get the bounding box
-         * @return Vector< Vector< real > > 2 x dim 2D vector. First index is the minimum second is the maximum for each dimension
+         * @return 2 x dim matrix. Row 0 contains minima; row 1 contains maxima.
          */
-        Vector< Vector< real > > determine_mtk_cell_bounding_box( const mtk::Cell* aElement );
+        Matrix< DDRMat > determine_mtk_cell_bounding_box( const mtk::Cell* aElement );
 
         /**
          * @brief Computes the basis functions at a given point in the background element.

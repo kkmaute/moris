@@ -48,6 +48,7 @@ set(HEADERS
 	ADV/cl_GEN_Level_Set_Geometry.hpp
 	ADV/cl_GEN_Voxel_Input.hpp
 	ADV/cl_GEN_Voxel_Geometry.hpp
+	ADV/fn_GEN_Find_Cells_Containing_Points.hpp
 	ADV/cl_GEN_Surface_Mesh_Geometry.hpp
 	ADV/cl_GEN_Property.hpp
 
@@ -113,6 +114,7 @@ set(LIB_SOURCES
 	ADV/cl_GEN_Level_Set_Geometry.cpp
 	ADV/cl_GEN_Voxel_Input.cpp
 	ADV/cl_GEN_Voxel_Geometry.cpp
+	ADV/fn_GEN_Find_Cells_Containing_Points.cpp
 	ADV/cl_GEN_Surface_Mesh_Geometry.cpp
 	ADV/cl_GEN_Property.cpp
 
