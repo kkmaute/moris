@@ -22,6 +22,9 @@ namespace moris::mtk
 
         void perform_raytracing() override;
 
+        // void perform_nonlinear_raytracing();
+
+        // New version with interpolator parameters
         void perform_nonlinear_raytracing(
                 Space_Interpolator&     tGeomSpaceInterpolator,
                 Space_Interpolator&     tFieldSpaceInterpolator,

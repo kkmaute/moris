@@ -11,36 +11,42 @@
 #define CATCH_CONFIG_RUNNER
 #include <catch.hpp>
 
-// MORIS header files.
-#ifdef MORIS_HAVE_PARALLEL
-#include <mpi.h>
+// ArborX contact tests share one Kokkos lifetime for the entire test session.
+#ifdef MORIS_HAVE_ARBORX
+#include <Kokkos_Core.hpp>
 #endif
 
 // MORIS header files.
-#include "cl_Communication_Manager.hpp" // COM/src
+#include "cl_Communication_Manager.hpp"    // COM/src
 #include "cl_Communication_Tools.hpp"
-#include "cl_Logger.hpp" // MRS/IOS/src
+#include "cl_Logger.hpp"    // MRS/IOS/src
 
 moris::Comm_Manager gMorisComm;
 moris::Logger       gLogger;
 
-int
-main(
-        int    argc,
-        char * argv[] )
+int main(
+        int   aArgc,
+        char *aArgv[] )
 {
     // Initialize Moris global communication manager
-    gMorisComm.initialize(&argc, &argv);
+    gMorisComm.initialize( &aArgc, &aArgv );
 
     // Severity level 0 - all outputs
     gLogger.initialize( 0 );
 
+#ifdef MORIS_HAVE_ARBORX
+    Kokkos::initialize( aArgc, aArgv );
+#endif
+
     // Run Tests
-    int result = Catch::Session().run( argc, argv );
+    int result = Catch::Session().run( aArgc, aArgv );
+
+#ifdef MORIS_HAVE_ARBORX
+    Kokkos::finalize();
+#endif
 
     // finalize moris global communication manager
     gMorisComm.finalize();
 
     return result;
 }
-

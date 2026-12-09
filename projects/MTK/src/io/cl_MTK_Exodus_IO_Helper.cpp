@@ -8,6 +8,8 @@
  *
  */
 
+#include <cmath>
+
 #include "cl_Communication_Tools.hpp"
 #include "cl_MTK_Exodus_IO_Helper.hpp"
 #include "cl_Logger.hpp"
@@ -64,7 +66,10 @@ namespace moris::mtk
 
     Exodus_IO_Helper::~Exodus_IO_Helper()
     {
-        ex_close( mExoFileId );
+        if ( mExoFileId >= 0 )
+        {
+            ex_close( mExoFileId );
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -100,6 +105,12 @@ namespace moris::mtk
 
         // Create the file name
         std::string tNewTitle = get_file_name( aFileName.c_str() );
+
+        // close the existing file before creating the new one with the same
+        // name (netCDF does not allow creating a file that is currently open);
+        // all data needed from the existing file has been loaded already
+        ex_close( mExoFileId );
+        mExoFileId = -1;
 
         // Create a new exodus file (clobber if already there)
         int tNewExoFileId = ex_create(
@@ -1494,6 +1505,37 @@ namespace moris::mtk
         MORIS_ASSERT( tIndex < (uint)mNumNodes, "Node not found" );
 
         return tIndex;
+    }
+
+    //------------------------------------------------------------------------------
+
+    bool
+    Exodus_IO_Helper::has_node_with_coords( const Matrix< DDRMat > &aCoords, const real aTolerance )
+    {
+        for ( int tI = 0; tI < mNumNodes; ++tI )
+        {
+            if ( std::abs( mX( tI ) - aCoords( 0 ) ) < aTolerance && std::abs( mY( tI ) - aCoords( 1 ) ) < aTolerance )
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    //------------------------------------------------------------------------------
+
+    Matrix< DDRMat >
+    Exodus_IO_Helper::get_nodal_coordinate_at_coords( const Matrix< DDRMat > &aCoords, const real aTolerance )
+    {
+        for ( int tI = 0; tI < mNumNodes; ++tI )
+        {
+            if ( std::abs( mX( tI ) - aCoords( 0 ) ) < aTolerance && std::abs( mY( tI ) - aCoords( 1 ) ) < aTolerance )
+            {
+                return { { mX( tI ) }, { mY( tI ) } };
+            }
+        }
+        MORIS_ERROR( false, "Exodus_IO_Helper::get_nodal_coordinate_at_coords: no node found at the given coordinates." );
+        return Matrix< DDRMat >( 2, 1, 0.0 );
     }
 
     //------------------------------------------------------------------------------

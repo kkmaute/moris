@@ -29,6 +29,29 @@ using namespace moris;
 using namespace NLA;
 using namespace dla;
 
+namespace
+{
+    bool same_ids(
+            const Matrix< DDSMat >& aFirst,
+            const Matrix< DDSMat >& aSecond )
+    {
+        if ( aFirst.n_rows() != aSecond.n_rows() || aFirst.n_cols() != aSecond.n_cols() )
+        {
+            return false;
+        }
+
+        for ( uint tI = 0; tI < aFirst.numel(); ++tI )
+        {
+            if ( aFirst( tI ) != aSecond( tI ) )
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}    // namespace
+
 //-----------------------------------------------------------------------------
 
 Nonlinear_Problem::Nonlinear_Problem(
@@ -39,6 +62,7 @@ Nonlinear_Problem::Nonlinear_Problem(
         const bool              aBuildLinerSystemFlag,
         const enum sol::MapType aMapType )
         : mFullVector( aFullVector )
+        , mOriginalFullVector( aFullVector )
         , mBuildLinerSystemFlag( aBuildLinerSystemFlag )
         , mMapType( aMapType )
         , mNonlinearSolverManagerIndex( aNonlinearSolverManagerIndex )
@@ -72,6 +96,27 @@ Nonlinear_Problem::Nonlinear_Problem(
     mMapFull = tMatFactory.create_full_map(
             aSolverInterface->get_my_local_global_map(),
             aSolverInterface->get_my_local_global_overlapping_map() );
+
+    mOwnedAdofIds       = aSolverInterface->get_my_local_global_map();
+    mOverlappingAdofIds = aSolverInterface->get_my_local_global_overlapping_map();
+
+    MORIS_ERROR( mFullVector != nullptr,
+            "Nonlinear_Problem - an external solution vector is required." );
+
+    if ( mMapType == sol::MapType::Epetra
+            && !mMapFull->get_epetra_map()->PointSameAs( *mFullVector->get_map()->get_epetra_map() ) )
+    {
+        sol::Dist_Vector* tWorkingVector = tMatFactory.create_vector(
+                mSolverInterface,
+                mMapFull,
+                mFullVector->get_num_vectors() );
+        tWorkingVector->vec_put_scalar( 0.0 );
+        tWorkingVector->import_local_to_global( *mFullVector );
+
+        mFullVector     = tWorkingVector;
+        mOwnsFullVector = true;
+        mSolverInterface->set_solution_vector( mFullVector );
+    }
 
     // create solver object
     if ( mBuildLinerSystemFlag )
@@ -118,6 +163,9 @@ Nonlinear_Problem::Nonlinear_Problem(
             aSolverInterface->get_my_local_global_map(),
             aSolverInterface->get_my_local_global_overlapping_map() );
 
+    mOwnedAdofIds       = aSolverInterface->get_my_local_global_map();
+    mOverlappingAdofIds = aSolverInterface->get_my_local_global_overlapping_map();
+
     uint tNumRHMS = aSolverInterface->get_num_rhs();
 
     // full vector
@@ -129,6 +177,7 @@ Nonlinear_Problem::Nonlinear_Problem(
     mSolverInterface->set_solution_vector( mFullVector );
 
     mFullVector->vec_put_scalar( 0.0 );
+    mOwnsFullVector = true;
 
     // delete pointers if they already exist
     this->delete_pointers();
@@ -160,16 +209,17 @@ Nonlinear_Problem::~Nonlinear_Problem()
 {
     this->delete_pointers();
 
+    if ( mOwnsFullVector )
+    {
+        delete mFullVector;
+        mFullVector = nullptr;
+    }
+
     delete mMap;
     mMap = nullptr;
 
     delete mMapFull;
     mMapFull = nullptr;
-
-    if ( mIsLeaderSystem )
-    {
-        delete mFullVector;
-    }
 
     if ( mIsLeaderSystem )
     {
@@ -198,6 +248,117 @@ void Nonlinear_Problem::delete_pointers()
 void Nonlinear_Problem::update_fem_model()
 {
     mSolverInterface->update_model();
+    this->refresh_dof_maps();
+}
+
+//-----------------------------------------------------------------------------
+
+void Nonlinear_Problem::refresh_dof_maps()
+{
+    Matrix< DDSMat > tOwnedAdofIds       = mSolverInterface->get_my_local_global_map();
+    Matrix< DDSMat > tOverlappingAdofIds = mSolverInterface->get_my_local_global_overlapping_map();
+
+    const bool tLocalMapChanged = !same_ids( tOwnedAdofIds, mOwnedAdofIds )
+                               || !same_ids( tOverlappingAdofIds, mOverlappingAdofIds );
+    if ( sum_all( static_cast< sint >( tLocalMapChanged ) ) == 0 )
+    {
+        return;
+    }
+
+    MORIS_ERROR( mFullVector != nullptr,
+            "Nonlinear_Problem::refresh_dof_maps - cannot refresh ADOF maps without a solution vector." );
+    MORIS_ERROR( mMapType == sol::MapType::Epetra,
+            "Nonlinear_Problem::refresh_dof_maps - dynamic ADOF map changes require Epetra full-vector migration." );
+
+    this->delete_pointers();
+
+    sol::Matrix_Vector_Factory tMatFactory( mMapType );
+    sol::Dist_Map*             tOldMap     = mMap;
+    sol::Dist_Map*             tOldMapFull = mMapFull;
+
+    if ( tOldMapFull != nullptr )
+    {
+        const Vector< enum MSI::Dof_Type >& tRequestedDofTypes = mSolverInterface->get_requested_dof_types();
+
+        mMap = tMatFactory.create_map(
+                mSolverInterface->get_my_local_global_map( tRequestedDofTypes ),
+                mSolverInterface->get_my_local_global_overlapping_map( tRequestedDofTypes ) );
+
+        mMapFull = tMatFactory.create_full_map( tOwnedAdofIds, tOverlappingAdofIds );
+    }
+    else
+    {
+        mMap = tMatFactory.create_full_map( tOwnedAdofIds, tOverlappingAdofIds );
+    }
+
+    sol::Dist_Map*    tVectorMap     = mMapFull != nullptr ? mMapFull : mMap;
+    sol::Dist_Vector* tNewFullVector = tMatFactory.create_vector(
+            mSolverInterface,
+            tVectorMap,
+            mFullVector->get_num_vectors() );
+    tNewFullVector->vec_put_scalar( 0.0 );
+    tNewFullVector->import_local_to_global( *mFullVector );
+
+    sol::Dist_Vector* tOldFullVector       = mFullVector;
+    const bool        tDeleteOldFullVector = mOwnsFullVector;
+
+    mFullVector         = tNewFullVector;
+    mOwnsFullVector     = true;
+    mOwnedAdofIds       = tOwnedAdofIds;
+    mOverlappingAdofIds = tOverlappingAdofIds;
+
+    mSolverInterface->set_solution_vector( mFullVector );
+
+    if ( tDeleteOldFullVector )
+    {
+        delete tOldFullVector;
+    }
+
+    delete tOldMap;
+    if ( tOldMapFull != tOldMap )
+    {
+        delete tOldMapFull;
+    }
+
+    if ( mBuildLinerSystemFlag )
+    {
+        Solver_Factory tSolFactory;
+
+        if ( mMapFull != nullptr )
+        {
+            mLinearProblem = tSolFactory.create_linear_system(
+                    mSolverInterface,
+                    mSolverWarehouse,
+                    mMap,
+                    mMapFull,
+                    mMapType );
+        }
+        else
+        {
+            mLinearProblem = tSolFactory.create_linear_system( mSolverInterface, mMapType );
+        }
+    }
+}
+
+//-----------------------------------------------------------------------------
+
+void Nonlinear_Problem::synchronize_solution_vector()
+{
+    if ( mOriginalFullVector == nullptr || mFullVector == mOriginalFullVector )
+    {
+        return;
+    }
+
+    mOriginalFullVector->import_local_to_global( *mFullVector );
+    mSolverInterface->set_solution_vector( mOriginalFullVector );
+
+    if ( mOwnsFullVector )
+    {
+        delete mFullVector;
+        mOwnsFullVector = false;
+    }
+
+    mFullVector = mOriginalFullVector;
 }
 
 //-----------------------------------------------------------------------------

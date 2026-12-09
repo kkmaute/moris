@@ -12,6 +12,7 @@
 #include "cl_MTK_Side_Set.hpp"
 #include "cl_MTK_Integrator.hpp"
 #include <unordered_set>
+#include <set>
 #ifdef WITHGPERFTOOLS
 #include <gperftools/profiler.h>
 #endif
@@ -373,7 +374,7 @@ namespace moris::fem
             moris::mtk::Set *tMeshSet = aIGMesh->get_set_by_index( tMeshSetIndex );
 
             // if non-empty mesh set
-            if ( tMeshSet->get_num_clusters_on_set() != 0 )
+            if ( tMeshSet->get_num_clusters_on_set() != 0 || tMeshSet->get_set_type() == mtk::SetType::NONCONFORMAL_SIDESET )
             {
                 // create a fem set
                 mFemSets( iSet ) = new fem::Set( this, tMeshSet, aSetInfo( iSet ), mIPNodes );
@@ -402,77 +403,116 @@ namespace moris::fem
 
     //------------------------------------------------------------------------------
 
+    Vector< MSI::Dof_Dependency > FEM_Model::get_dof_dependencies() const
+    {
+        moris::map< moris_index, std::set< MSI::Dof_Type > > tTypesByNode;
+        if ( mContactMeshEditor != nullptr )
+        {
+            for ( auto *tSet : mFemSets )
+            {
+                if ( tSet->get_element_type() != fem::Element_Type::NONCONFORMAL_SIDESET )
+                {
+                    continue;
+                }
+                auto const &tTypes = tSet->get_unique_dof_type_list();
+                for ( auto const *tVertex : mContactMeshEditor->get_dof_registration_vertices( tSet->get_set_name() ) )
+                {
+                    auto &tNodeTypes = tTypesByNode[ tVertex->get_index() ];
+                    tNodeTypes.insert( tTypes.begin(), tTypes.end() );
+                }
+            }
+        }
+        Vector< MSI::Dof_Dependency > tDependencies;
+        tDependencies.reserve( tTypesByNode.size() );
+        for ( auto const &tEntry : tTypesByNode )
+        {
+            MORIS_ERROR( tEntry.first >= 0 && tEntry.first < static_cast< moris_index >( mIPNodes.size() ),
+                    "Contact DOF registration requires an imported interpolation node" );
+            MSI::Dof_Dependency tDependency;
+            tDependency.mNode = mIPNodes( tEntry.first );
+            for ( auto const tType : tEntry.second )
+            {
+                tDependency.mDofTypes.push_back( tType );
+            }
+            tDependencies.push_back( std::move( tDependency ) );
+        }
+        return tDependencies;
+    }
+
     void FEM_Model::update_equation_sets()
     {
-        // early return if no nonconformal set is present
-        if ( std::none_of( mFemSets.begin(), mFemSets.end(), []( auto const &tSet ) { return tSet->get_element_type() == fem::Element_Type::NONCONFORMAL_SIDESET; } ) )
+        // decide globally whether any rank has nonconformal work: the remapping Tracer and the
+        // contact remapping below contain collective communication operations, so no rank may return early on a
+        // rank-local condition
+        bool tLocalHasNonconformal = std::any_of( mFemSets.begin(), mFemSets.end(), []( auto const &aSet ) { return aSet->get_element_type() == fem::Element_Type::NONCONFORMAL_SIDESET; } );
+
+        if ( !moris::all_lor( tLocalHasNonconformal ) )
         {
             return;
         }
         Tracer tTracer( "FEM", "Model", "Remapping" );
 
-        // Collect facet displacements from all nonconformal sets
-        std::vector< std::tuple< moris_index, Matrix< DDRMat > > > tIPVertexDisplacements;
-
-        for ( auto const &tFemSet : mFemSets )
+        // Read every native source IP cell directly from registered nodal DOFs.
+        // Unmapped facets still deform and must participate in the next search;
+        // no dummy contact equation objects are needed to obtain their values.
+        moris::map< moris_index, Vector< moris_index > > tIPCellNodes;
+        moris::map< moris_index, uint >                  tNodePositions;
+        for ( auto const *tSet : mContactMeshEditor->get_side_sets() )
         {
-            if ( tFemSet->get_element_type() != fem::Element_Type::NONCONFORMAL_SIDESET )
+            for ( auto const *tCluster : tSet->get_clusters_on_set() )
             {
-                continue;
-            }
-
-            // auto const &tMeshSet = dynamic_cast< fem::Set *const >( tFemSet )->get_mesh_set();
-
-            std::vector< moris_index > tRequestedIGCells;
-            std::vector< moris_index > tRequestedIPElements;
-
-            // Loop through all equation objects (IP elements) and their clusters
-            tRequestedIPElements.clear();
-            for ( auto *tEquationObject : static_cast< fem::Set * >( tFemSet )->get_equation_object_list() )
-            {
-                auto *const                           tInterpElement  = dynamic_cast< fem::Interpolation_Element * >( tEquationObject );
-                std::shared_ptr< fem::Cluster > const tCluster        = tInterpElement->get_cluster( 0 );    // for non-conformal there are 2 clusters per IP element - we get only the leader as for now
-                const mtk::Cluster                   *tMeshCluster    = tCluster->get_mesh_cluster();
-                Vector< mtk::Cell const * > const     tCellsInCluster = tMeshCluster->get_primary_cells_in_cluster();
-                moris_index                           tIpElemIndex    = tInterpElement->get_ip_cell( mtk::Leader_Follower::LEADER )->get_index();
-                tRequestedIPElements.push_back( tIpElemIndex );
-            }
-
-            // Fill tRequestedIGCells with all cell indices from all clusters in the mesh set
-            auto *tMeshSet = static_cast< fem::Set * >( tFemSet )->get_mesh_set();
-            for ( uint iCluster = 0; iCluster < tMeshSet->get_num_clusters_on_set(); ++iCluster )
-            {
-                const mtk::Cluster               *tCluster        = tMeshSet->get_clusters_by_index( iCluster );
-                Vector< mtk::Cell const * > const tCellsInCluster = tCluster->get_primary_cells_in_cluster();
-                for ( uint i = 0; i < tCellsInCluster.size(); ++i )
+                auto const &tCell = tCluster->get_interpolation_cell();
+                if ( tIPCellNodes.count( tCell.get_index() ) != 0 )
                 {
-                    tRequestedIGCells.push_back( tCellsInCluster( i )->get_index() );
+                    continue;
+                }
+                auto &tNodes = tIPCellNodes[ tCell.get_index() ];
+                for ( auto const *tVertex : tCell.get_vertex_pointers() )
+                {
+                    tNodes.push_back( tVertex->get_index() );
+                    tNodePositions[ tVertex->get_index() ] = 0;
                 }
             }
-
-            // Get facet displacements for this FEM set
-            auto tIPVertexDisplacementForSet = static_cast< fem::Set * >( tFemSet )->get_ip_element_displacements( tRequestedIGCells );
-            tIPVertexDisplacements.insert(
-                    tIPVertexDisplacements.end(),
-                    std::make_move_iterator( tIPVertexDisplacementForSet.begin() ),
-                    std::make_move_iterator( tIPVertexDisplacementForSet.end() ) );
-
-#ifdef MORIS_HAVE_DEBUG
-            // The next loop removes all facets that have been found from the set of requested facets. This is to make sure that we could get the displacement from every requested facet.
-            for ( auto const &[ tElementIndex, tIPVertexDisplacement ] : tIPVertexDisplacementForSet )
+        }
+        Vector< moris_index > tNodeIndices;
+        for ( auto &tEntry : tNodePositions )
+        {
+            tEntry.second = tNodeIndices.size();
+            tNodeIndices.push_back( tEntry.first );
+        }
+        Vector< MSI::Dof_Type > tDisplacementTypes = { MSI::Dof_Type::UX, MSI::Dof_Type::UY };
+        if ( mSpaceDim == 3 )
+        {
+            tDisplacementTypes.push_back( MSI::Dof_Type::UZ );
+        }
+        auto *tMSI = mFemSets( 0 )->get_model_solver_interface();
+        MORIS_ERROR( tMSI != nullptr, "Contact remapping requires initialized MSI DOFs" );
+        auto const tValues = tMSI->get_dof_manager()->get_nodal_dof_values(
+                tNodeIndices, tDisplacementTypes, *get_solution_vector() );
+        uint const                                            tTimeLevels = tNodeIndices.empty() ? 0 : tValues.n_rows() / tNodeIndices.size();
+        Vector< std::tuple< moris_index, Matrix< DDRMat > > > tIPVertexDisplacements;
+        tIPVertexDisplacements.reserve( tIPCellNodes.size() );
+        for ( auto const &tEntry : tIPCellNodes )
+        {
+            uint const       tNumNodes = tEntry.second.size();
+            Matrix< DDRMat > tCoefficients( tNumNodes * tTimeLevels, mSpaceDim );
+            for ( uint tITime = 0; tITime < tTimeLevels; ++tITime )
             {
-                auto it = std::find( tRequestedIPElements.begin(), tRequestedIPElements.end(), tElementIndex );
-                if ( it != tRequestedIPElements.end() )
+                for ( uint tINode = 0; tINode < tNumNodes; ++tINode )
                 {
-                    tRequestedIPElements.erase( it );
+                    for ( uint tD = 0; tD < mSpaceDim; ++tD )
+                    {
+                        tCoefficients( tITime * tNumNodes + tINode, tD ) =
+                                tValues( tITime * tNodeIndices.size() + tNodePositions.at( tEntry.second( tINode ) ), tD );
+                    }
                 }
             }
-            MORIS_ASSERT( tRequestedIPElements.size() == 0, "Not all requested IP element displacements could be found!" );
-#endif
+            tIPVertexDisplacements.emplace_back( tEntry.first, std::move( tCoefficients ) );
         }
 
-        // Skip update if no displacements were collected
-        if ( tIPVertexDisplacements.empty() )
+        // if any rank collected displacements, every rank must enter the remapping below;
+        // ranks without local displacements participate with empty lists
+        if ( !moris::all_lor( !tIPVertexDisplacements.empty() ) )
         {
             return;
         }
@@ -493,7 +533,7 @@ namespace moris::fem
         }
 
         MORIS_ASSERT( mContactMeshEditor != nullptr, "Contact mesh editor not initialized!" );
-        mContactMeshEditor->update_ip_element_displacements( tIPVertexDisplacements );
+        mContactMeshEditor->update_ip_element_displacements( tIPVertexDisplacements.data() );
         mContactMeshEditor->update_nonconformal_side_sets();
 
         // loop over each fem set and check if it needs to be updated (i.e. only nonconformal sets!)
@@ -553,7 +593,7 @@ namespace moris::fem
             uint tNumClustersOnSet = tMeshSet->get_num_clusters_on_set();
 
             // if clusters exist on the set, create a non-empty set
-            if ( tNumClustersOnSet != 0 )
+            if ( tNumClustersOnSet != 0 || tMeshSet->get_set_type() == mtk::SetType::NONCONFORMAL_SIDESET )
             {
                 // create new fem set
                 mFemSets( iSet ) = new fem::Set( this, tMeshSet, mSetInfo( iSet ), mIPNodes );
@@ -1273,6 +1313,47 @@ namespace moris::fem
 
         mtk::Integrator tSideIntegrator = prepare_nonconformal_integrator( tIGMesh, tSideGeometryType );
 
+        Matrix< IdMat > tAuraCommTable;
+#ifdef MORIS_HAVE_ARBORX
+        auto *tIPMesh = dynamic_cast< mtk::Interpolation_Mesh_DataBase_IP * >( mMeshManager->get_interpolation_mesh( mMeshPairIndex ) );
+        MORIS_ERROR( tIPMesh != nullptr, "Parallel nonconformal contact requires the database interpolation mesh" );
+        // Preserve the pre-contact (HMR aura) neighbor list; import overwrites it.
+        tAuraCommTable = tIPMesh->get_communication_table();
+        {
+            std::string tAuraList;
+            for ( uint tI = 0; tI < tAuraCommTable.numel(); ++tI )
+            {
+                tAuraList += std::to_string( tAuraCommTable( tI ) );
+                tAuraList += " ";
+            }
+            MORIS_LOG_SPEC( "HMR aura table size", (int)tAuraCommTable.numel() );
+            MORIS_LOG_SPEC( "HMR aura ranks", tAuraList );
+        }
+        Vector< mtk::Vertex const * > tContactVertices;
+        for ( auto const *tSet : tSideSets )
+        {
+            for ( auto const *tCluster : tSet->get_clusters_on_set() )
+            {
+                for ( auto const *tVertex : tCluster->get_interpolation_cell().get_vertex_pointers() )
+                {
+                    tContactVertices.push_back( tVertex );
+                }
+            }
+        }
+        tIPMesh->import_contact_vertices( tContactVertices );
+        // Initial FEM nodes were made before the contact interface was known.
+        // Append the stable ghost vertices before creating any equation objects.
+        for ( auto *tNode : mIPNodes )
+        {
+            delete tNode;
+        }
+        mIPNodes.clear();
+        for ( uint tI = 0; tI < tIPMesh->get_num_nodes(); ++tI )
+        {
+            mIPNodes.push_back( new fem::Node( &tIPMesh->get_mtk_vertex( tI ) ) );
+        }
+#endif
+
         mContactMeshEditor = std::make_shared< mtk::Contact_Mesh_Editor >( tIGMesh, tSideIntegrator, tSideSets, tCandidatePairs );
 
         // get the maximum negative ray length (of any of the sets... the value is set in the computation parameter list and therefore the same for all sets
@@ -1280,7 +1361,208 @@ namespace moris::fem
         real const tMaxPositiveRayLength = mSetInfo( 0 ).get_max_positive_ray_length();
         mContactMeshEditor->set_max_ray_length( tMaxNegativeRayLength, tMaxPositiveRayLength );
 
+#ifdef MORIS_HAVE_ARBORX
+        mContactMeshEditor->initialize_parallel_contact( tIPMesh );
+#endif
+
         mContactMeshEditor->update_nonconformal_side_sets();
+
+#ifdef MORIS_HAVE_ARBORX
+        // Prune the MSI communication table to ranks that can share adofs with
+        // this rank's equation objects: HMR aura + owners/T-owners of local
+        // contact vertices (side sets + remote stand-ins). Symmetrize so
+        // pairwise communicate_mats exchanges match on both sides.
+        {
+            Vector< int > tLocalNeed( par_size(), 0 );
+            Vector< int > tNeedAura( par_size(), 0 );
+            Vector< int > tNeedSide( par_size(), 0 );
+            Vector< int > tNeedRemote( par_size(), 0 );
+            for ( uint tI = 0; tI < tAuraCommTable.numel(); ++tI )
+            {
+                if ( tAuraCommTable( tI ) < (moris_id)par_size() )
+                {
+                    tLocalNeed( tAuraCommTable( tI ) ) = 1;
+                    tNeedAura( tAuraCommTable( tI ) )  = 1;
+                }
+            }
+
+            auto tAddVertexOwners = [ & ]( mtk::Vertex const *aVertex ) {
+                if ( aVertex == nullptr )
+                {
+                    return;
+                }
+                moris_id const tOwner = aVertex->get_owner();
+                if ( tOwner < (moris_id)par_size() )
+                {
+                    tLocalNeed( tOwner ) = 1;
+                }
+                for ( uint tK = 0; tK < tIPMesh->get_num_interpolations(); ++tK )
+                {
+                    auto const *tInterp = aVertex->get_interpolation( tK );
+                    if ( tInterp == nullptr )
+                    {
+                        continue;
+                    }
+                    auto const tOwners = tInterp->get_owners();
+                    for ( uint tJ = 0; tJ < tOwners.numel(); ++tJ )
+                    {
+                        moris_id const tOwnerBasis = tOwners( tJ );
+                        if ( tOwnerBasis < (moris_id)par_size() )
+                        {
+                            tLocalNeed( tOwnerBasis ) = 1;
+                        }
+                    }
+                }
+            };
+
+            auto tAddClusterVertices = [ & ]( mtk::Cluster const *aCluster ) {
+                if ( aCluster == nullptr )
+                {
+                    return;
+                }
+                auto const &tCell = aCluster->get_interpolation_cell();
+                for ( auto const *tVertex : tCell.get_vertex_pointers() )
+                {
+                    tAddVertexOwners( tVertex );
+                }
+            };
+
+            auto tAddClusterVerticesSide = [ & ]( mtk::Cluster const *aCluster ) {
+                if ( aCluster == nullptr )
+                {
+                    return;
+                }
+                auto const &tCell = aCluster->get_interpolation_cell();
+                for ( auto const *tVertex : tCell.get_vertex_pointers() )
+                {
+                    if ( tVertex == nullptr )
+                    {
+                        continue;
+                    }
+                    moris_id const tOwner = tVertex->get_owner();
+                    if ( tOwner < (moris_id)par_size() )
+                    {
+                        tNeedSide( tOwner ) = 1;
+                    }
+                    for ( uint tK = 0; tK < tIPMesh->get_num_interpolations(); ++tK )
+                    {
+                        auto const *tInterp = tVertex->get_interpolation( tK );
+                        if ( tInterp == nullptr )
+                        {
+                            continue;
+                        }
+                        auto const tOwners = tInterp->get_owners();
+                        for ( uint tJ = 0; tJ < tOwners.numel(); ++tJ )
+                        {
+                            if ( tOwners( tJ ) < (moris_id)par_size() )
+                            {
+                                tNeedSide( tOwners( tJ ) ) = 1;
+                            }
+                        }
+                    }
+                }
+            };
+
+            for ( auto const *tSet : tSideSets )
+            {
+                if ( tSet == nullptr )
+                {
+                    continue;
+                }
+                for ( auto const *tCluster : tSet->get_clusters_on_set() )
+                {
+                    tAddClusterVertices( tCluster );
+                    tAddClusterVerticesSide( tCluster );
+                }
+            }
+
+            Vector< mtk::Vertex const * > tRemoteVertices;
+            mContactMeshEditor->append_remote_contact_vertices( tRemoteVertices );
+            for ( auto const *tVertex : tRemoteVertices )
+            {
+                tAddVertexOwners( tVertex );
+                if ( tVertex == nullptr )
+                {
+                    continue;
+                }
+                moris_id const tOwner = tVertex->get_owner();
+                if ( tOwner < (moris_id)par_size() )
+                {
+                    tNeedRemote( tOwner ) = 1;
+                }
+                for ( uint tK = 0; tK < tIPMesh->get_num_interpolations(); ++tK )
+                {
+                    auto const *tInterp = tVertex->get_interpolation( tK );
+                    if ( tInterp == nullptr )
+                    {
+                        continue;
+                    }
+                    auto const tOwners = tInterp->get_owners();
+                    for ( uint tJ = 0; tJ < tOwners.numel(); ++tJ )
+                    {
+                        if ( tOwners( tJ ) < (moris_id)par_size() )
+                        {
+                            tNeedRemote( tOwners( tJ ) ) = 1;
+                        }
+                    }
+                }
+            }
+
+            {
+                auto tCount = []( Vector< int > const &aV ) {
+                    int tC = 0;
+                    for ( int tX : aV )
+                    {
+                        tC += ( tX != 0 );
+                    }
+                    return tC;
+                };
+                MORIS_LOG_SPEC( "Need aura ranks", tCount( tNeedAura ) );
+                MORIS_LOG_SPEC( "Need side ranks", tCount( tNeedSide ) );
+                MORIS_LOG_SPEC( "Need remote ranks", tCount( tNeedRemote ) );
+                MORIS_LOG_SPEC( "Need union before sym", tCount( tLocalNeed ) );
+                MORIS_LOG_SPEC( "Remote vertex count", (int)tRemoteVertices.size() );
+            }
+
+            if ( par_size() > 1 )
+            {
+                Vector< int > tAllNeed( par_size() * par_size(), 0 );
+                MPI_Allgather(
+                        tLocalNeed.memptr(),
+                        par_size(),
+                        MPI_INT,
+                        tAllNeed.memptr(),
+                        par_size(),
+                        MPI_INT,
+                        gMorisComm.get_global_comm() );
+
+                Vector< moris_id > tNeeded;
+                tNeeded.reserve( par_size() );
+                for ( moris_id tR = 0; tR < (moris_id)par_size(); ++tR )
+                {
+                    if ( tR == (moris_id)par_rank() )
+                    {
+                        continue;
+                    }
+                    bool const tINeedR   = tLocalNeed( tR ) != 0;
+                    bool const tRNeedsMe = tAllNeed( tR * par_size() + par_rank() ) != 0;
+                    if ( tINeedR || tRNeedsMe )
+                    {
+                        tNeeded.push_back( tR );
+                    }
+                }
+
+                Matrix< IdMat > tPruned( 1, tNeeded.size() );
+                for ( uint tI = 0; tI < tNeeded.size(); ++tI )
+                {
+                    tPruned( tI ) = tNeeded( tI );
+                }
+                tIPMesh->set_communication_table( tPruned );
+
+                MORIS_LOG_SPEC( "Pruned contact comm table entries", tNeeded.size() );
+            }
+        }
+#endif
     }
 
     //------------------------------------------------------------------------------

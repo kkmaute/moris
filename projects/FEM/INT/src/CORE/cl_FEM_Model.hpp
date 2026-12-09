@@ -374,6 +374,8 @@ namespace moris
              */
             void update_equation_sets() override;
 
+            Vector< MSI::Dof_Dependency > get_dof_dependencies() const override;
+
             /**
              * @brief set parameter list
              * @param[ in ] aParameterList a list of parameter for the FEM model

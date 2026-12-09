@@ -18,7 +18,6 @@
 #include <ostream>
 #include <map>
 #include <utility>
-#include <vector>
 #include <tuple>
 
 namespace moris::mtk
@@ -130,6 +129,12 @@ namespace moris::mtk
 
         [[nodiscard]] moris_index get_cluster_of_cell( moris_index aLocalCellIndex ) const;
 
+        /** Primary-cell ordinal within the selected cluster; input is surface-local. */
+        [[nodiscard]] moris_index get_cluster_local_cell_index( moris_index aLocalCellIndex ) const;
+
+        /** Whether this surface contains the given index in the underlying IG mesh. */
+        [[nodiscard]] bool has_cell( moris_index aIGCellIndex ) const;
+
         /**
          * @brief Returns all local vertices that are part of the cell with the given local index.
          * @param aLocalCellIndex The local index of the cell in the surface mesh.
@@ -201,20 +206,20 @@ namespace moris::mtk
          * @brief Initializes the given side set (calls the cluster initializer for each cluster in the side set).
          * @param aSideSet
          */
-        void initialize_side_set( map< moris_index, Vector< moris_index > > &aTmpNeighborMap, Set const *aSideSet );
+        void initialize_side_set( map< moris_index, Vector< moris_index > > &aTmpNeighborMap, Set const *aSideSet, moris_index aSideSetIndex );
 
         /**
          * @brief Initializes the given cluster (calls the cell initializer for each cell in the cluster).
          * @param aTmpNeighborMap
          * @param aCluster
          */
-        void initialize_cluster( map< moris_index, Vector< moris_index > > &aTmpNeighborMap, Cluster const *const &aCluster, moris_index aClusterIndex );
+        void initialize_cluster( map< moris_index, Vector< moris_index > > &aTmpNeighborMap, Cluster const *const &aCluster, moris_index aClusterIndex, moris_index aSideSetIndex );
 
         /**
          * @brief Initializes all information for the given cell.
          * @param aCell
          */
-        void initialize_cell( map< moris_index, Vector< moris_index > > &aTmpNeighborMap, const Cell *aCell, int aCellOrdinal, moris_index aClusterIndex );
+        void initialize_cell( map< moris_index, Vector< moris_index > > &aTmpNeighborMap, const Cell *aCell, int aCellOrdinal, moris_index aClusterIndex, moris_index aSideSetIndex, moris_index aCellIndexInCluster );
 
         /**
          * @brief Initializes all information for the given vertex.
@@ -310,6 +315,12 @@ namespace moris::mtk
         Vector< Vector< moris_index > > mClusterToCellIndices;
 
         Vector< moris_index > mCellToClusterIndices;
+
+        // Reference-topology indices, built once per Surface_Mesh. Geometry and
+        // IP displacements may change without changing these associations.
+        // Reconstruct the Surface_Mesh if the underlying side-set topology changes.
+        Vector< moris_index > mCellToSideSetIndices;
+        Vector< moris_index > mCellToClusterLocalCellIndices;
 
         /**
          * @brief Stores the facet normals for each facet in the surface mesh. The indices are the indices of the facets in the surface mesh, not the global indices!

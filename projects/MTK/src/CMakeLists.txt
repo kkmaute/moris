@@ -64,6 +64,7 @@ set(HEADERS
         cluster/cl_MTK_Side_Cluster_Input.hpp
 
         contact/cl_MTK_Contact_Mesh_Editor.hpp
+        contact/fn_MTK_Unique_Contact_Support_Clusters.hpp
         contact/cl_MTK_MappingResult.hpp
         contact/cl_MTK_PointPairs.hpp
         contact/cl_MTK_QuadraturePointMapper.hpp
@@ -321,10 +322,15 @@ if (MORIS_HAVE_ARBORX)
     list(APPEND LIB_SOURCES
             contact/cl_MTK_QuadraturePointMapper_Ray_ArborX.cpp
             contact/cl_MTK_QuadraturePointMapper_Ray_ArborX_Details.cpp
+            contact/cl_MTK_Standin_Supply.cpp
+            contact/cl_MTK_Standin_Side_Cluster.cpp
     )
     list(APPEND HEADERS
             contact/cl_MTK_QuadraturePointMapper_Ray_ArborX.hpp
             contact/cl_MTK_QuadraturePointMapper_Ray_ArborX_Details.hpp
+            contact/cl_MTK_Contact_Ghost_Vertex.hpp
+            contact/cl_MTK_Standin_Supply.hpp
+            contact/cl_MTK_Standin_Side_Cluster.hpp
     )
 endif ()
 

@@ -9,9 +9,13 @@
  */
 
 #include "cl_MTK_Contact_Mesh_Editor.hpp"
+#include "cl_MTK_Set_Communicator.hpp"
+#include "cl_Communication_Tools.hpp"
 #include "cl_MTK_MappingResult.hpp"
 #include "cl_MTK_PointPairs.hpp"
 #include "cl_MTK_Nonconformal_Side_Cluster.hpp"
+#include "cl_MTK_Nonconformal_Side_Set.hpp"
+#include "cl_MTK_Cell.hpp"
 #include "cl_Matrix_Arma_Dynamic.hpp"
 #include "cl_Vector.hpp"
 #include "fn_assert.hpp"
@@ -39,8 +43,8 @@ namespace moris::mtk
         // Map from every cluster on the leader side to every cluster on which a mapping was successful on the follower side.
         // The second map stores all indices in the aMappingResult that belong to this cluster pair.
         // This stage does not yet group the indices by the cell pairs.
-        // Note: Even if a cluster has not been successfully mapped, we need to store an empty map for this cluster!
-        // This is necessary to add "no-op" nonconformal side sets to the IGMesh to get the displacement values at those nodes as well.
+        // Unmapped clusters are represented by empty maps. They do not create
+        // contact elements; their DOF dependencies are registered separately.
         uint const tNumClusters = mSideSets( aMappingResult.mSourceMeshIndex )->get_num_clusters_on_set();
 
         std::unordered_map< moris_index, std::map< std::pair< moris_index, moris_index >, Vector< moris_index > > > tClusterPairs( tNumClusters );
@@ -96,33 +100,10 @@ namespace moris::mtk
         // loop over every cluster of the source side and create a nonconformal side cluster for each mapped target cluster
         for ( const auto &[ tSourceClusterIndex, tTargetClusterToResultMap ] : tClusterPairs )
         {
-            // every cluster contains the list of points that got mapped from one cell to another. The first integration point pairs object corresponds to the first
-            // cell in the cluster and so on. If the did not get mapped, the lists will be empty. However, we still need to create at least one empty cluster object
-            // for each cluster to be able to request displacement values at the nodes of those clusters during the remapping.
+            // Only mapped cell pairs create nonconformal contact clusters.
             if ( tTargetClusterToResultMap.empty() )
             {
-                // Simply use an arbitrary cluster from another set... since this cluster will never be actually evaluated, it does not matter which one we use.
-                Cluster const *tLeaderCluster = mSideSets( tSourceMeshIndex )->get_clusters_by_index( tSourceClusterIndex );
-
-                // To get a dummy set index, we take the first that would be valid based on the candidate pairings.
-                int tDummySetIndex = -1;
-                for ( auto const &[ tCandidateSource, tCandidateTarget ] : mCandidatePairs )
-                {
-                    if ( tCandidateSource == tSourceMeshIndex )
-                    {
-                        tDummySetIndex = tCandidateTarget;
-                        break;
-                    }
-                }
-                MORIS_ASSERT( tDummySetIndex != -1, "Could not find a valid dummy set index for the nonconformal side cluster!" );
-
-                Cluster const *tDummyCluster = mSideSets( tDummySetIndex )->get_clusters_on_set()( 0 );
-                SetPair const  tSetPair      = std::make_pair( tSourceMeshIndex, tDummySetIndex );
-                tNonconformalSideClusters[ tSetPair ].emplace_back(
-                        tLeaderCluster,
-                        tDummyCluster,
-                        Vector< IntegrationPointPairs >{} );
-                continue;    // skip the rest of the loop
+                continue;
             }
             for ( const auto &[ tTargetClusterLocator, tResultIndices ] : tTargetClusterToResultMap )
             {
@@ -137,7 +118,15 @@ namespace moris::mtk
                 auto const &[ tTargetClusterIndex, tTargetMeshIndex ] = tTargetClusterLocator;
                 SetPair const  tSetPair                               = std::make_pair( tSourceMeshIndex, tTargetMeshIndex );
                 Cluster const *tLeaderCluster                         = mSideSets( tSourceMeshIndex )->get_clusters_by_index( tSourceClusterIndex );
-                Cluster const *tFollowerCluster                       = mSideSets( tTargetMeshIndex )->get_clusters_by_index( tTargetClusterIndex );
+                Cluster const *tFollowerCluster                       = nullptr;
+#ifdef MORIS_HAVE_ARBORX
+                tFollowerCluster = mPointMapper.get_cluster( tTargetMeshIndex, tTargetClusterIndex );
+#else
+                tFollowerCluster = mSideSets( tTargetMeshIndex )->get_clusters_by_index( tTargetClusterIndex );
+#endif
+
+                mDofRegistrationClusters[ tSetPair ].push_back( tLeaderCluster );
+                mDofRegistrationClusters[ tSetPair ].push_back( tFollowerCluster );
 
                 // append a new nonconformal side cluster
                 tNonconformalSideClusters[ tSetPair ].emplace_back(
@@ -170,7 +159,9 @@ namespace moris::mtk
         }
     }
 
-    IntegrationPointPairs Contact_Mesh_Editor::create_integration_point_pairs_from_results( Vector< moris_index > aResultIndices, MappingResult aMappingResult ) const
+    IntegrationPointPairs Contact_Mesh_Editor::create_integration_point_pairs_from_results(
+            Vector< moris_index > const &aResultIndices,
+            MappingResult const         &aMappingResult ) const
     {
         size_t const tNumResults = aResultIndices.size();
 
@@ -266,6 +257,22 @@ namespace moris::mtk
             tMappingResults.push_back( tResult );
         }
 
+#ifdef MORIS_HAVE_ARBORX
+        uint tRemotePoints = 0;
+        for ( auto const &tResult : tMappingResults )
+        {
+            for ( uint tI = 0; tI < tResult.mTargetClusterIndex.size(); ++tI )
+            {
+                auto tTargetSet = tResult.mTargetSideSetIndices( tI );
+                if ( tResult.mTargetClusterIndex( tI ) >= 0 && tTargetSet >= 0
+                        && tResult.mTargetClusterIndex( tI ) >= (moris_index)mSideSets( tTargetSet )->get_num_clusters_on_set() )
+                {
+                    ++tRemotePoints;
+                }
+            }
+        }
+        MORIS_LOG_SPEC( "Remote mapped contact points", sum_all( tRemotePoints ) );
+#endif
         return tMappingResults;
     }
 
@@ -274,6 +281,7 @@ namespace moris::mtk
         Tracer tTracer( "Contact Mesh Editor", "Update", "Updating Nonconformal Side Sets" );
         // removes all nonconformal sidesets and clusters from the IGMesh
         mIGMesh->reset_nonconformal_side_set();
+        mDofRegistrationClusters.clear();
 
         // each MappingResult will contain the mapping results for one source (leader) side set to many target (follower) side sets
         Vector< MappingResult > const tMappingResults = perform_mapping( get_points_to_map() );
@@ -283,6 +291,13 @@ namespace moris::mtk
         for ( const MappingResult &tMappingResult : tMappingResults )
         {
             tConvertedResults.merge( convert_mapping_result_to_nonconformal_side_clusters( tMappingResult ) );
+        }
+
+        // Every candidate name must exist in the same order on every rank,
+        // including ranks with no mapped integration points on that interface.
+        for ( auto const &tPair : mCandidatePairs )
+        {
+            tConvertedResults[ tPair ];
         }
 
         // get the total number of nonconformal side clusters to reserve the correct amount of memory
@@ -327,6 +342,15 @@ namespace moris::mtk
                     mSideSets( tSetPair.first )->get_set_colors()    // TODO: Is this correct? Just using the color of the first set...
             );
         }
+        Vector< Set * > tSets;
+        for ( auto const &tPair : tConvertedResults )
+        {
+            auto *tSet = dynamic_cast< Nonconformal_Side_Set * >(
+                    mIGMesh->get_set_by_name( get_nonconformal_side_set_name( tPair.first ) ) );
+            tSet->set_interpolation_info_from_source( *mSideSets( tPair.first.first ) );
+            tSets.push_back( tSet );
+        }
+        Set_Communicator tSetCommunicator( tSets );
     }
 
     std::string Contact_Mesh_Editor::get_nonconformal_side_set_name( Contact_Mesh_Editor::SetPair const &tSetPair ) const
@@ -361,6 +385,53 @@ namespace moris::mtk
     Vector< Side_Set const * > Contact_Mesh_Editor::get_side_sets() const
     {
         return mSideSets;
+    }
+
+    Vector< Vertex const * >
+    Contact_Mesh_Editor::get_dof_registration_vertices( std::string const &aSetName ) const
+    {
+        std::map< moris_index, Vertex const * > tUniqueVertices;
+        for ( auto const &tEntry : mDofRegistrationClusters )
+        {
+            if ( get_nonconformal_side_set_name( tEntry.first ) != aSetName )
+            {
+                continue;
+            }
+            for ( auto const *tCluster : tEntry.second )
+            {
+                for ( auto const *tVertex : tCluster->get_interpolation_cell().get_vertex_pointers() )
+                {
+                    tUniqueVertices.emplace( tVertex->get_index(), tVertex );
+                }
+            }
+        }
+        Vector< Vertex const * > tVertices;
+        tVertices.reserve( tUniqueVertices.size() );
+        for ( auto const &tEntry : tUniqueVertices )
+        {
+            tVertices.push_back( tEntry.second );
+        }
+        return tVertices;
+    }
+
+    void Contact_Mesh_Editor::append_remote_contact_vertices( Vector< Vertex const * > &aVertices ) const
+    {
+#ifdef MORIS_HAVE_ARBORX
+        for ( auto const &tPair : mCandidatePairs )
+        {
+            for ( moris_index const tMesh : { tPair.first, tPair.second } )
+            {
+                for ( auto const *tRemote : mPointMapper.get_remote_clusters( tMesh ) )
+                {
+                    auto const &tCell = tRemote->get_interpolation_cell();
+                    for ( auto const *tVertex : tCell.get_vertex_pointers() )
+                    {
+                        aVertices.push_back( tVertex );
+                    }
+                }
+            }
+        }
+#endif
     }
 
     Matrix< DDRMat > Contact_Mesh_Editor::get_points_to_map() const

@@ -24,6 +24,8 @@ using PointMapper = moris::mtk::QuadraturePointMapper_Ray_Dummy;
 
 namespace moris::mtk
 {
+    class Interpolation_Mesh;
+
     class Contact_Mesh_Editor
     {
       public:    // member functions
@@ -42,9 +44,21 @@ namespace moris::mtk
 
         void update_nonconformal_side_sets() const;
 
+        void initialize_parallel_contact( Interpolation_Mesh *aIPMesh )
+        {
+#ifdef MORIS_HAVE_ARBORX
+            mPointMapper.initialize_parallel_contact( aIPMesh, mMaxNegativeRayLength, mMaxPositiveRayLength );
+#endif
+        }
+
         void update_ip_element_displacements( std::vector< std::tuple< moris_index, Matrix< DDRMat > > > const &aIPElementDisplacements );
 
         Vector< Side_Set const * > get_side_sets() const;
+
+        Vector< Vertex const * > get_dof_registration_vertices( std::string const &aSetName ) const;
+
+        // Vertices of remote stand-in clusters used for follower-side remapping.
+        void append_remote_contact_vertices( Vector< Vertex const * > &aVertices ) const;
 
         void set_max_ray_length( real aMaxNegativeRayLength, real aMaxPositiveRayLength )
         {
@@ -77,6 +91,10 @@ namespace moris::mtk
          * \brief Holds information about a set of source- and target cells that are mapped to each other.
          */
         using SetPair = std::pair< moris_index, moris_index >;
+
+        // Borrowed mesh/stand-in clusters used only to discover DOF dependencies.
+        // They never become NCSS clusters or FEM equation objects.
+        mutable std::map< SetPair, Vector< Cluster const * > > mDofRegistrationClusters;
 
         /**
          * \brief This method extracts the cluster and cell pairing from the mapping result and returns it in a structured way.
@@ -134,7 +152,9 @@ namespace moris::mtk
 
         moris_index get_integration_point_index( moris_index aResultIndex ) const;
 
-        IntegrationPointPairs create_integration_point_pairs_from_results( Vector< moris_index > aResultIndices, MappingResult aMappingResult ) const;
+        IntegrationPointPairs create_integration_point_pairs_from_results(
+                Vector< moris_index > const &aResultIndices,
+                MappingResult const         &aMappingResult ) const;
 
         NodalPointPairs create_nodal_point_pairs_from_results( Vector< moris_index > aResultIndices, MappingResult aMappingResult ) const;
 

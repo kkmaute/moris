@@ -305,6 +305,8 @@ void Nonlinear_Solver::solve( sol::Dist_Vector* aFullVector )
         iNonLinearAlgorithm->solver_nonlinear_system( mNonlinearProblem );
     }
 
+    mNonlinearProblem->synchronize_solution_vector();
+
     this->free_memory();
 }
 

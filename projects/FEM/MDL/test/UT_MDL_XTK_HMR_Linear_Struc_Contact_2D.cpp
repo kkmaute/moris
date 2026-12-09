@@ -96,6 +96,8 @@ void tMValFunctionContact
 
 TEST_CASE("2D Linear Stuct Contract","[XTK_HMR_LS_Contact_2D]")
 {
+    // parallel support for the STK exodus export with elem communication maps
+    // (add_element_cmap_to_exodus) is not available; keep this test serial
     if(par_size()<=1)
     {
         // Geometry Parameters

@@ -8,6 +8,7 @@
  *
  */
 
+#include <memory>
 #include "catch.hpp"
 #include "fn_equal_to.hpp"
 #include "moris_typedefs.hpp"
@@ -19,6 +20,8 @@
 #include "cl_DLA_Linear_Solver_Aztec.hpp"
 #include "cl_DLA_Linear_Solver.hpp"
 #include "cl_SOL_Dist_Vector.hpp"
+#include "cl_SOL_Matrix_Vector_Factory.hpp"
+#include "cl_SOL_Dist_Map.hpp"
 
 #include "fn_PRM_SOL_Parameters.hpp"
 
@@ -789,5 +792,173 @@ namespace moris
                 }
             }
         }
+
+        // Complete the filtered-overlap interface used by the external-vector constructor.
+        class Dof_Map_Test_Interface : public NLA_Solver_Interface_Proxy
+        {
+          public:
+            Dof_Map_Test_Interface()
+                    : NLA_Solver_Interface_Proxy( 2 * par_size(), 0, 1, 1, nullptr, nullptr, nullptr )
+            {
+                this->set_requested_dof_types( { MSI::Dof_Type::UX } );
+            }
+
+            using NLA_Solver_Interface_Proxy::get_my_local_global_overlapping_map;
+
+            Matrix< DDSMat >
+            get_my_local_global_overlapping_map( Vector< MSI::Dof_Type > const & aDofTypes ) override
+            {
+                return mMyGlobalElementsOverlapping;
+            }
+        };
+
+        // -----------------------------------------------------------------------------
+
+        TEST_CASE( "Nonlinear full-vector maps preserve values across overlap changes",
+                "[NLA],[NLA_dof_map_refresh]" )
+        {
+            Dof_Map_Test_Interface tInterface;
+            Matrix< DDSMat > const tOwnedIds        = tInterface.get_my_local_global_map();
+            tInterface.mMyGlobalElementsOverlapping = tOwnedIds;
+
+            sol::Matrix_Vector_Factory       tFactory( sol::MapType::Epetra );
+            std::unique_ptr< sol::Dist_Map > tOriginalMap(
+                    tFactory.create_full_map( tOwnedIds, tOwnedIds ) );
+            std::unique_ptr< sol::Dist_Vector > tOriginalVector(
+                    tFactory.create_vector( &tInterface, tOriginalMap.get(), 2 ) );
+            for ( uint tColumn = 0; tColumn < 2; ++tColumn )
+            {
+                Matrix< DDRMat > tValues( tOwnedIds.numel(), 1 );
+                for ( uint tRow = 0; tRow < tOwnedIds.numel(); ++tRow )
+                {
+                    tValues( tRow ) = 100.0 * ( tColumn + 1 ) + tOwnedIds( tRow );
+                }
+                tOriginalVector->replace_global_values( tOwnedIds, tValues, tColumn );
+            }
+
+            // A parallel caller can supply owned entries before shared IDs are known.
+            if ( par_size() > 1 )
+            {
+                tInterface.mMyGlobalElementsOverlapping.resize( 3, 1 );
+                tInterface.mMyGlobalElementsOverlapping( 2 ) = 2 * ( ( par_rank() + 1 ) % par_size() );
+            }
+            Nonlinear_Problem tProblem( nullptr, &tInterface, tOriginalVector.get(), 0, false, sol::MapType::Epetra );
+            CHECK( tProblem.get_full_vector()->get_num_vectors() == 2 );
+            if ( par_size() > 1 )
+            {
+                CHECK( tProblem.get_full_vector() != tOriginalVector.get() );
+            }
+
+            sol::Dist_Vector* const tUnchangedVector = tProblem.get_full_vector();
+            tProblem.refresh_dof_maps();
+            CHECK( tProblem.get_full_vector() == tUnchangedVector );
+
+            // Add another remote ID, or reorder the local layout in serial.
+            if ( par_size() > 1 )
+            {
+                tInterface.mMyGlobalElementsOverlapping.resize( 4, 1 );
+                tInterface.mMyGlobalElementsOverlapping( 3 ) = 2 * ( ( par_rank() + 1 ) % par_size() ) + 1;
+            }
+            else
+            {
+                std::swap( tInterface.mMyGlobalElementsOverlapping( 0 ),
+                        tInterface.mMyGlobalElementsOverlapping( 1 ) );
+            }
+            tProblem.refresh_dof_maps();
+            CHECK( tProblem.get_full_vector() != tUnchangedVector );
+
+            Matrix< DDSMat > const tOverlapIds = tInterface.get_my_local_global_overlapping_map();
+            for ( uint tColumn = 0; tColumn < 2; ++tColumn )
+            {
+                Vector< Matrix< DDRMat > > tValues;
+                tProblem.get_full_vector()->extract_my_values( tOverlapIds.numel(), tOverlapIds, 0, tValues );
+                REQUIRE( tValues.size() == 2 );
+                for ( uint tRow = 0; tRow < tOverlapIds.numel(); ++tRow )
+                {
+                    CHECK( tValues( tColumn )( tRow ) == Approx( 100.0 * ( tColumn + 1 ) + tOverlapIds( tRow ) ) );
+                }
+            }
+
+            tInterface.mMyGlobalElementsOverlapping = tOwnedIds;
+            tProblem.refresh_dof_maps();
+            for ( uint tColumn = 0; tColumn < 2; ++tColumn )
+            {
+                Matrix< DDRMat > tValues( tOwnedIds.numel(), 1 );
+                for ( uint tRow = 0; tRow < tOwnedIds.numel(); ++tRow )
+                {
+                    tValues( tRow ) = 1000.0 * ( tColumn + 1 ) + tOwnedIds( tRow );
+                }
+                tProblem.get_full_vector()->replace_global_values( tOwnedIds, tValues, tColumn );
+            }
+            tProblem.synchronize_solution_vector();
+            CHECK( tProblem.get_full_vector() == tOriginalVector.get() );
+            CHECK( tInterface.mSolutionVector == tOriginalVector.get() );
+            for ( uint tColumn = 0; tColumn < 2; ++tColumn )
+            {
+                Vector< Matrix< DDRMat > > tValues;
+                tOriginalVector->extract_my_values( tOwnedIds.numel(), tOwnedIds, 0, tValues );
+                REQUIRE( tValues.size() == 2 );
+                for ( uint tRow = 0; tRow < tOwnedIds.numel(); ++tRow )
+                {
+                    CHECK( tValues( tColumn )( tRow ) == Approx( 1000.0 * ( tColumn + 1 ) + tOwnedIds( tRow ) ) );
+                }
+            }
+        }
+
+        // -----------------------------------------------------------------------------
+
+        TEST_CASE( "Repeated nonlinear solves refresh cached vector imports",
+                "[NLA],[NLA_dof_map_refresh]" )
+        {
+            if ( par_size() == 1 )
+            {
+                SUCCEED( "The preceding map test covers serial layouts; this case needs shared IDs." );
+                return;
+            }
+
+            Dof_Map_Test_Interface           tInterface;
+            Matrix< DDSMat > const           tOwnedIds = tInterface.get_my_local_global_map();
+            sol::Matrix_Vector_Factory       tFactory( sol::MapType::Epetra );
+            std::unique_ptr< sol::Dist_Map > tOriginalMap(
+                    tFactory.create_full_map( tOwnedIds, tOwnedIds ) );
+            std::unique_ptr< sol::Dist_Vector > tOriginalVector(
+                    tFactory.create_vector( &tInterface, tOriginalMap.get(), 2 ) );
+            tOriginalVector->vec_put_scalar( 0.0 );
+
+            for ( uint tSolveIndex = 0; tSolveIndex < 2; ++tSolveIndex )
+            {
+                // Keep the caller's owned map, but reorder the next shared layout.
+                Matrix< DDSMat > tOverlapIds( 3, 1 );
+                sint const       tRemoteId              = 2 * ( ( par_rank() + 1 ) % par_size() );
+                tOverlapIds( tSolveIndex == 0 ? 0 : 1 ) = tOwnedIds( 0 );
+                tOverlapIds( tSolveIndex == 0 ? 1 : 2 ) = tOwnedIds( 1 );
+                tOverlapIds( tSolveIndex == 0 ? 2 : 0 ) = tRemoteId;
+                tInterface.mMyGlobalElementsOverlapping = tOverlapIds;
+
+                Nonlinear_Problem tProblem( nullptr, &tInterface, tOriginalVector.get(), 0, false, sol::MapType::Epetra );
+                for ( uint tColumn = 0; tColumn < 2; ++tColumn )
+                {
+                    Matrix< DDRMat > tValues( tOverlapIds.numel(), 1 );
+                    for ( uint tRow = 0; tRow < tOverlapIds.numel(); ++tRow )
+                    {
+                        tValues( tRow ) = 1000.0 * ( tSolveIndex + 1 ) + 100.0 * tColumn + tOverlapIds( tRow );
+                    }
+                    tProblem.get_full_vector()->replace_global_values( tOverlapIds, tValues, tColumn );
+                }
+                tProblem.synchronize_solution_vector();
+
+                Vector< Matrix< DDRMat > > tValues;
+                tOriginalVector->extract_my_values( tOwnedIds.numel(), tOwnedIds, 0, tValues );
+                REQUIRE( tValues.size() == 2 );
+                for ( uint tColumn = 0; tColumn < 2; ++tColumn )
+                {
+                    for ( uint tRow = 0; tRow < tOwnedIds.numel(); ++tRow )
+                    {
+                        CHECK( tValues( tColumn )( tRow ) == Approx( 1000.0 * ( tSolveIndex + 1 ) + 100.0 * tColumn + tOwnedIds( tRow ) ) );
+                    }
+                }
+            }
+        }
+
     }    // namespace NLA
 }    // namespace moris

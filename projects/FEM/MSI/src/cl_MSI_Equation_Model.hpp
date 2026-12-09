@@ -13,6 +13,7 @@
 
 #include "moris_typedefs.hpp"    //MRS/COR/src
 #include "cl_Vector.hpp"         //MRS/CNT/src
+#include "cl_MSI_Dof_Dependency.hpp"
 
 #include "cl_Matrix.hpp"
 #include "linalg_typedefs.hpp"
@@ -106,6 +107,9 @@ namespace moris
             //------------------------------------------------------------------------------
 
             virtual void free_memory() = 0;
+
+            // Additional data-access dependencies, separate from assembly objects.
+            virtual Vector< Dof_Dependency > get_dof_dependencies() const { return {}; }
 
             //------------------------------------------------------------------------------
             /**

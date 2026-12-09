@@ -308,6 +308,26 @@ namespace moris::mtk
 
         moris::Matrix< DDRMat > get_nodal_coordinate( uint aNodeId );
 
+        /**
+         * @brief Global ids of the nodes held by this rank (local exodus node_num_map).
+         */
+        moris::Matrix< IdMat > get_node_ids() const { return mNodeNumMap; }
+
+        /**
+         * @brief Global ids of the elements held by this rank (local exodus elem_num_map).
+         */
+        moris::Matrix< IdMat > get_elem_ids() const { return mElemNumMap; }
+
+        /**
+         * @brief Whether a node at the given coordinates (within tolerance) is held by this rank.
+         */
+        bool has_node_with_coords( moris::Matrix< DDRMat > const &aCoords, real aTolerance = 1.0e-8 );
+
+        /**
+         * @brief Coordinates of the first node found at the given location (within tolerance).
+         */
+        moris::Matrix< DDRMat > get_nodal_coordinate_at_coords( moris::Matrix< DDRMat > const &aCoords, real aTolerance = 1.0e-8 );
+
         //------------------------------------------------------------------------------
         /*
          * @brief returns node index given a node Id

@@ -27,9 +27,25 @@
 #include "cl_MTK_Enums.hpp"                 //MTK/src
 
 #include <iostream>
+#include <cstdlib>
+#include <string>
 
 namespace moris::fem
 {
+
+    namespace
+    {
+        // fixed small-matrix kernels are used unless MORIS_FIXED_KERNELS=0
+        bool
+        use_fixed_kernels()
+        {
+            static const bool tUseFixed = []() {
+                const char* tEnv = std::getenv( "MORIS_FIXED_KERNELS" );
+                return tEnv == nullptr || std::string( tEnv ) != "0";
+            }();
+            return tUseFixed;
+        }
+    }    // namespace
 
     //------------------------------------------------------------------------------
 
@@ -66,6 +82,9 @@ namespace moris::fem
 
         // get number of coefficients
         mNFieldCoeff = mNFieldBases * mNumberOfFields;
+
+        // select first spatial derivative kernel
+        this->select_d1n_dx1_kernel();
 
         // init storage size
         mN.set_size( mNumberOfFields, mNFieldCoeff, 0.0 );
@@ -110,6 +129,9 @@ namespace moris::fem
         // get number of coefficients
         mNFieldCoeff = mNFieldBases * mNumberOfFields;
 
+        // select first spatial derivative kernel
+        this->select_d1n_dx1_kernel();
+
         // init storage size
         mN.set_size( mNumberOfFields, mNFieldCoeff, 0.0 );
         mdNdx.set_size( mNSpaceDim, mNFieldBases, 0.0 );
@@ -152,6 +174,9 @@ namespace moris::fem
 
         // get number of coefficients
         mNFieldCoeff = mNFieldBases * mNumberOfFields;
+
+        // select first spatial derivative kernel
+        this->select_d1n_dx1_kernel();
 
         // init storage size
         mN.set_size( mNumberOfFields, mNFieldCoeff, 0.0 );
@@ -461,7 +486,44 @@ namespace moris::fem
     //------------------------------------------------------------------------------
 
     void
+    Field_Interpolator::select_d1n_dx1_kernel()
+    {
+        // select fixed size kernel unless disabled through the environment
+        if ( !use_fixed_kernels() )
+        {
+            mD1Ndx1Func = &Field_Interpolator::eval_d1Ndx1_generic;
+        }
+        else if ( mNSpaceDim == 1 )
+        {
+            mD1Ndx1Func = &Field_Interpolator::eval_d1Ndx1_fixed_1d;
+        }
+        else if ( mNSpaceDim == 2 )
+        {
+            mD1Ndx1Func = &Field_Interpolator::eval_d1Ndx1_fixed_2d;
+        }
+        else if ( mNSpaceDim == 3 )
+        {
+            mD1Ndx1Func = &Field_Interpolator::eval_d1Ndx1_fixed_3d;
+        }
+        else
+        {
+            mD1Ndx1Func = &Field_Interpolator::eval_d1Ndx1_generic;
+        }
+    }
+
+    //------------------------------------------------------------------------------
+
+    void
     Field_Interpolator::eval_d1Ndx1()
+    {
+        // dispatch to the selected kernel
+        ( this->*mD1Ndx1Func )();
+    }
+
+    //------------------------------------------------------------------------------
+
+    void
+    Field_Interpolator::eval_d1Ndx1_generic()
     {
         // check that mXi and mTau are set
         MORIS_ASSERT( mXi.numel() > 0,
@@ -490,6 +552,136 @@ namespace moris::fem
                     { 0, mNSpaceDim - 1 },
                     { Ik * mNSpaceBases, ( Ik + 1 ) * mNSpaceBases - 1 } ) =
                     tdNSpacedX * tNTime( Ik );
+        }
+    }
+
+    //------------------------------------------------------------------------------
+
+    void
+    Field_Interpolator::eval_d1Ndx1_fixed_1d()
+    {
+        // check that mXi and mTau are set
+        MORIS_ASSERT( mXi.numel() > 0,
+                "Field_Interpolator::eval_d1Ndx1_fixed_1d - mXi  is not set." );
+        MORIS_ASSERT( mTau.numel() > 0,
+                "Field_Interpolator::eval_d1Ndx1_fixed_1d - mTau is not set." );
+
+        // evaluate dNSpacedXi for the space interpolation
+        Matrix< DDRMat > tDNSpacedXi;
+        mSpaceInterpolation->eval_dNdXi( mXi, tDNSpacedXi );
+
+        // evaluate the space Jacobian from the geometry interpolator
+        const Matrix< DDRMat >& tInvJGeot = mGeometryInterpolator->inverse_space_jacobian();
+
+        // check sizes against generic operator path
+        MORIS_ASSERT( tInvJGeot.n_rows() == 1 && tInvJGeot.n_cols() == 1,
+                "Field_Interpolator::eval_d1Ndx1_fixed_1d - unexpected inverse space Jacobian size." );
+        MORIS_ASSERT( tDNSpacedXi.n_rows() == 1,
+                "Field_Interpolator::eval_d1Ndx1_fixed_1d - unexpected dNdXi size." );
+
+        // evaluate NTime for the time interpolation
+        Matrix< DDRMat > tNTime;
+        mTimeInterpolation->eval_N( mTau, tNTime );
+
+        // build the space time dNFielddXi without temporary matrices
+        for ( moris::uint tIk = 0; tIk < mNTimeBases; tIk++ )
+        {
+            real tNTimeIk = tNTime( tIk );
+
+            for ( moris::uint tJ = 0; tJ < mNSpaceBases; tJ++ )
+            {
+                mdNdx( 0, tIk * mNSpaceBases + tJ ) = tInvJGeot( 0, 0 ) * tDNSpacedXi( 0, tJ ) * tNTimeIk;
+            }
+        }
+    }
+
+    //------------------------------------------------------------------------------
+
+    void
+    Field_Interpolator::eval_d1Ndx1_fixed_2d()
+    {
+        // check that mXi and mTau are set
+        MORIS_ASSERT( mXi.numel() > 0,
+                "Field_Interpolator::eval_d1Ndx1_fixed_2d - mXi  is not set." );
+        MORIS_ASSERT( mTau.numel() > 0,
+                "Field_Interpolator::eval_d1Ndx1_fixed_2d - mTau is not set." );
+
+        // evaluate dNSpacedXi for the space interpolation
+        Matrix< DDRMat > tDNSpacedXi;
+        mSpaceInterpolation->eval_dNdXi( mXi, tDNSpacedXi );
+
+        // evaluate the space Jacobian from the geometry interpolator
+        const Matrix< DDRMat >& tInvJGeot = mGeometryInterpolator->inverse_space_jacobian();
+
+        // check sizes against generic operator path
+        MORIS_ASSERT( tInvJGeot.n_rows() == 2 && tInvJGeot.n_cols() == 2,
+                "Field_Interpolator::eval_d1Ndx1_fixed_2d - unexpected inverse space Jacobian size." );
+        MORIS_ASSERT( tDNSpacedXi.n_rows() == 2,
+                "Field_Interpolator::eval_d1Ndx1_fixed_2d - unexpected dNdXi size." );
+
+        // evaluate NTime for the time interpolation
+        Matrix< DDRMat > tNTime;
+        mTimeInterpolation->eval_N( mTau, tNTime );
+
+        // build the space time dNFielddXi without temporary matrices
+        for ( moris::uint tIk = 0; tIk < mNTimeBases; tIk++ )
+        {
+            real tNTimeIk = tNTime( tIk );
+
+            for ( moris::uint tJ = 0; tJ < mNSpaceBases; tJ++ )
+            {
+                real tDN0 = tInvJGeot( 0, 0 ) * tDNSpacedXi( 0, tJ ) + tInvJGeot( 0, 1 ) * tDNSpacedXi( 1, tJ );
+                real tDN1 = tInvJGeot( 1, 0 ) * tDNSpacedXi( 0, tJ ) + tInvJGeot( 1, 1 ) * tDNSpacedXi( 1, tJ );
+
+                mdNdx( 0, tIk * mNSpaceBases + tJ ) = tDN0 * tNTimeIk;
+                mdNdx( 1, tIk * mNSpaceBases + tJ ) = tDN1 * tNTimeIk;
+            }
+        }
+    }
+
+    //------------------------------------------------------------------------------
+
+    void
+    Field_Interpolator::eval_d1Ndx1_fixed_3d()
+    {
+        // check that mXi and mTau are set
+        MORIS_ASSERT( mXi.numel() > 0,
+                "Field_Interpolator::eval_d1Ndx1_fixed_3d - mXi  is not set." );
+        MORIS_ASSERT( mTau.numel() > 0,
+                "Field_Interpolator::eval_d1Ndx1_fixed_3d - mTau is not set." );
+
+        // evaluate dNSpacedXi for the space interpolation
+        Matrix< DDRMat > tDNSpacedXi;
+        mSpaceInterpolation->eval_dNdXi( mXi, tDNSpacedXi );
+
+        // evaluate the space Jacobian from the geometry interpolator
+        const Matrix< DDRMat >& tInvJGeot = mGeometryInterpolator->inverse_space_jacobian();
+
+        // check sizes against generic operator path
+        MORIS_ASSERT( tInvJGeot.n_rows() == 3 && tInvJGeot.n_cols() == 3,
+                "Field_Interpolator::eval_d1Ndx1_fixed_3d - unexpected inverse space Jacobian size." );
+        MORIS_ASSERT( tDNSpacedXi.n_rows() == 3,
+                "Field_Interpolator::eval_d1Ndx1_fixed_3d - unexpected dNdXi size." );
+
+        // evaluate NTime for the time interpolation
+        Matrix< DDRMat > tNTime;
+        mTimeInterpolation->eval_N( mTau, tNTime );
+
+        // build the space time dNFielddXi without temporary matrices
+        for ( moris::uint tIk = 0; tIk < mNTimeBases; tIk++ )
+        {
+            real tNTimeIk = tNTime( tIk );
+
+            for ( moris::uint tJ = 0; tJ < mNSpaceBases; tJ++ )
+            {
+                real tDN0 = tInvJGeot( 0, 0 ) * tDNSpacedXi( 0, tJ ) + tInvJGeot( 0, 1 ) * tDNSpacedXi( 1, tJ ) + tInvJGeot( 0, 2 ) * tDNSpacedXi( 2, tJ );
+                real tDN1 = tInvJGeot( 1, 0 ) * tDNSpacedXi( 0, tJ ) + tInvJGeot( 1, 1 ) * tDNSpacedXi( 1, tJ ) + tInvJGeot( 1, 2 ) * tDNSpacedXi( 2, tJ );
+                real tDN2 = tInvJGeot( 2, 0 ) * tDNSpacedXi( 0, tJ ) + tInvJGeot( 2, 1 ) * tDNSpacedXi( 1, tJ ) + tInvJGeot( 2, 2 ) * tDNSpacedXi( 2, tJ );
+
+                mdNdx( 0, tIk * mNSpaceBases + tJ ) = tDN0 * tNTimeIk;
+                mdNdx( 1, tIk * mNSpaceBases + tJ ) = tDN1 * tNTimeIk;
+                mdNdx( 2, tIk * mNSpaceBases + tJ ) = tDN2 * tNTimeIk;
+            }
         }
     }
 

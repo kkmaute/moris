@@ -11,6 +11,8 @@
 #include "cl_MTK_MappingResult.hpp"
 #include "cl_MTK_Surface_Mesh.hpp"
 #include "cl_Tracer.hpp"
+#include "cl_Communication_Tools.hpp"
+#include <ArborX_DistributedTree.hpp>
 #include <unordered_map>
 
 namespace moris::mtk::arborx
@@ -25,6 +27,7 @@ namespace moris::mtk::arborx
         Kokkos::View< ArborX::Box *, MemorySpace > tBoxes( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:boxes" ), tNumCells );
         Kokkos::View< moris_index *, MemorySpace > tMeshIndices( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:mesh_indices" ), tNumCells );
         Kokkos::View< moris_index *, MemorySpace > tCellIndices( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:cell_indices" ), tNumCells );
+        Kokkos::View< moris_index *, MemorySpace > tGlobalCellIds( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:global_cell_ids" ), tNumCells );
 
         moris_index tBoxIndex = 0;
         for ( size_t iMeshIndex = 0; iMeshIndex < aTargetSurfaceMeshes.size(); ++iMeshIndex )
@@ -43,11 +46,12 @@ namespace moris::mtk::arborx
                 tBoxes( tBoxIndex )       = tBox;
                 tMeshIndices( tBoxIndex ) = aTargetSurfaceMeshes( iMeshIndex ).first;
                 tCellIndices( tBoxIndex ) = iCellIndex;
+                tGlobalCellIds( tBoxIndex ) = tSurfaceMesh.get_global_cell_index( iCellIndex );
                 ++tBoxIndex;
             }
         }
 
-        return QueryBoxes< MemorySpace >{ tBoxes, tMeshIndices, tCellIndices };
+        return QueryBoxes< MemorySpace >{ tBoxes, tMeshIndices, tCellIndices, tGlobalCellIds };
     }
 
     template< typename MemorySpace, typename ExecutionSpace >
@@ -55,21 +59,21 @@ namespace moris::mtk::arborx
             ExecutionSpace const            &aExecutionSpace,
             moris::mtk::MappingResult const &aMappingResult )
     {
-        uint const tNumPoints = aMappingResult.mSourcePhysicalCoordinate.n_cols();
+        uint const tNumPoints = aMappingResult.mSourcePhysicalCoordinateNonlinear.n_cols();
         // since rays are directional, we need to double the number of rays to store rays pointing in both directions (positive and negative)
         uint const                                               tNumRays = 2 * tNumPoints;
         Kokkos::View< ArborX::Experimental::Ray *, MemorySpace > tRays( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:rays" ), tNumRays );
         Kokkos::View< moris_index *, MemorySpace >               tCellIndices( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:cell_indices" ), tNumRays );
 
-        {    // Initialize the rays from the mapping result struct (preinitialized points and normals)
+        {    // Use the same deformed source points and normals as the nonlinear narrow phase.
             Kokkos::parallel_for(
                     "initialize_rays",
                     Kokkos::RangePolicy< ExecutionSpace >( aExecutionSpace, 0, tNumPoints ),
                     KOKKOS_LAMBDA( size_t const iRay ) {
                         size_t const tIndex = 2 * iRay;    // store the two rays of the first point pointing in positive, then negative direction. The second ray will be at index 2*iRay and so on...
 
-                        auto const &tCoord  = aMappingResult.mSourcePhysicalCoordinate.get_column( iRay );
-                        auto const &tNormal = aMappingResult.mNormals.get_column( iRay );
+                        auto const &tCoord  = aMappingResult.mSourcePhysicalCoordinateNonlinear.get_column( iRay );
+                        auto const &tNormal = aMappingResult.mNormalsNonlinear.get_column( iRay );
 
                         ArborX::Point const tOrigin = coordinate_to_arborx_point< ArborX::Point >( tCoord );
 
@@ -94,6 +98,7 @@ namespace moris::mtk::arborx
         Kokkos::View< ArborX::Box *, MemorySpace > tBoxes( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:boxes" ), tNumCells );
         Kokkos::View< moris_index *, MemorySpace > tMeshIndices( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:mesh_indices" ), tNumCells );
         Kokkos::View< moris_index *, MemorySpace > tCellIndices( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:cell_indices" ), tNumCells );
+        Kokkos::View< moris_index *, MemorySpace > tGlobalCellIds( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:global_cell_ids" ), tNumCells );
 
         moris_index tBoxIndex = 0;
         for ( size_t iMeshIndex = 0; iMeshIndex < aGatheredTargetMeshes.size(); ++iMeshIndex )
@@ -112,11 +117,12 @@ namespace moris::mtk::arborx
                 tBoxes( tBoxIndex )       = tBox;
                 tMeshIndices( tBoxIndex ) = tGathered.mMeshIndex;
                 tCellIndices( tBoxIndex ) = (moris_index)iCellIndex;
+                tGlobalCellIds( tBoxIndex ) = tGathered.mGlobalCellIds( iCellIndex, 0 );
                 ++tBoxIndex;
             }
         }
 
-        return QueryBoxes< MemorySpace >{ tBoxes, tMeshIndices, tCellIndices };
+        return QueryBoxes< MemorySpace >{ tBoxes, tMeshIndices, tCellIndices, tGlobalCellIds };
     }
 
     cell_locator_map
@@ -143,7 +149,7 @@ namespace moris::mtk::arborx
         Kokkos::View< QueryResult *, MemorySpace > tResults( "values", 0 );
         Kokkos::View< int *, MemorySpace >         tOffsets( "offsets", 0 );
 
-        tBoundingVolumeHierarchy.query( tExecutionSpace, tQueryRays, IntersectionCallback< MemorySpace >{ tQueryBoxes, tQueryRays }, tResults, tOffsets );
+        tBoundingVolumeHierarchy.query( tExecutionSpace, tQueryRays, IntersectionCallback< MemorySpace >{ tQueryBoxes, tQueryRays, static_cast< int >( moris::par_rank() ) }, tResults, tOffsets );
 
         cell_locator_map tBoxRayMap;
         for ( size_t i = 0; i < tResults.extent( 0 ); ++i )
@@ -158,9 +164,7 @@ namespace moris::mtk::arborx
         return tBoxRayMap;
     }
 
-
-
-    cell_locator_map
+    distributed_cell_locator_map
     map_rays_to_boxes(
             moris::mtk::MappingResult const                                           &aMappingResult,
             moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes )
@@ -179,25 +183,39 @@ namespace moris::mtk::arborx
         // Construct the query rays from all the points that have been initialized in the mapping result (source side points)
         QueryRays< MemorySpace > tQueryRays = construct_query_rays< MemorySpace >( tExecutionSpace, aMappingResult );
 
-        ArborX::BVH< MemorySpace > tBoundingVolumeHierarchy( tExecutionSpace, tQueryBoxes );
-        //        ArborX::BruteForce< MemorySpace >                 tBoundingVolumeHierarchy( tExecutionSpace, tQueryBoxes ); // The brute force algorithm for comparison... much slower!
+        ArborX::DistributedTree< MemorySpace > tDistributedTree( moris::get_comm(), tExecutionSpace, tQueryBoxes );
 
         Kokkos::View< QueryResult *, MemorySpace > tResults( "values", 0 );
         Kokkos::View< int *, MemorySpace >         tOffsets( "offsets", 0 );
 
-        tBoundingVolumeHierarchy.query( tExecutionSpace, tQueryRays, IntersectionCallback< MemorySpace >{ tQueryBoxes, tQueryRays }, tResults, tOffsets );
+        tDistributedTree.query(
+                tExecutionSpace,
+                tQueryRays,
+                IntersectionCallback< MemorySpace >{ tQueryBoxes, tQueryRays, static_cast< int >( moris::par_rank() ) },
+                tResults,
+                tOffsets );
 
-        // return the results as unordered map
-        // the key determines the cell < mesh index, cluster index, cell index >
-        // the value is a vector of ray indices (columns in the mapping result) that intersected with the cell
-        cell_locator_map tBoxRayMap;
+        // return the results as an owner-aware unordered map
+        // key 1: rank owning the hit cell (own rank for local results, foreign rank otherwise)
+        // key 2: mesh index (rank-consistent through the Set communicator)
+        // key 3: local cell index for own-rank results, global cell id for foreign results
+        distributed_cell_locator_map tBoxRayMap;
         for ( size_t i = 0; i < tResults.extent( 0 ); ++i )
         {
-            moris_index const tBoxIndex   = tResults( i ).mBoxIndex;
-            moris_index const tPointIndex = tResults( i ).mPointIndex;    // index of the point from which a hitting ray originates (might be either the positive or negative ray)
-            moris_index const tMeshIndex  = tQueryBoxes.mMeshIndices( tBoxIndex );
-            moris_index const tCellIndex  = tQueryBoxes.mCellIndices( tBoxIndex );    // TODO @ff: This is trivial at the moment since box and cell indices are the same.
-            tBoxRayMap[ tMeshIndex ][ tCellIndex ].push_back( tPointIndex );
+            moris_index const tPointIndex = tResults( i ).mPointIndex;
+            moris_index const tOwnerRank  = tResults( i ).mOwnerRank;
+
+            if ( tOwnerRank == static_cast< moris_index >( moris::par_rank() ) )
+            {
+                moris_index const tBoxIndex  = tResults( i ).mBoxIndex;
+                moris_index const tMeshIndex = tQueryBoxes.mMeshIndices( tBoxIndex );
+                moris_index const tCellIndex = tQueryBoxes.mCellIndices( tBoxIndex );
+                tBoxRayMap[ tOwnerRank ][ tMeshIndex ][ tCellIndex ].push_back( tPointIndex );
+            }
+            else
+            {
+                tBoxRayMap[ tOwnerRank ][ tResults( i ).mMeshIndex ][ tResults( i ).mGlobalCellIndex ].push_back( tPointIndex );
+            }
         }
 
         return tBoxRayMap;

@@ -156,6 +156,7 @@ void NonLinBlockGaussSeidel::solver_nonlinear_system( Nonlinear_Problem* aNonlin
 
                 // Solver sub-system
                 tSubSolver->solve( aNonlinearProblem->get_full_vector() );
+                aNonlinearProblem->refresh_dof_maps();
             }
         }
         else
@@ -174,6 +175,7 @@ void NonLinBlockGaussSeidel::solver_nonlinear_system( Nonlinear_Problem* aNonlin
                         Ik - 1 );
 
                 tSubSolver->solve( aNonlinearProblem->get_full_vector() );
+                aNonlinearProblem->refresh_dof_maps();
             }
         }
 

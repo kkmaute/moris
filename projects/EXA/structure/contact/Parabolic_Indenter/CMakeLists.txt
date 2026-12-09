@@ -7,7 +7,7 @@
 
 set(EXAMPLE_MAIN  Parabolic_Indenter)
 set(EXAMPLE_FILES Parabolic_Indenter_Linear Parabolic_Indenter_NonLinear)
-set(EXAMPLE_PROCS 1)
+set(EXAMPLE_PROCS 1 2 4)
 
 # List source files
 set(EXAMPLE_SOURCES
@@ -67,6 +67,8 @@ SET(SO_INCLUDES
     ${MORIS_BOOST_INCLUDE_DIRS}
     ${MORIS_TRILINOS_INCLUDE_DIRS}
     ${MORIS_PACKAGE_DIR}/ALG/src
+    ${MORIS_PACKAGE_DIR}/FEM/INT/src/IP
+    ${MORIS_PACKAGE_DIR}/MTK/src/geometry/cell
     ${INT_SRC_LIST}
     ${MTK_SRC_LIST}
     ${MORIS_PACKAGE_DIR}/FEM/MSI/src 
@@ -106,4 +108,3 @@ if(MORIS_HAVE_PARALLEL_TESTS)
                  COMMAND ${MORIS_EXECUTE_COMMAND} -n ${PROCS} ${VALGRIND} ${VALGRIND_OPTIONS_EXA} $<TARGET_FILE:${EXAMPLE_MAIN}>)
     endforeach()
 endif()
-

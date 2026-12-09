@@ -3269,6 +3269,7 @@ namespace moris::fem
         // the FEM mesh index corresponding to the current VIS mesh index is always +1
         moris_index tFemMeshIndex = aVisMeshIndex + 1;
 
+        MORIS_ASSERT( mEquationObjList.size() == tNumClustersOnSets, "FEM/VIS cluster count mismatch" );
         // set vis clusters to fem clusters
         for ( uint iCluster = 0; iCluster < tNumClustersOnSets; iCluster++ )
         {

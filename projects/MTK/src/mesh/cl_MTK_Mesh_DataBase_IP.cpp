@@ -15,9 +15,194 @@
 #include "cl_MTK_Cell_Info_Factory.hpp"
 #include "cl_MTK_Cell_Info.hpp"
 #include "cl_Tracer.hpp"
+#include "cl_MTK_Contact_Ghost_Vertex.hpp"
+#include "cl_Communication_Tools.hpp"
+#include <set>
+#include <cstring>
 
 namespace moris::mtk
 {
+
+    void Interpolation_Mesh_DataBase_IP::import_contact_vertices( Vector< Vertex const * > const & aVertices )
+    {
+        if ( par_size() == 1 )
+        {
+            return;
+        }
+        // Replicate the potential contact interpolation nodes once, before solver maps
+        // are constructed. This keeps the overlap fixed when contact pairs change.
+        Vector< char > tLocal;
+        auto           tAppend = [ & ]( auto aValue ) {
+            auto const * tBytes = reinterpret_cast< char const * >( &aValue );
+            tLocal.insert( tLocal.size(), tBytes, tBytes + sizeof( aValue ) );
+        };
+        Matrix< IdMat > tLocalIds( aVertices.size(), 1 );
+        for ( uint tI = 0; tI < aVertices.size(); ++tI )
+        {
+            tLocalIds( tI ) = aVertices( tI )->get_id();
+        }
+        Vector< Matrix< IdMat > > tGatheredIds;
+        gatherv_mats( tLocalIds, tGatheredIds );
+        tGatheredIds.resize( par_size() );
+        std::set< moris_id > tWanted;
+        for ( moris_index tR = 0; tR < par_size(); ++tR )
+        {
+            broadcast_mat( tGatheredIds( tR ), 0 );
+            for ( uint tI = 0; tI < tGatheredIds( tR ).numel(); ++tI )
+            {
+                tWanted.insert( tGatheredIds( tR )( tI ) );
+            }
+        }
+        // An interface vertex can be an aura vertex with an empty T-matrix here.
+        // Its owner supplies the full interpolation even if it has no local side set.
+        for ( auto const & tNative : mVertices )
+        {
+            Vertex const * tVertex = &tNative;
+            if ( !tWanted.count( tVertex->get_id() ) )
+            {
+                continue;
+            }
+            tAppend( tVertex->get_id() );
+            tAppend( tVertex->get_owner() );
+            auto tCoords = tVertex->get_coords();
+            for ( uint tD = 0; tD < get_spatial_dim(); ++tD )
+            {
+                tAppend( tCoords( tD ) );
+            }
+            for ( uint tK = 0; tK < get_num_interpolations(); ++tK )
+            {
+                bool tHas   = mGlobalMeshIndexToLocalMeshIndex.count( tK ) && tVertex->get_interpolation( tK ) != nullptr;
+                uint tCount = tHas ? tVertex->get_interpolation( tK )->get_ids().numel() : 0;
+                tAppend( tCount );
+                if ( !tCount )
+                {
+                    continue;
+                }
+                auto const * tInterp  = tVertex->get_interpolation( tK );
+                auto         tIds     = tInterp->get_ids();
+                auto         tOwners  = tInterp->get_owners();
+                auto const & tWeights = *tInterp->get_weights();
+                for ( uint tJ = 0; tJ < tCount; ++tJ )
+                {
+                    tAppend( tIds( tJ ) );
+                    tAppend( tOwners( tJ ) );
+                    tAppend( tWeights( tJ ) );
+                }
+            }
+        }
+        // Preserve the binary packet in unsigned-word storage supported by
+        // MORIS communication. Track byte lengths so padding is never decoded.
+        Matrix< DDSMat > tByteCounts;
+        allgather_scalar< DDSMat >( static_cast< sint >( tLocal.size() ), tByteCounts );
+        Matrix< DDUMat > tLocalData( ( tLocal.size() + sizeof( uint ) - 1 ) / sizeof( uint ), 1, 0 );
+        if ( !tLocal.empty() )
+        {
+            std::memcpy( tLocalData.data(), tLocal.memptr(), tLocal.size() );
+        }
+        Vector< Matrix< DDUMat > > tGatheredData;
+        gatherv_mats( tLocalData, tGatheredData );
+        tGatheredData.resize( par_size() );
+        Vector< char > tAll;
+        for ( moris_index tR = 0; tR < par_size(); ++tR )
+        {
+            broadcast_mat( tGatheredData( tR ), 0 );
+            if ( tByteCounts( tR ) > 0 )
+            {
+                auto const * tBytes = reinterpret_cast< char const * >( tGatheredData( tR ).data() );
+                tAll.insert( tAll.size(), tBytes, tBytes + tByteCounts( tR ) );
+            }
+        }
+        size_t tPos  = 0;
+        auto   tRead = [ & ]( auto& aValue ) {
+            MORIS_ERROR( tPos + sizeof( aValue ) <= tAll.size(), "Truncated contact vertex data" );
+            std::memcpy( &aValue, tAll.memptr() + tPos, sizeof( aValue ) );
+            tPos += sizeof( aValue );
+        };
+        moris::map< moris_id, std::unique_ptr< Contact_Ghost_Vertex > > tMerged;
+        while ( tPos < tAll.size() )
+        {
+            auto tVertex = std::make_unique< Contact_Ghost_Vertex >();
+            tRead( tVertex->mId );
+            tRead( tVertex->mOwner );
+            tVertex->mCoords.set_size( 1, get_spatial_dim() );
+            for ( uint tD = 0; tD < get_spatial_dim(); ++tD )
+            {
+                tRead( tVertex->mCoords( tD ) );
+            }
+            moris_id tId     = tVertex->mId;
+            auto&    tStored = tMerged[ tId ];
+            if ( !tStored )
+            {
+                tStored = std::move( tVertex );
+                while ( tStored->mInterpolations.size() < get_num_interpolations() )
+                {
+                    tStored->mInterpolations.emplace_back();
+                }
+            }
+            for ( uint tK = 0; tK < get_num_interpolations(); ++tK )
+            {
+                uint tN = 0;
+                tRead( tN );
+                if ( !tN )
+                {
+                    continue;
+                }
+                auto tInterp = std::make_unique< Contact_Ghost_Interpolation >();
+                tInterp->mIds.set_size( tN, 1 );
+                tInterp->mOwners.set_size( tN, 1 );
+                tInterp->mIndices.set_size( tN, 1 );
+                Matrix< DDRMat > tWeights( tN, 1 );
+                for ( uint tJ = 0; tJ < tN; ++tJ )
+                {
+                    tRead( tInterp->mIds( tJ ) );
+                    tRead( tInterp->mOwners( tJ ) );
+                    tRead( tWeights( tJ ) );
+                    {
+                        auto& tMap = mAdofMap( tK );
+                        if ( !tMap.key_exists( tInterp->mIds( tJ ) ) )
+                        {
+                            moris_index tIndex          = tMap.size();
+                            tMap[ tInterp->mIds( tJ ) ] = tIndex;
+                        }
+                        tInterp->mIndices( tJ ) = tMap.find( tInterp->mIds( tJ ) );
+                    }
+                }
+                tInterp->set_weights( tWeights );
+                // Prefer nonempty interpolation data; aura copies may be empty.
+                if ( !tStored->mInterpolations( tK ) )
+                {
+                    tStored->mInterpolations( tK ) = std::move( tInterp );
+                }
+            }
+        }
+        for ( auto& tEntry : tMerged )
+        {
+            auto& tVertex   = tEntry.second;
+            auto  tExisting = mVertexGlobalIdToLocalIndex.find( tVertex->mId );
+            if ( tExisting != mVertexGlobalIdToLocalIndex.end() )
+            {
+                tVertex->mIndex                              = tExisting->second;
+                mContactVertexOverrides[ tExisting->second ] = std::move( tVertex );
+            }
+            else
+            {
+                tVertex->mIndex                             = mVertices.size() + mContactVertices.size();
+                mVertexGlobalIdToLocalIndex[ tVertex->mId ] = tVertex->mIndex;
+                mContactVertices.emplace_back( std::move( tVertex ) );
+            }
+        }
+        // Contact can introduce a neighbor beyond the original mesh aura. Use a
+        // symmetric communicator table so MSI can request every imported basis.
+        mCommunicationTable.set_size( 1, par_size() - 1 );
+        uint tNeighbor = 0;
+        for ( int tR = 0; tR < par_size(); ++tR )
+        {
+            if ( tR != par_rank() )
+            {
+                mCommunicationTable( tNeighbor++ ) = tR;
+            }
+        }
+    }
 
     // uint Vertex_DataBase::mDim;
     //-----------------------------------------------------------------------------
@@ -51,7 +236,7 @@ namespace moris::mtk
         {
             case EntityRank::NODE:
             {
-                return mVertices.size();
+                return mVertices.size() + mContactVertices.size();
                 break;
             }
             case EntityRank::ELEMENT:
@@ -101,6 +286,16 @@ namespace moris::mtk
     Matrix< DDRMat >
     Interpolation_Mesh_DataBase_IP::get_node_coordinate( moris_index aNodeIndex ) const
     {
+        if ( aNodeIndex >= (moris_index)mVertices.size() )
+        {
+            auto             tCoords = mContactVertices( aNodeIndex - mVertices.size() )->get_coords();
+            Matrix< DDRMat > tColumn( get_spatial_dim(), 1 );
+            for ( uint tD = 0; tD < get_spatial_dim(); ++tD )
+            {
+                tColumn( tD ) = tCoords( tD );
+            }
+            return tColumn;
+        }
         return mVertexCoordinates.get_column( aNodeIndex );
     }
 
@@ -115,6 +310,10 @@ namespace moris::mtk
         switch ( aEntityRank )
         {
             case ( EntityRank::NODE ):
+                if ( aEntityIndex >= (moris_index)mVertices.size() )
+                {
+                    return mContactVertices( aEntityIndex - mVertices.size() )->get_id();
+                }
                 return mVertexIdList( aEntityIndex );
             case ( EntityRank::ELEMENT ):
                 return mCellIdList( aEntityIndex );
@@ -230,7 +429,15 @@ namespace moris::mtk
     Vertex&
     Interpolation_Mesh_DataBase_IP::get_mtk_vertex( moris_index aVertexIndex )
     {
-        MORIS_ASSERT( aVertexIndex < (moris_index)mVertices.size(), "index of the vertex specified exceeds the bounds" );
+        MORIS_ASSERT( aVertexIndex >= 0 && aVertexIndex < (moris_index)( mVertices.size() + mContactVertices.size() ), "index of the vertex specified exceeds the bounds" );
+        if ( mContactVertexOverrides.key_exists( aVertexIndex ) )
+        {
+            return *mContactVertexOverrides.find( aVertexIndex );
+        }
+        if ( aVertexIndex >= (moris_index)mVertices.size() )
+        {
+            return *mContactVertices( aVertexIndex - mVertices.size() );
+        }
         return mVertices( aVertexIndex );
     }
 
@@ -239,7 +446,15 @@ namespace moris::mtk
     Vertex const &
     Interpolation_Mesh_DataBase_IP::get_mtk_vertex( moris_index aVertexIndex ) const
     {
-        MORIS_ASSERT( aVertexIndex < (moris_index)mVertices.size(), "index of the vertex specified exceeds the bounds" );
+        MORIS_ASSERT( aVertexIndex >= 0 && aVertexIndex < (moris_index)( mVertices.size() + mContactVertices.size() ), "index of the vertex specified exceeds the bounds" );
+        if ( mContactVertexOverrides.key_exists( aVertexIndex ) )
+        {
+            return *mContactVertexOverrides.find( aVertexIndex );
+        }
+        if ( aVertexIndex >= (moris_index)mVertices.size() )
+        {
+            return *mContactVertices( aVertexIndex - mVertices.size() );
+        }
         return mVertices( aVertexIndex );
     }
     //--------------------------------------------------------------------------------------------------------------
@@ -294,7 +509,11 @@ namespace moris::mtk
         {
             case EntityRank::NODE:
             {
-                MORIS_ASSERT( aEntityIndex < (moris_index)mVertices.size(), "index of the vertex specified exceeds the bounds" );
+                MORIS_ASSERT( aEntityIndex >= 0 && aEntityIndex < (moris_index)( mVertices.size() + mContactVertices.size() ), "index of the vertex specified exceeds the bounds" );
+                if ( aEntityIndex >= (moris_index)mVertices.size() )
+                {
+                    return mContactVertices( aEntityIndex - mVertices.size() )->get_id();
+                }
                 return mVertexIdList( aEntityIndex );
                 break;
             }
@@ -321,7 +540,11 @@ namespace moris::mtk
         {
             case EntityRank::NODE:
             {
-                MORIS_ASSERT( aEntityIndex < (moris_index)mVertices.size(), "index of the vertex specified exceeds the bounds" );
+                MORIS_ASSERT( aEntityIndex >= 0 && aEntityIndex < (moris_index)( mVertices.size() + mContactVertices.size() ), "index of the vertex specified exceeds the bounds" );
+                if ( aEntityIndex >= (moris_index)mVertices.size() )
+                {
+                    return mContactVertices( aEntityIndex - mVertices.size() )->get_owner();
+                }
                 return mVertexOwnerList( aEntityIndex );
                 break;
             }
@@ -344,6 +567,10 @@ namespace moris::mtk
     moris::real*
     Interpolation_Mesh_DataBase_IP::get_vertex_coords_ptr( moris_index aVertexIndex )
     {
+        if ( aVertexIndex >= (moris_index)mVertices.size() )
+        {
+            return static_cast< Contact_Ghost_Vertex* >( mContactVertices( aVertexIndex - mVertices.size() ).get() )->mCoords.data();
+        }
         moris::real* tCoordPointer = const_cast< real* >( mVertexCoordinates.colptr( aVertexIndex ) );
 
         return tCoordPointer;

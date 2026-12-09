@@ -351,20 +351,25 @@ Vector_Epetra::import_local_to_global( sol::Dist_Vector& aSourceVec )
     }
     else
     {
-        // Build importer object
-        if ( !mImporter )
+        // Remapping can change a source layout while this destination survives.
+        // Reuse the importer only while both of its maps still match.
+        if ( mImporter == nullptr
+                || !mImporter->SourceMap().PointSameAs( *tMap )
+                || !mImporter->TargetMap().PointSameAs( *mMap->get_epetra_map() ) )
         {
-            mImporter = new Epetra_Import(
+            Epetra_Import* tNewImporter = new Epetra_Import(
                     *mMap->get_epetra_map(),
-                    *aSourceVec.get_map()->get_epetra_map() );
+                    *tMap );
+            delete mImporter;
+            mImporter = tNewImporter;
         }
 
-        int status = mEpetraVector->Import(
+        sint tImportStatus = mEpetraVector->Import(
                 *dynamic_cast< Vector_Epetra& >( aSourceVec ).get_epetra_vector(),
                 *mImporter,
                 Insert );
 
-        if ( status != 0 )
+        if ( tImportStatus != 0 )
         {
             MORIS_ERROR( false, "failed to import local to global vector" );
         }

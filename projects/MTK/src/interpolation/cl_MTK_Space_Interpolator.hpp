@@ -83,6 +83,9 @@ namespace moris::mtk
 
         bool mMetricTensorEval = true;
 
+        // flag true if spatial jacobian is constant within the cell (affine mapping)
+        bool mJPointIndependent = false;
+
         // storage
         Matrix< DDRMat > mValx;
 
@@ -213,6 +216,13 @@ namespace moris::mtk
          * different dof
          */
         void reset_eval_flags_deriv();
+
+        //------------------------------------------------------------------------------
+        /**
+         * reset evaluation flags when evaluation point is changed;
+         * jacobian quantities are kept if the mapping is affine within the cell
+         */
+        void reset_eval_flags_new_point();
 
         //------------------------------------------------------------------------------
         /**

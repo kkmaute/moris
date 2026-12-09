@@ -30,9 +30,97 @@
 #undef private
 
 #include "fn_PRM_MSI_Parameters.hpp"
+#include "cl_MSI_Dof_Dependency.hpp"
+#include "cl_Map_Epetra.hpp"
+#include "cl_Vector_Epetra.hpp"
 
 namespace moris::MSI
 {
+    TEST_CASE( "Direct DOF dependencies preserve hosts and source coefficients", "[MSI],[direct_dof_dependencies]" )
+    {
+        Node_Proxy   tLocal( 1 );
+        Node_Proxy   tRemote( 7 );
+        Equation_Set tSet;
+        tSet.mUniqueDofTypeListLeaderFollower = { { Dof_Type::UX } };
+        Equation_Object tObject( Vector< Vector< fem::Node_Base * > >{ { &tLocal } } );
+        tObject.mEquationSet                      = &tSet;
+        Vector< Equation_Object * > tObjects      = { &tObject };
+        Vector< Dof_Dependency >    tDependencies = {
+            { &tRemote, { Dof_Type::UX } },
+            { &tRemote, { Dof_Type::TEMP } },
+            { &tLocal, { Dof_Type::TEMP } },
+            { &tRemote, { Dof_Type::UX } }
+        };
+        Dof_Manager tManager;
+        tManager.mPdofTypeList = { Dof_Type::UX, Dof_Type::TEMP };
+        tManager.create_dof_type_map();
+        tManager.mTimePerDofType = { { 2 }, { 2 } };
+        tManager.initialize_pdof_host_list( tObjects, tDependencies );
+        REQUIRE( tManager.mPdofHostList.size() == 2 );
+        CHECK( tManager.mPdofHostList( 0 )->get_node_obj_ptr() == &tLocal );
+        CHECK( tManager.mPdofHostList( 1 )->get_node_obj_ptr() == &tRemote );
+        for ( auto *tHost : tManager.mPdofHostList )
+        {
+            for ( uint tType = 0; tType < 2; ++tType )
+            {
+                REQUIRE( tHost->get_pdof_time_list( tType ).size() == 2 );
+            }
+        }
+
+        SECTION( "Dependencies also work without any assembly objects" )
+        {
+            tObjects.clear();
+            tDependencies.push_back( { &tLocal, { Dof_Type::UX } } );
+            tManager.initialize_pdof_host_list( tObjects, tDependencies );
+            REQUIRE( tManager.mPdofHostList.size() == 2 );
+        }
+        SECTION( "Read node coefficients in requested node/type/time order" )
+        {
+            moris_id const   tBase = 8 * par_rank();
+            Matrix< DDSMat > tIds( 8, 1 );
+            Matrix< DDRMat > tValues( 8, 1 );
+            for ( uint tI = 0; tI < 8; ++tI )
+            {
+                tIds( tI )    = tBase + tI;
+                tValues( tI ) = 10.0 * par_rank() + tI + 1.0;
+            }
+            Map_Epetra    tMap( tIds );
+            Vector_Epetra tSolution( &tMap, 1, false, false );
+            tSolution.replace_global_values( tIds, tValues );
+            for ( auto *tHost : tManager.mPdofHostList )
+            {
+                for ( uint tType = 0; tType < 2; ++tType )
+                {
+                    for ( uint tTime = 0; tTime < 2; ++tTime )
+                    {
+                        auto           *tPdof = tHost->get_pdof_time_list( tType )( tTime );
+                        Matrix< IdMat > tAdofIds( 2, 1 );
+                        tAdofIds( 0, 0 ) = static_cast< sint >( tBase + 4 * tType + 2 * tTime );
+                        tAdofIds( 1, 0 ) = static_cast< sint >( tBase + 4 * tType + 2 * tTime + 1 );
+                        tPdof->mAdofIds  = tAdofIds;
+                        tPdof->mTmatrix  = tHost->get_node_obj_ptr() == &tLocal
+                                                 ? Matrix< DDRMat >{ { 1.0 }, { 0.0 } }
+                                                 : Matrix< DDRMat >{ { 0.25 }, { 0.75 } };
+                    }
+                }
+            }
+            auto tCoefficients = tManager.get_nodal_dof_values(
+                    { 7, 1 }, { Dof_Type::TEMP, Dof_Type::UX }, tSolution );
+            REQUIRE( tCoefficients.n_rows() == 4 );
+            REQUIRE( tCoefficients.n_cols() == 2 );
+            for ( uint tColumn = 0; tColumn < 2; ++tColumn )
+            {
+                for ( uint tTime = 0; tTime < 2; ++tTime )
+                {
+                    real const tFirst = 10.0 * par_rank() + 4 * ( 1 - tColumn ) + 2 * tTime + 1.0;
+                    CHECK( tCoefficients( 2 * tTime, tColumn ) == Approx( tFirst + 0.75 ) );
+                    CHECK( tCoefficients( 2 * tTime + 1, tColumn ) == Approx( tFirst ) );
+                }
+            }
+            CHECK( tManager.get_nodal_dof_values( {}, { Dof_Type::UX }, tSolution ).n_rows() == 0 );
+        }
+    }
+
     TEST_CASE("Dof_Manager_Max_Pdof_Host","[MSI],[Dof_max_pdof_hosts]")
     {
         // Create node obj
@@ -990,3 +1078,61 @@ namespace moris::MSI
     }
 
     }
+
+    namespace moris::MSI
+    {
+        TEST_CASE( "DOF type exchange uses MORIS collectives with empty and uneven inputs",
+                "[MSI][MSI_parallel][Dof_communication]" )
+        {
+            Dof_Manager        tManager;
+            Vector< Dof_Type > tLocal;
+            Vector< Dof_Type > tExpected;
+
+            SECTION( "Uneven duplicate types and an empty rank" )
+            {
+                if ( par_rank() % 3 == 0 )
+                {
+                    tLocal = { Dof_Type::UX, Dof_Type::TEMP, Dof_Type::UX };
+                }
+                else if ( par_rank() % 3 == 1 )
+                {
+                    tLocal = { Dof_Type::UZ, Dof_Type::UX, Dof_Type::UZ };
+                }
+                tExpected = par_size() == 1
+                                  ? Vector< Dof_Type >{ Dof_Type::UX, Dof_Type::TEMP }
+                                  : Vector< Dof_Type >{ Dof_Type::UX, Dof_Type::UZ, Dof_Type::TEMP };
+            }
+
+            SECTION( "Only the final rank contributes" )
+            {
+                if ( par_rank() == par_size() - 1 )
+                {
+                    tLocal = { Dof_Type::UZ, Dof_Type::TEMP, Dof_Type::UZ };
+                }
+                tExpected = { Dof_Type::UZ, Dof_Type::TEMP };
+            }
+
+            SECTION( "All ranks empty after an earlier exchange" )
+            {
+                Vector< Dof_Type > tPrevious = { Dof_Type::UX };
+                tManager.communicate_dof_types( tPrevious );
+                REQUIRE( tManager.mPdofTypeList.size() == 1 );
+            }
+
+            const auto tInputBefore = tLocal;
+            tManager.communicate_dof_types( tLocal );
+            REQUIRE( tManager.mPdofTypeList.size() == tExpected.size() );
+            REQUIRE( tManager.mTimePerDofType.n_rows() == tExpected.size() );
+            REQUIRE( tManager.mTimePerDofType.n_cols() == 1 );
+            REQUIRE( tLocal.size() == tInputBefore.size() );
+            for ( uint tI = 0; tI < tExpected.size(); ++tI )
+            {
+                CHECK( tManager.mPdofTypeList( tI ) == tExpected( tI ) );
+                CHECK( tManager.mTimePerDofType( tI ) == 1 );
+            }
+            for ( uint tI = 0; tI < tLocal.size(); ++tI )
+            {
+                CHECK( tLocal( tI ) == tInputBefore( tI ) );
+            }
+        }
+    }    // namespace moris::MSI

@@ -158,6 +158,31 @@ namespace moris::mtk
     //------------------------------------------------------------------------------
 
     void
+    Space_Interpolator::reset_eval_flags_new_point()
+    {
+        mValxEval = true;
+
+        mNXiEval     = true;
+        mdNdXiEval   = true;
+        md2NdXi2Eval = true;
+        md3NdXi3Eval = true;
+
+        mSpaceJacDerivEval  = true;
+        mSpaceDetJDerivEval = true;
+
+        mMetricTensorEval = true;
+
+        if ( !mJPointIndependent )
+        {
+            mSpaceDetJEval   = true;
+            mSpaceJacEval    = true;
+            mInvSpaceJacEval = true;
+        }
+    }
+
+    //------------------------------------------------------------------------------
+
+    void
     Space_Interpolator::set_space_coeff( const Matrix< DDRMat >& aXHat )
     {
         // check the space coefficients input size
@@ -222,8 +247,7 @@ namespace moris::mtk
         }
 
         // reset bool for evaluation
-        this->reset_eval_flags();
-        this->reset_eval_flags_coordinates();
+        this->reset_eval_flags_new_point();
     }
 
     //------------------------------------------------------------------------------
@@ -256,8 +280,7 @@ namespace moris::mtk
         }
 
         // reset bool for evaluation
-        this->reset_eval_flags();
-        this->reset_eval_flags_coordinates();
+        this->reset_eval_flags_new_point();
     }
 
     //------------------------------------------------------------------------------
@@ -2105,6 +2128,19 @@ namespace moris::mtk
         {
             // set size for metric tensor
             mMetricTensor.set_size( mNumSpaceDim, mNumSpaceDim );
+
+            const bool tLinearBases = ( mGeometryType == Geometry_Type::LINE && mNumSpaceBases == 2 )    //
+                                   || ( mGeometryType == Geometry_Type::TRI && mNumSpaceBases == 3 )     //
+                                   || ( mGeometryType == Geometry_Type::QUAD && mNumSpaceBases == 4 )    //
+                                   || ( mGeometryType == Geometry_Type::TET && mNumSpaceBases == 4 )     //
+                                   || ( mGeometryType == Geometry_Type::HEX && mNumSpaceBases == 8 );
+
+            mJPointIndependent = tLinearBases                                   //
+                              && !mSpaceSideset                                 //
+                              && ( mGeometryType == Geometry_Type::LINE         //
+                                      || mGeometryType == Geometry_Type::TRI    //
+                                      || mGeometryType == Geometry_Type::TET    //
+                                      || mInterpolationShape == CellShape::RECTANGULAR );
 
             switch ( mInterpolationShape )
             {

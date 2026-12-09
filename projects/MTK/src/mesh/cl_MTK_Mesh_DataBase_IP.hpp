@@ -11,9 +11,11 @@
 #ifndef SRC_cl_MTK_Mesh_DataBase_IP
 #define SRC_cl_MTK_Mesh_DataBase_IP
 
+#include "cl_Map.hpp"
 #include "cl_MTK_Interpolation_Mesh.hpp"
 #include "cl_MTK_Mesh_Core.hpp"
 #include "cl_TOL_Memory_Map.hpp"
+#include <memory>
 
 namespace moris::mtk
 {
@@ -34,6 +36,8 @@ namespace moris::mtk
 
         // Vertex Information
         Vector< Vertex_DataBase > mVertices;
+        Vector< std::unique_ptr< Vertex > >                  mContactVertices;
+        moris::map< moris_index, std::unique_ptr< Vertex > > mContactVertexOverrides;
 
         // coordinates matrix to store all the coordinates
         Matrix< moris::DDRMat > mVertexCoordinates;
@@ -77,6 +81,15 @@ namespace moris::mtk
         std::unordered_map< moris_index, moris_index > mGlobalMeshIndexToLocalMeshIndex;
 
       public:
+        void import_contact_vertices( Vector< Vertex const * > const & aVertices );
+
+        // Replace the parallel neighbor list (e.g. prune after contact setup).
+        void
+        set_communication_table( Matrix< IdMat > const & aTable )
+        {
+            mCommunicationTable = aTable;
+        }
+
         // ----------------------------------------------------------------------------
 
         /**

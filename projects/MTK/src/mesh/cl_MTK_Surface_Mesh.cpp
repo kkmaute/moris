@@ -61,9 +61,9 @@ namespace moris::mtk
         map< moris_index, Vector< moris_index > > tTmpNeighborMap;
 
         // loop over all side sets by name
-        for ( auto const &tSideSet : aSideSets )
+        for ( uint tISideSet = 0; tISideSet < aSideSets.size(); ++tISideSet )
         {
-            this->initialize_side_set( tTmpNeighborMap, dynamic_cast< Set const * >( tSideSet ) );
+            this->initialize_side_set( tTmpNeighborMap, dynamic_cast< Set const * >( aSideSets( tISideSet ) ), tISideSet );
         }
 
         // in a last step, the neighbors can actually be correctly assigned since all local indices are known
@@ -76,7 +76,8 @@ namespace moris::mtk
 
     void Surface_Mesh::initialize_side_set(
             map< moris_index, Vector< moris_index > > &aTmpNeighborMap,
-            Set const                                 *aSideSet )
+            Set const                                 *aSideSet,
+            moris_index                                aSideSetIndex )
     {
         // loop over all clusters that the side set consists of
 
@@ -85,14 +86,15 @@ namespace moris::mtk
         for ( moris_index tClusterIndex = 0; tClusterIndex < tNumClustersOnSet; tClusterIndex++ )
         {
             Cluster const *tCluster = aSideSet->get_clusters_by_index( tClusterIndex );
-            this->initialize_cluster( aTmpNeighborMap, tCluster, tClusterIndex );
+            this->initialize_cluster( aTmpNeighborMap, tCluster, tClusterIndex, aSideSetIndex );
         }    // end loop over clusters
     }
 
     void Surface_Mesh::initialize_cluster(
             map< moris_index, Vector< moris_index > > &aTmpNeighborMap,
             Cluster const *const                      &aCluster,
-            moris_index                                aClusterIndex )
+            moris_index                                aClusterIndex,
+            moris_index                                aSideSetIndex )
     {
         Vector< const Cell * > tCells    = aCluster->get_primary_cells_in_cluster();
         Matrix< IdMat >        tCellOrds = aCluster->get_cell_side_ordinals();
@@ -107,7 +109,7 @@ namespace moris::mtk
             Cell const *tCurrentCell        = tCells( i );
             int const   tCurrentCellOrdinal = tCellOrds( i );
 
-            this->initialize_cell( aTmpNeighborMap, tCurrentCell, tCurrentCellOrdinal, aClusterIndex );
+            this->initialize_cell( aTmpNeighborMap, tCurrentCell, tCurrentCellOrdinal, aClusterIndex, aSideSetIndex, i );
         }    // end loop over cells
     }
 
@@ -115,7 +117,9 @@ namespace moris::mtk
             map< moris_index, Vector< moris_index > > &aTmpNeighborMap,
             const Cell                                *aCell,
             int                                        aCellOrdinal,
-            moris_index                                aClusterIndex )
+            moris_index                                aClusterIndex,
+            moris_index                                aSideSetIndex,
+            moris_index                                aCellIndexInCluster )
     {
         if ( mGlobalToLocalCellIndex.count( aCell->get_index() ) != 0 )
         {
@@ -142,6 +146,8 @@ namespace moris::mtk
 
         // one cluster per cell but one cluster can have multiple cells
         mCellToClusterIndices.push_back( aClusterIndex );
+        mCellToSideSetIndices.push_back( aSideSetIndex );
+        mCellToClusterLocalCellIndices.push_back( aCellIndexInCluster );
         mClusterToCellIndices( aClusterIndex ).push_back( tCurrentLocalCellIndex );
 
         // prepare the cell to vertex map
@@ -408,54 +414,30 @@ namespace moris::mtk
     Matrix< DDRMat > Surface_Mesh::get_vertex_coordinates_of_cell( moris_index aLocalCellIndex ) const
     {
         // Compute cell vertex coordinates, applying IP element displacements if available.
-        Matrix< DDRMat >      tVertexCoordinates = mVertexCoordinates;
+        Matrix< DDRMat > const &tVertexCoordinates = mVertexCoordinates;
         Vector< moris_index > tVertexIndices     = this->get_vertices_of_cell( aLocalCellIndex );
         size_t const          tDim               = tVertexCoordinates.n_rows();
         size_t const          tNumVertices       = tVertexIndices.size();
         Matrix< DDRMat >      tCellVertexCoordinates{ tDim, tNumVertices };
 
-        // Check if facet displacements exist for this cell
-        moris_index tGlobalCellIndex = this->get_global_cell_index( aLocalCellIndex );
+        // Surface connectivity is fixed while displacements change. Resolve
+        // the original side-set cluster through the indices saved at construction.
+        // Duplicate IG memberships retain the same first match as the old scan.
+        const moris_index   tSideSetIndex            = mCellToSideSetIndices( aLocalCellIndex );
+        const moris_index   tClusterIndex            = this->get_cluster_of_cell( aLocalCellIndex );
+        const mtk::Cluster *tCluster                 = mSideSets( tSideSetIndex )->get_clusters_by_index( tClusterIndex );
+        const moris_index   tLeaderClusterLocalIndex = this->get_cluster_local_cell_index( aLocalCellIndex );
 
-        // Use the interpolation element index for facet displacements
-        const mtk::Cluster *tCluster = nullptr;
-        for ( uint iSideSet = 0; iSideSet < mSideSets.size(); ++iSideSet )
-        {
-            const Side_Set *tSideSet = mSideSets( iSideSet );
-            for ( uint iCluster = 0; iCluster < tSideSet->get_num_clusters_on_set(); ++iCluster )
-            {
-                const mtk::Cluster *tCandidateCluster = tSideSet->get_clusters_by_index( iCluster );
-                auto                tPrimaryCells     = tCandidateCluster->get_primary_cells_in_cluster( mtk::Leader_Follower::LEADER );
-                for ( uint i = 0; i < tPrimaryCells.size(); ++i )
-                {
-                    if ( tPrimaryCells( i )->get_index() == tGlobalCellIndex )
-                    {
-                        tCluster = tCandidateCluster;
-                        break;
-                    }
-                }
-                if ( tCluster ) break;
-            }
-            if ( tCluster ) break;
-        }
+        MORIS_ASSERT( tLeaderClusterLocalIndex >= 0
+                              && tLeaderClusterLocalIndex < (moris_index)tCluster->get_num_primary_cells()
+                              && tCluster->get_primary_cells_in_cluster()( tLeaderClusterLocalIndex )->get_index()
+                                         == this->get_global_cell_index( aLocalCellIndex ),
+                "Surface_Mesh connectivity changed; reconstruct the surface mesh before using cached membership." );
 
         if ( tCluster )
         {
-            // Find the local index of the cell within the cluster
-            moris_index aLeaderClusterLocalIndex = -1;
-            auto        numPrimaryCells          = tCluster->get_num_primary_cells();
-            for ( uint i = 0; i < numPrimaryCells; ++i )
-            {
-                Vector< moris::mtk::Cell const * > const &tPrimaryCellsInCluster = tCluster->get_primary_cells_in_cluster( mtk::Leader_Follower::LEADER );
-                if ( tPrimaryCellsInCluster( i )->get_index() == tGlobalCellIndex )
-                {
-                    aLeaderClusterLocalIndex = i;
-                    break;
-                }
-            }
-
             // Now use this index for local coordinates
-            Matrix< DDRMat > tTargetLocalCoordinates = tCluster->get_cell_local_coords_on_side_wrt_interp_cell( aLeaderClusterLocalIndex );
+            Matrix< DDRMat > tTargetLocalCoordinates = tCluster->get_cell_local_coords_on_side_wrt_interp_cell( tLeaderClusterLocalIndex );
             // Get the interpolation cell from the cluster
             const mtk::Cell &tIPElement = tCluster->get_interpolation_cell();
 
@@ -546,6 +528,16 @@ namespace moris::mtk
     moris_index Surface_Mesh::get_cluster_of_cell( moris_index aLocalCellIndex ) const
     {
         return mCellToClusterIndices( aLocalCellIndex );
+    }
+
+    moris_index Surface_Mesh::get_cluster_local_cell_index( moris_index aLocalCellIndex ) const
+    {
+        return mCellToClusterLocalCellIndices( aLocalCellIndex );
+    }
+
+    bool Surface_Mesh::has_cell( moris_index aIGCellIndex ) const
+    {
+        return mGlobalToLocalCellIndex.key_exists( aIGCellIndex );
     }
 
     Vector< moris_index > Surface_Mesh::get_vertices_of_cell( moris_index aLocalCellIndex ) const

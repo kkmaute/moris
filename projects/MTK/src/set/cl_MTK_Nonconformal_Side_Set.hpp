@@ -28,6 +28,28 @@ namespace moris::mtk
         {
             mSetType = SetType::NONCONFORMAL_SIDESET;
         };
+
+        // An interface may currently have no mapped pairs anywhere. Its source
+        // side set still defines the interpolation required for later remaps.
+        void set_interpolation_info_from_source( Set const &aSource )
+        {
+            if ( aSource.get_interpolation_cell_geometry_type() != Geometry_Type::UNDEFINED )
+            {
+                set_interpolation_cell_geometry_type( aSource.get_interpolation_cell_geometry_type() );
+            }
+            if ( aSource.get_integration_cell_geometry_type() != Geometry_Type::UNDEFINED )
+            {
+                set_integration_cell_geometry_type( aSource.get_integration_cell_geometry_type() );
+            }
+            if ( aSource.get_interpolation_cell_interpolation_order() != Interpolation_Order::UNDEFINED )
+            {
+                set_interpolation_cell_interpolation_order( aSource.get_interpolation_cell_interpolation_order() );
+            }
+            if ( aSource.get_integration_cell_interpolation_order() != Interpolation_Order::UNDEFINED )
+            {
+                set_integration_cell_interpolation_order( aSource.get_integration_cell_interpolation_order() );
+            }
+        }
     };
 }    // namespace moris::mtk
 

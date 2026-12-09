@@ -46,11 +46,16 @@ namespace moris
           protected:
             Solver_Interface* mSolverInterface;
 
-            sol::Dist_Vector* mFullVector      = nullptr;
-            sol::Dist_Vector* mDummyFullVector = nullptr;    // FIXME Delete
+            sol::Dist_Vector* mFullVector         = nullptr;
+            sol::Dist_Vector* mDummyFullVector    = nullptr;    // FIXME Delete
+            sol::Dist_Vector* mOriginalFullVector = nullptr;
+            bool              mOwnsFullVector     = false;
 
             sol::Dist_Map* mMap     = nullptr;
             sol::Dist_Map* mMapFull = nullptr;    // FIXME replace with marketplace
+
+            Matrix< DDSMat > mOwnedAdofIds;
+            Matrix< DDSMat > mOverlappingAdofIds;
 
             dla::Linear_Problem* mLinearProblem = nullptr;
 
@@ -124,6 +129,16 @@ namespace moris
             //--------------------------------------------------------------------------------------------------
 
             void update_fem_model();
+
+            //--------------------------------------------------------------------------------------------------
+
+            /** Rebuild changed DOF layouts collectively and preserve Epetra solution values. */
+            void refresh_dof_maps();
+
+            //--------------------------------------------------------------------------------------------------
+
+            /** Copy a migrated working solution back to the vector owned by the caller. */
+            void synchronize_solution_vector();
 
             //--------------------------------------------------------------------------------------------------
 

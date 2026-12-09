@@ -37,6 +37,14 @@ namespace moris::mtk::arborx
     using cell_locator_map = index_map< index_map< moris::Vector< moris_index > > >;
 
     /**
+     * @brief Owner-aware variant of cell_locator_map for the distributed raytracing stage.
+     * Level 1: rank owning the hit cell; level 2: mesh index (rank-consistent through Set communicator);
+     * level 3: local cell index for own-rank results, global cell id for foreign results.
+     * The values are the indices of the rays that intersect with the respective cell.
+     */
+    using distributed_cell_locator_map = index_map< index_map< index_map< moris::Vector< moris_index > > > >;
+
+    /**
      * @brief Lightweight container holding the arrays produced by gather_surface_mesh_arrays
      * for one surface mesh. Used to perform global raytracing against assembled arrays.
      */
@@ -65,10 +73,12 @@ namespace moris::mtk::arborx
         explicit QueryBoxes(
                 Kokkos::View< ArborX::Box *, MemorySpace > aBoxes,
                 Kokkos::View< moris_index *, MemorySpace > aMeshIndices,
-                Kokkos::View< moris_index *, MemorySpace > aCellIndices )
+                Kokkos::View< moris_index *, MemorySpace > aCellIndices,
+                Kokkos::View< moris_index *, MemorySpace > aGlobalCellIds )
                 : mBoxes( std::move( aBoxes ) )
                 , mMeshIndices( std::move( aMeshIndices ) )
                 , mCellIndices( std::move( aCellIndices ) )
+                , mGlobalCellIds( std::move( aGlobalCellIds ) )
         {
         }
         [[nodiscard]] KOKKOS_FUNCTION
@@ -86,6 +96,7 @@ namespace moris::mtk::arborx
         Kokkos::View< ArborX::Box *, MemorySpace > mBoxes;
         Kokkos::View< moris_index *, MemorySpace > mMeshIndices;
         Kokkos::View< moris_index *, MemorySpace > mCellIndices;
+        Kokkos::View< moris_index *, MemorySpace > mGlobalCellIds;
     };
 
     template< typename MemorySpace >
@@ -117,8 +128,10 @@ namespace moris::mtk::arborx
     struct QueryResult
     {
         moris_index mPointIndex;
-        //        moris_index mRayIndex;
         moris_index mBoxIndex;
+        moris_index mMeshIndex;
+        moris_index mGlobalCellIndex;
+        moris_index mOwnerRank;
     };
 
     template< typename MemorySpace >
@@ -145,11 +158,16 @@ namespace moris::mtk::arborx
              *  The point index can therefore be easily calculated from the ray index by dividing by 2 and rounding down (which happens automatically in C++!).
              */
             moris_index const tPointIndex = predicate_index / 2;
-            //            std::cout << "Intersection found between ray " << predicate_index << " (" << tRayCellIndex << ") and box " << primitive_index << " (" << tBocCellIndex << " on mesh " << tBoxMeshIndex << ")" << std::endl;
-            out( QueryResult{ tPointIndex, primitive_index } );
+            out( QueryResult{
+                    tPointIndex,
+                    primitive_index,
+                    mQueryBoxes.mMeshIndices( primitive_index ),
+                    mQueryBoxes.mGlobalCellIds( primitive_index ),
+                    static_cast< moris_index >( mOwnerRank ) } );
         }
-        QueryBoxes< MemorySpace > mQueryBoxes;    // TODO @ff: Not used. Remove?
+        QueryBoxes< MemorySpace > mQueryBoxes;
         QueryRays< MemorySpace >  mQueryRays;
+        int                       mOwnerRank;
     };
 
     template< typename MemorySpace, typename ExecutionSpace >
@@ -176,16 +194,16 @@ namespace moris::mtk::arborx
     //    };
 
     //    std::unordered_map< cell_locator_tuple, moris::Vector< moris_index >, cell_locator_hash >
-    cell_locator_map
+    distributed_cell_locator_map
     map_rays_to_boxes(
             moris::mtk::MappingResult const                                           &aMappingResult,
             moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes );
 
-        // Overload that accepts pre-gathered global arrays for target meshes.
-        cell_locator_map
-        map_rays_to_boxes(
-            moris::mtk::MappingResult const                                   &aMappingResult,
-            moris::Vector< GatheredSurfaceMesh > const                       &aGatheredTargetMeshes );
+    // Overload that accepts pre-gathered global arrays for target meshes.
+    cell_locator_map
+    map_rays_to_boxes(
+            moris::mtk::MappingResult const            &aMappingResult,
+            moris::Vector< GatheredSurfaceMesh > const &aGatheredTargetMeshes );
 
 }    // namespace moris::mtk::arborx
 

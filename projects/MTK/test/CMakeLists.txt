@@ -13,6 +13,8 @@
 # List source files
 set(TEST_SOURCES
     test_main.cpp
+    UT_MTK_Surface_Lookup.cpp
+    UT_MTK_Contact_Standin.cpp
 	cl_MTK_Mesh.cpp
 	cl_MTK_Blocks.cpp
 	cl_MTK_Side_Set.cpp
@@ -77,4 +79,17 @@ if(MORIS_HAVE_PARALLEL_TESTS)
 		add_test(NAME ${MTK_PARALLEL_TEST} 
 			COMMAND ${MORIS_EXECUTE_COMMAND} -n ${PROCS} ${VALGRIND} ${VALGRIND_OPTIONS} $<TARGET_FILE:${MTK_TEST}>)
 	endforeach()
+endif()
+
+if(MORIS_HAVE_ARBORX AND MORIS_HAVE_PARALLEL_TESTS)
+    foreach(PROCS 1 2 4)
+        add_test(NAME MTK-contact-standin-${PROCS}-procs
+                 COMMAND ${MORIS_EXECUTE_COMMAND} -n ${PROCS} $<TARGET_FILE:${MTK_TEST}> "[contact_standin]")
+        set_tests_properties(MTK-contact-standin-${PROCS}-procs PROPERTIES TIMEOUT 60)
+    endforeach()
+    foreach(PROCS 2 4)
+        add_test(NAME MTK-contact-scenarios-${PROCS}-procs
+                 COMMAND ${MORIS_EXECUTE_COMMAND} -n ${PROCS} $<TARGET_FILE:${MTK_TEST}> "[contact_scenarios]")
+        set_tests_properties(MTK-contact-scenarios-${PROCS}-procs PROPERTIES TIMEOUT 60)
+    endforeach()
 endif()

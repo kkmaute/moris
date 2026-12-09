@@ -18,8 +18,14 @@
 #include "cl_Map.hpp"
 #include "fn_sum.hpp"
 
+namespace moris::sol
+{
+    class Dist_Vector;
+}
+
 namespace moris::MSI
 {
+    struct Dof_Dependency;
     class Pdof_Host;
     class Model_Solver_Interface;
     class Equation_Set;
@@ -287,6 +293,17 @@ namespace moris::MSI
          *
          */
         void initialize_pdof_host_list( Vector< Equation_Object* >& aListEqnObj );
+
+        void initialize_pdof_host_list(
+                Vector< Equation_Object* >&      aListEqnObj,
+                Vector< Dof_Dependency > const & aDependencies );
+
+        // Return interpolation-node coefficients from the current overlap vector.
+        // Rows are ordered by time level, then input node; columns by DOF type.
+        Matrix< DDRMat > get_nodal_dof_values(
+                Vector< moris_index > const & aNodeIndices,
+                Vector< Dof_Type > const &    aDofTypes,
+                sol::Dist_Vector&             aSolution ) const;
 
         //-----------------------------------------------------------------------------------------------------------
         /**

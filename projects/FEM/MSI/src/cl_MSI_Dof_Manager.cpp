@@ -8,16 +8,20 @@
  *
  */
 
+#include "cl_Map.hpp"
 #include "cl_MSI_Adof.hpp"
 #include "cl_MSI_Dof_Manager.hpp"
+#include "cl_MSI_Dof_Dependency.hpp"
+#include "cl_SOL_Dist_Vector.hpp"
 #include "cl_FEM_Node_Base.hpp"
 #include "cl_MSI_Equation_Set.hpp"
 #include "cl_MSI_Model_Solver_Interface.hpp"
 #include "cl_MSI_Pdof_Host.hpp"
 
+#include "cl_Communication_Tools.hpp"
 #include "fn_sort.hpp"
-
-extern moris::Comm_Manager gMorisComm;
+#include <algorithm>
+#include <iterator>
 
 namespace moris::MSI
 {
@@ -109,75 +113,52 @@ namespace moris::MSI
     void
     Dof_Manager::communicate_dof_types( Vector< enum Dof_Type >& aPdofTypeList )
     {
-        // Get processor size
-        int tSize = par_size();
-
-        // Get number of local dof types
-        sint tNumLocalDofTypes = aPdofTypeList.size();
-
-        // Get number of global dof types
-        sint tNumMaxGlobalDofTypes = sum_all( tNumLocalDofTypes );
-
-        if ( par_rank() == 0 )
+        // Marshal enums explicitly; communication belongs to the MORIS COM layer.
+        Matrix< DDUMat > tLocalTypes( aPdofTypeList.size(), 1 );
+        for ( uint tI = 0; tI < aPdofTypeList.size(); ++tI )
         {
-            // Set size of of pdof type list = number of global types
-            mPdofTypeList.resize( tNumMaxGlobalDofTypes );
+            tLocalTypes( tI ) = static_cast< uint >( aPdofTypeList( tI ) );
         }
 
-        // Create list containing the number of local dof types
-        Vector< sint > tNumLocalDofTypesList( tSize );
+        const uint       tGlobalCount = sum_all( static_cast< uint >( aPdofTypeList.size() ) );
+        Matrix< DDUMat > tUniqueTypes( 0, 1 );
 
-        // Insert number of local dof types into list containing the number of local dof types
-        MPI_Allgather( &tNumLocalDofTypes, 1, MPI_UNSIGNED, ( tNumLocalDofTypesList.data() ).data(), 1, MPI_UNSIGNED, MPI_COMM_WORLD );
-
-        // Create list containing the offsets of the local dof types in relation to processor 0
-        Vector< sint > tDofTypeOffset( tSize );
-
-        // Fill the list with the corresponding offsets
-        for ( int Ip = 1; Ip < tSize; ++Ip )
+        // Every rank takes the same collective path, including ranks with no types.
+        if ( tGlobalCount > 0 )
         {
-            tDofTypeOffset( Ip ) = tDofTypeOffset( Ip - 1 ) + tNumLocalDofTypesList( Ip - 1 );
+            Vector< Matrix< DDUMat > > tGatheredTypes;
+            gatherv_mats( tLocalTypes, tGatheredTypes );
+
+            if ( par_rank() == 0 )
+            {
+                Vector< uint > tUnion;
+                tUnion.reserve( tGlobalCount );
+                for ( const auto& tRankTypes : tGatheredTypes )
+                {
+                    for ( uint tI = 0; tI < tRankTypes.numel(); ++tI )
+                    {
+                        tUnion.push_back( tRankTypes( tI ) );
+                    }
+                }
+
+                // Preserve the existing ascending, duplicate-free DOF ordering.
+                std::sort( tUnion.begin(), tUnion.end() );
+                const auto tLast = std::unique( tUnion.begin(), tUnion.end() );
+                tUniqueTypes.set_size( std::distance( tUnion.begin(), tLast ), 1 );
+                for ( uint tI = 0; tI < tUniqueTypes.numel(); ++tI )
+                {
+                    tUniqueTypes( tI ) = tUnion( tI );
+                }
+            }
         }
 
-        // Assemble list containing all used dof types. Dof types are not unique
-        MPI_Gatherv(
-                ( ( aPdofTypeList.data() ).data() ),
-                tNumLocalDofTypes,
-                MPI_UNSIGNED,
-                ( mPdofTypeList.data() ).data(),
-                ( tNumLocalDofTypesList.data() ).data(),
-                ( tDofTypeOffset.data() ).data(),
-                MPI_UNSIGNED,
-                0,
-                MPI_COMM_WORLD );
-
-        // Temporary variable for mPdofTypeList size
-        uint tPdofTypeListSize;
-
-        if ( par_rank() == 0 )
+        broadcast_mat( tUniqueTypes );
+        mPdofTypeList.resize( tUniqueTypes.numel() );
+        for ( uint tI = 0; tI < tUniqueTypes.numel(); ++tI )
         {
-            // Sort this created list
-            std::sort( ( mPdofTypeList.data() ).data(), ( mPdofTypeList.data() ).data() + mPdofTypeList.size() );
-
-            // use std::unique and std::distance to create list containing all used dof types. This list is unique
-            auto last = std::unique( ( mPdofTypeList.data() ).data(), ( mPdofTypeList.data() ).data() + mPdofTypeList.size() );
-            auto pos  = std::distance( ( mPdofTypeList.data() ).data(), last );
-
-            mPdofTypeList.resize( pos );
-
-            tPdofTypeListSize = mPdofTypeList.size();
+            mPdofTypeList( tI ) = static_cast< Dof_Type >( tUniqueTypes( tI ) );
         }
-
-        // Bcast size of mPdofTypeList on processor 0
-        MPI_Bcast( &tPdofTypeListSize, 1, MPI_UNSIGNED, 0, MPI_COMM_WORLD );
-
-        // Resize mPdofTypeList on all processors
-        mPdofTypeList.resize( tPdofTypeListSize );
-
-        // Bcast unique mPdofTypeList to all processors
-        MPI_Bcast( ( mPdofTypeList.data() ).data(), mPdofTypeList.size(), MPI_UNSIGNED, 0, MPI_COMM_WORLD );
-
-        mTimePerDofType.set_size( tPdofTypeListSize, 1, 1 );
+        mTimePerDofType.set_size( mPdofTypeList.size(), 1, 1 );
     }
 
     //-----------------------------------------------------------------------------------------------------------
@@ -215,9 +196,25 @@ namespace moris::MSI
     void
     Dof_Manager::initialize_pdof_host_list( Vector< Equation_Object* >& aListEqnObj )
     {
+        this->initialize_pdof_host_list( aListEqnObj, {} );
+    }
+
+    void
+    Dof_Manager::initialize_pdof_host_list(
+            Vector< Equation_Object* >&      aListEqnObj,
+            Vector< Dof_Dependency > const & aDependencies )
+    {
         uint tNumUsedDofTypes = mPdofTypeList.size();
         uint tNumEquationObj  = aListEqnObj.size();
         uint tMaxNumPdofHosts = this->initialize_max_number_of_possible_pdof_hosts( aListEqnObj );
+
+        for ( auto const & tDependency : aDependencies )
+        {
+            MORIS_ERROR( tDependency.mNode != nullptr && tDependency.mNode->get_index() >= 0,
+                    "DOF dependency requires a valid interpolation node" );
+            tMaxNumPdofHosts = std::max( tMaxNumPdofHosts,
+                    static_cast< uint >( tDependency.mNode->get_index() ) + 1 );
+        }
 
         // reserve the maximal needed amount of memory for a temporary PdofHostList
         Vector< Pdof_Host* > tPdofHostList( tMaxNumPdofHosts, nullptr );
@@ -226,6 +223,25 @@ namespace moris::MSI
         for ( uint Ii = 0; Ii < tNumEquationObj; Ii++ )
         {
             aListEqnObj( Ii )->create_my_pdof_hosts( tNumUsedDofTypes, mPdofTypeMap, mTimePerDofType, tPdofHostList );
+        }
+
+        // Register unique node/type dependencies without constructing elements.
+        // Nodes already visited by an equation object reuse the same host.
+        for ( auto const & tDependency : aDependencies )
+        {
+            auto const tNodeIndex = tDependency.mNode->get_index();
+            auto*&     tHost      = tPdofHostList( tNodeIndex );
+            if ( tHost == nullptr )
+            {
+                tHost = new Pdof_Host( tNumUsedDofTypes, tDependency.mNode );
+            }
+            for ( auto const tType : tDependency.mDofTypes )
+            {
+                MORIS_ERROR( static_cast< uint >( tType ) < mPdofTypeMap.numel()
+                                     && mPdofTypeMap( static_cast< uint >( tType ) ) >= 0,
+                        "Additional DOF dependency type must be declared by an equation set" );
+                tHost->set_pdof_type( tType, mTimePerDofType, tNumUsedDofTypes, mPdofTypeMap );
+            }
         }
 
         // Determine number of Pdof Hosts
@@ -259,6 +275,86 @@ namespace moris::MSI
                 counter                  = counter + 1;
             }
         }
+    }
+
+    //-----------------------------------------------------------------------------------------------------------
+
+    Matrix< DDRMat >
+    Dof_Manager::get_nodal_dof_values(
+            Vector< moris_index > const & aNodeIndices,
+            Vector< Dof_Type > const &    aDofTypes,
+            sol::Dist_Vector&             aSolution ) const
+    {
+        if ( aNodeIndices.size() == 0 || aDofTypes.size() == 0 )
+        {
+            return Matrix< DDRMat >( 0, aDofTypes.size() );
+        }
+
+        moris::map< moris_index, Pdof_Host* > tHosts;
+        for ( auto* tHost : mPdofHostList )
+        {
+            moris_index const tNodeIndex = tHost->get_node_obj_ptr()->get_index();
+            if ( !tHosts.key_exists( tNodeIndex ) )
+            {
+                tHosts[ tNodeIndex ] = tHost;
+            }
+        }
+
+        uint                         tNumTimeLevels = 0;
+        Vector< Pdof const * >       tPdofs;
+        moris::map< moris_id, uint > tColumns;
+        for ( auto const tType : aDofTypes )
+        {
+            MORIS_ERROR( static_cast< uint >( tType ) < mPdofTypeMap.numel()
+                                 && mPdofTypeMap( static_cast< uint >( tType ) ) >= 0,
+                    "Requested nodal DOF type is not registered" );
+            auto const tTypeIndex = mPdofTypeMap( static_cast< uint >( tType ) );
+            uint const tLevels    = mTimePerDofType( tTypeIndex );
+            if ( tNumTimeLevels == 0 )
+            {
+                tNumTimeLevels = tLevels;
+            }
+            MORIS_ERROR( tLevels == tNumTimeLevels, "Nodal coefficient columns require matching time levels" );
+            for ( uint tITime = 0; tITime < tLevels; ++tITime )
+            {
+                for ( auto const tNodeIndex : aNodeIndices )
+                {
+                    MORIS_ERROR( tHosts.key_exists( tNodeIndex ), "Contact source node has no registered DOF host" );
+                    auto const & tList = tHosts.find( tNodeIndex )->get_pdof_hosts_pdof_list()( tTypeIndex );
+                    MORIS_ERROR( tITime < tList.size(), "Contact source displacement DOF is not registered" );
+                    Pdof const * tPdof = tList( tITime );
+                    tPdofs.push_back( tPdof );
+                    for ( uint tJ = 0; tJ < tPdof->mAdofIds.numel(); ++tJ )
+                    {
+                        tColumns[ tPdof->mAdofIds( tJ ) ] = 0;
+                    }
+                }
+            }
+        }
+        Matrix< DDSMat > tIds( tColumns.size(), 1 );
+        uint             tIColumn = 0;
+        for ( auto& tEntry : tColumns )
+        {
+            tEntry.second      = tIColumn;
+            tIds( tIColumn++ ) = tEntry.first;
+        }
+        Vector< Matrix< DDRMat > > tValues;
+        aSolution.extract_my_values( tIds.numel(), tIds, 0, tValues );
+        MORIS_ERROR( tValues.size() > 0, "Contact source solution values are unavailable" );
+        uint const       tRows = aNodeIndices.size() * tNumTimeLevels;
+        Matrix< DDRMat > tResult( tRows, aDofTypes.size(), 0.0 );
+        for ( uint tIType = 0; tIType < aDofTypes.size(); ++tIType )
+        {
+            for ( uint tIRow = 0; tIRow < tRows; ++tIRow )
+            {
+                Pdof const * tPdof = tPdofs( tIType * tRows + tIRow );
+                for ( uint tJ = 0; tJ < tPdof->mAdofIds.numel(); ++tJ )
+                {
+                    tResult( tIRow, tIType ) += tPdof->mTmatrix( tJ, 0 ) * tValues( 0 )( tColumns.at( tPdof->mAdofIds( tJ ) ) );
+                }
+            }
+        }
+        return tResult;
     }
 
     //-----------------------------------------------------------------------------------------------------------

@@ -63,6 +63,9 @@ namespace moris::fem
         // space parametric dimensions
         uint mNSpaceParamDim = 0;
 
+        // function pointer selecting the first spatial derivative kernel
+        void ( Field_Interpolator::*mD1Ndx1Func )() = nullptr;
+
         // parametric point where field is interpolated
         Matrix< DDRMat > mXi;
         Matrix< DDRMat > mTau;
@@ -128,6 +131,22 @@ namespace moris::fem
         Matrix< DDRMat > mGradt3;
 
         Matrix< DDRMat > mGradxt;
+
+        //------------------------------------------------------------------------------
+
+      private:
+        //------------------------------------------------------------------------------
+        // selection and implementation of first spatial derivative kernels
+
+        void select_d1n_dx1_kernel();
+
+        void eval_d1Ndx1_generic();
+
+        void eval_d1Ndx1_fixed_1d();
+
+        void eval_d1Ndx1_fixed_2d();
+
+        void eval_d1Ndx1_fixed_3d();
 
         //------------------------------------------------------------------------------
 

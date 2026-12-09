@@ -3388,7 +3388,8 @@ namespace moris::fem
             tJacRayInv = inv( tJacRay );
 
             // check for convergence
-            if ( tResRayNorm < tRayResRefNormTol * tRayResRefNorm )
+            // An exactly satisfied ray is converged even when its reference residual is zero.
+            if ( tResRayNorm <= tRayResRefNormTol * tRayResRefNorm )
             {
                 tNewtonConverged = true;
                 break;
@@ -3577,16 +3578,6 @@ namespace moris::fem
         Matrix< DDRMat > tRHS_uu( tSpaceDim, tNcols, 0.0 );
         Matrix< DDRMat > tRHS_uv( tSpaceDim, tNcols, 0.0 );
 
-        // Precompute outer products for eta derivatives
-        Matrix< DDRMat > etaduOuter   = detadu_vec * trans( detadu_vec );      // tNumDofs x tNumDofs
-        Matrix< DDRMat > etadvOuter   = detadv_vec * trans( detadv_vec );      // tNumDofs x tNumDofs
-        Matrix< DDRMat > zetaduOuter  = dzetadu_vec * trans( dzetadu_vec );    // tNumDofs x tNumDofs
-        Matrix< DDRMat > zetadvOuter  = dzetadv_vec * trans( dzetadv_vec );    // tNumDofs x tNumDofs
-        Matrix< DDRMat > etadu_zetadu = detadu_vec * trans( dzetadu_vec );     // tNumDofs x tNumDofs
-        Matrix< DDRMat > etadv_zetadv = detadv_vec * trans( dzetadv_vec );     // tNumDofs x tNumDofs
-        Matrix< DDRMat > etadu_zetadv = detadu_vec * trans( dzetadv_vec );     // tNumDofs x tNumDofs
-        Matrix< DDRMat > zetadu_etadv = dzetadu_vec * trans( detadv_vec );     // tNumDofs x tNumDofs
-
         // Vectorized RHS assembly: process all columns at once
         for ( uint tCol = 0; tCol < tNcols; ++tCol )
         {
@@ -3603,48 +3594,55 @@ namespace moris::fem
             real dzetadv_i = ( nEta > 1 ) ? dzetadv_vec( 0, i ) : 0.0;
             real dzetadv_j = ( nEta > 1 ) ? dzetadv_vec( 0, j ) : 0.0;
 
-            Matrix< DDRMat > H_uu = dyv_11 * ( detadu_i * detadu_j );
-            Matrix< DDRMat > H_vv = dyv_11 * ( detadv_i * detadv_j );
-            Matrix< DDRMat > H_uv = dyv_11 * ( detadu_i * detadv_j );
-
-            if ( nEta > 1 )
+            // Write each spatial component directly into the DOF-pair column.
+            // This preserves the temporary-vector arithmetic without constructing
+            // H_* and rhs_* matrices for every pair.
+            for ( uint tC = 0; tC < tSpaceDim; ++tC )
             {
-                H_uu += dyv_12 * ( detadu_i * dzetadu_j );
-                H_uu += dyv_21 * ( dzetadu_i * detadu_j );
-                H_uu += dyv_22 * ( dzetadu_i * dzetadu_j );
+                real tRhsUu = dyv_11( tC, 0 ) * ( detadu_i * detadu_j );
+                real tRhsVv = dyv_11( tC, 0 ) * ( detadv_i * detadv_j );
+                real tRhsUv = dyv_11( tC, 0 ) * ( detadu_i * detadv_j );
 
-                H_vv += dyv_12 * ( detadv_i * dzetadv_j );
-                H_vv += dyv_21 * ( dzetadv_i * detadv_j );
-                H_vv += dyv_22 * ( dzetadv_i * dzetadv_j );
+                if ( nEta > 1 )
+                {
+                    tRhsUu += dyv_12( tC, 0 ) * ( detadu_i * dzetadu_j );
+                    tRhsUu += dyv_21( tC, 0 ) * ( dzetadu_i * detadu_j );
+                    tRhsUu += dyv_22( tC, 0 ) * ( dzetadu_i * dzetadu_j );
 
-                H_uv += dyv_12 * ( detadu_i * dzetadv_j );
-                H_uv += dyv_21 * ( dzetadu_i * detadv_j );
-                H_uv += dyv_22 * ( dzetadu_i * dzetadv_j );
-            }
+                    tRhsVv += dyv_12( tC, 0 ) * ( detadv_i * dzetadv_j );
+                    tRhsVv += dyv_21( tC, 0 ) * ( dzetadv_i * detadv_j );
+                    tRhsVv += dyv_22( tC, 0 ) * ( dzetadv_i * dzetadv_j );
 
-            // rhs matrices are tSpaceDim x 1; we will assign into tRHS_* at column tCol
-            Matrix< DDRMat > rhs_uu = H_uu;
-            rhs_uu( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tGap * tLeaderdNormal2dU2( { 0, tSpaceDim - 1 }, { tColUU, tColUU } );
-            rhs_uu( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tLeaderdNormaldU( { 0, tSpaceDim - 1 }, { i, i } ) * tdGapdu( 0, j );
-            rhs_uu( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tLeaderdNormaldU( { 0, tSpaceDim - 1 }, { j, j } ) * tdGapdu( 0, i );
+                    tRhsUv += dyv_12( tC, 0 ) * ( detadu_i * dzetadv_j );
+                    tRhsUv += dyv_21( tC, 0 ) * ( dzetadu_i * detadv_j );
+                    tRhsUv += dyv_22( tC, 0 ) * ( dzetadu_i * dzetadv_j );
+                }
 
-            Matrix< DDRMat > rhs_vv = H_vv;
-            rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi1dv( { 0, tSpaceDim - 1 }, { j, j } ) * detadv_i;
-            if ( nEta > 1 ) rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi2dv( { 0, tSpaceDim - 1 }, { j, j } ) * dzetadv_i;
-            rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi1dv( { 0, tSpaceDim - 1 }, { i, i } ) * detadv_j;
-            if ( nEta > 1 ) rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi2dv( { 0, tSpaceDim - 1 }, { i, i } ) * dzetadv_j;
+                tRhsUu -= tGap * tLeaderdNormal2dU2( tC, tColUU );
+                tRhsUu -= tLeaderdNormaldU( tC, i ) * tdGapdu( 0, j );
+                tRhsUu -= tLeaderdNormaldU( tC, j ) * tdGapdu( 0, i );
 
-            Matrix< DDRMat > rhs_uv = H_uv;
-            rhs_uv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tLeaderdNormaldU( { 0, tSpaceDim - 1 }, { i, i } ) * tdGapdv( 0, j );
-            rhs_uv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi1dv( { 0, tSpaceDim - 1 }, { j, j } ) * detadu_i;
-            if ( nEta > 1 ) rhs_uv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi2dv( { 0, tSpaceDim - 1 }, { j, j } ) * dzetadu_i;
+                tRhsVv -= dR2xi1dv( tC, j ) * detadv_i;
+                if ( nEta > 1 )
+                {
+                    tRhsVv -= dR2xi2dv( tC, j ) * dzetadv_i;
+                }
+                tRhsVv -= dR2xi1dv( tC, i ) * detadv_j;
+                if ( nEta > 1 )
+                {
+                    tRhsVv -= dR2xi2dv( tC, i ) * dzetadv_j;
+                }
 
-            // Assign into RHS matrices using scalar writes to avoid subview/moris::Matrix mismatch
-            for ( uint c = 0; c < tSpaceDim; ++c )
-            {
-                tRHS_uu( c, tCol ) = rhs_uu( c, 0 );
-                tRHS_vv( c, tCol ) = rhs_vv( c, 0 );
-                tRHS_uv( c, tCol ) = rhs_uv( c, 0 );
+                tRhsUv -= tLeaderdNormaldU( tC, i ) * tdGapdv( 0, j );
+                tRhsUv -= dR2xi1dv( tC, j ) * detadu_i;
+                if ( nEta > 1 )
+                {
+                    tRhsUv -= dR2xi2dv( tC, j ) * dzetadu_i;
+                }
+
+                tRHS_uu( tC, tCol ) = tRhsUu;
+                tRHS_vv( tC, tCol ) = tRhsVv;
+                tRHS_uv( tC, tCol ) = tRhsUv;
             }
         }
 
@@ -6121,7 +6119,6 @@ namespace moris::fem
                 "GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry - deformed normal has zero magnitude." );
             tNtildeOm12    = 1.0 / std::sqrt( tNtildeSquared );
 
-
             aLeaderNormal = tNtildeOm12 * tLeaderNormalTilde;
         }
         else
@@ -6265,7 +6262,19 @@ namespace moris::fem
             }
             else
             {
-                // generalized branch (3D or higher) -- existing implementation
+                // 3D normal Hessian.
+                // Factors shared by all DOF pairs at this integration point.
+                const real       tInvNorm3 = 1.0 / ( tGamma * tNormN );
+                const real       tInvNorm5 = tInvNorm3 / tGamma;
+                Matrix< DDRMat > tNormalDotDngpt( 1, tNumDofs, 0.0 );
+                for ( uint tIDof = 0; tIDof < tNumDofs; ++tIDof )
+                {
+                    for ( uint tC = 0; tC < tSD; ++tC )
+                    {
+                        tNormalDotDngpt( 0, tIDof ) += tLeaderNormalTilde( tC, 0 ) * dngpt( tC, tIDof );
+                    }
+                }
+
                 for ( uint a = 0; a < tNumNodes; ++a )
                 {
                     for ( uint dir_a = 0; dir_a < tSD; ++dir_a )
@@ -6298,31 +6307,20 @@ namespace moris::fem
                                 }
                                 const Matrix< DDRMat > termPn = Pn * d2Ntilde;
 
+                                const real tDotNa = tNormalDotDngpt( 0, col_a );
+                                const real tDotNb = tNormalDotDngpt( 0, col_b );
+                                real       tDotAB = 0.0;
+                                for ( uint tC = 0; tC < tSD; ++tC )
+                                {
+                                    tDotAB += dngpt( tC, col_a ) * dngpt( tC, col_b );
+                                }
+                                const real tAlpha = 3.0 * tInvNorm5 * tDotNa * tDotNb - tInvNorm3 * tDotAB;
+
                                 Matrix< DDRMat > Qvec( tSD, 1, 0.0 );
                                 for ( uint c = 0; c < tSD; ++c )
                                 {
-                                    for ( uint aa = 0; aa < tSD; ++aa )
-                                    {
-                                        for ( uint bb = 0; bb < tSD; ++bb )
-                                        {
-                                            real kronDelta_c_aa  = ( c == aa ) ? 1.0 : 0.0;
-                                            real kronDelta_c_bb  = ( c == bb ) ? 1.0 : 0.0;
-                                            real kronDelta_aa_bb = ( aa == bb ) ? 1.0 : 0.0;
-
-                                            real term1 = -( kronDelta_c_aa * tLeaderNormalTilde( bb, 0 )
-                                                                 + kronDelta_c_bb * tLeaderNormalTilde( aa, 0 )
-                                                                 + tLeaderNormalTilde( c, 0 ) * kronDelta_aa_bb )
-                                                       / std::pow( tGamma, 1.5 );
-
-                                            real term2 = 3.0 * tLeaderNormalTilde( c, 0 )
-                                                       * tLeaderNormalTilde( aa, 0 )
-                                                       * tLeaderNormalTilde( bb, 0 )
-                                                       / std::pow( tGamma, 2.5 );
-
-                                            real vv = term1 + term2;
-                                            Qvec( c, 0 ) += vv * dngpt( aa, col_a ) * dngpt( bb, col_b );
-                                        }
-                                    }
+                                    Qvec( c, 0 ) = tAlpha * tLeaderNormalTilde( c, 0 )
+                                                 - tInvNorm3 * ( tDotNb * dngpt( c, col_a ) + tDotNa * dngpt( c, col_b ) );
                                 }
 
                                 for ( uint k = 0; k < tSD; ++k )

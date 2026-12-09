@@ -645,7 +645,7 @@ namespace moris::hmr
 
                     // Checking if user defined processor dimensions matches mesh dimensions, N.
                     MORIS_ERROR(
-                            mProcessorDimensions.max() == N,
+                            mProcessorDimensions.size() == N,
                             "hmr::Background_Mesh::decompose_mesh() - "
                             "User defined processor grid dimensions incompatible with mesh dimensions." );
 

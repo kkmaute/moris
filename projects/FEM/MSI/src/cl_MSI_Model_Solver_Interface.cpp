@@ -99,7 +99,15 @@ namespace moris::MSI
             mEquationSets( Ik )->set_model_solver_interface( this );
         }
 
-        mDofMgn.initialize_pdof_host_list( mEquationObjectList );
+        if ( mEquationModel != nullptr )
+        {
+            Vector< Dof_Dependency > tDependencies = mEquationModel->get_dof_dependencies();
+            mDofMgn.initialize_pdof_host_list( mEquationObjectList, tDependencies );
+        }
+        else
+        {
+            mDofMgn.initialize_pdof_host_list( mEquationObjectList );
+        }
 
         // create adofs
         mDofMgn.create_adofs();
@@ -128,6 +136,8 @@ namespace moris::MSI
             this->msi_checker();
         }
     }
+
+    //------------------------------------------------------------------------------
 
     //------------------------------------------------------------------------------
 

@@ -16,7 +16,7 @@
 //            armadillo configuration variables need to be defined before armadillo
 //            is included
 #define ARMA_ALLOW_FAKE_GCC
-#define ARMA_MAT_PREALLOC 3
+#define ARMA_MAT_PREALLOC 16
 #define ARMA_USE_BLAS
 #define ARMA_USE_LAPACK
 #define ARMA_USE_CXX11

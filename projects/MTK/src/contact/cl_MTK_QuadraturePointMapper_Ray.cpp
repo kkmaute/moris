@@ -93,45 +93,26 @@ namespace moris::mtk
 
         MappingResult tMappingResult( aSourceMeshIndex, tDim, tTotalNumPoints );
 
+        // Copy facet normals once per mapping call, using the current surface state.
+        Matrix< DDRMat > const tNormals          = tSurfaceMesh.get_facet_normals();
+        Matrix< DDRMat > const tReferenceNormals = tReferenceSurfaceMesh.get_facet_normals();
+
         for ( moris_index iCell = 0; iCell < static_cast< moris_index >( tNumCells ); iCell++ )
-        {    // Kurt should be const & and no vertex normals
+        {
             Matrix< DDRMat > const tVertexCoordinates      = tSurfaceMesh.get_vertex_coordinates_of_cell( iCell );
-            Matrix< DDRMat > const tVertexNormals          = tSurfaceMesh.get_vertex_normals_of_cell( iCell );
-            Matrix< DDRMat > const tReferenceVertexNormals = tReferenceSurfaceMesh.get_vertex_normals_of_cell( iCell );
-            Matrix< DDRMat > const tNormals                = tSurfaceMesh.get_facet_normals();
-            Matrix< DDRMat > const tReferenceNormals       = tReferenceSurfaceMesh.get_facet_normals();
-            moris_index            tGlobalSourceCellIndex  = tSurfaceMesh.get_global_cell_index( iCell );
+            [[maybe_unused]] moris_index tGlobalSourceCellIndex  = tSurfaceMesh.get_global_cell_index( iCell );
             const Side_Set        *tSideSet                = get_side_sets()( aSourceMeshIndex );
-            const mtk::Cluster    *tCluster                = nullptr;
+            moris_index const            tClusterIndex           = tSurfaceMesh.get_cluster_of_cell( iCell );
+            const mtk::Cluster          *tCluster                = tSideSet->get_clusters_by_index( tClusterIndex );
+            MORIS_ASSERT( tCluster != nullptr,
+                    "QuadraturePointMapper_Ray::initialize_source_points - source cluster lookup failed" );
 
-            // Find the cluster in which the examined cell (tGlobalSourceCellIndex) belongs
-            for ( uint iCluster = 0; iCluster < tSideSet->get_num_clusters_on_set(); ++iCluster )
-            {
-                const mtk::Cluster *tCandidateCluster = tSideSet->get_clusters_by_index( iCluster );
-                auto                tPrimaryCells     = tCandidateCluster->get_primary_cells_in_cluster( mtk::Leader_Follower::LEADER );
-                for ( uint i = 0; i < tPrimaryCells.size(); ++i )
-                {
-                    if ( tPrimaryCells( i )->get_index() == tGlobalSourceCellIndex )
-                    {
-                        tCluster = tCandidateCluster;
-                        break;
-                    }
-                }
-                if ( tCluster ) break;
-            }
-
-            // Get the local index of the cell within the cluster
-            moris_index tSourceCellLocalIndex = -1;
-            auto        numPrimaryCells       = tCluster->get_num_primary_cells();
-            for ( uint i = 0; i < numPrimaryCells; ++i )
-            {
-                Vector< moris::mtk::Cell const * > const &tPrimaryCellsInCluster = tCluster->get_primary_cells_in_cluster( mtk::Leader_Follower::LEADER );
-                if ( tPrimaryCellsInCluster( i )->get_index() == tGlobalSourceCellIndex )
-                {
-                    tSourceCellLocalIndex = i;
-                    break;
-                }
-            }
+            // Reference IG membership is cached with the surface topology.
+            moris_index const tSourceCellLocalIndex = tSurfaceMesh.get_cluster_local_cell_index( iCell );
+            MORIS_ASSERT( tSourceCellLocalIndex >= 0
+                                  && tSourceCellLocalIndex < (moris_index)tCluster->get_num_primary_cells()
+                                  && tCluster->get_primary_cells_in_cluster()( tSourceCellLocalIndex )->get_index() == tGlobalSourceCellIndex,
+                    "QuadraturePointMapper_Ray::initialize_source_points - cached source membership is invalid" );
 
             Matrix< DDRMat > tSourceLocalCoordinates = tCluster->get_cell_local_coords_on_side_wrt_interp_cell( tSourceCellLocalIndex );
 
@@ -177,6 +158,19 @@ namespace moris::mtk
             tFieldSpaceInterpolator.set_space_coeff( tIPElementDisplacements );     // Node physical coordinates
             tFieldSpaceInterpolator.set_space_param_coeff( tIPElementVertices );    // Node parametric coordinates
 
+            // Build a Lagrange interpolator along the Source local coordinates on the side
+            Interpolation_Rule tFacetInterpRule(
+                    tSideSet->get_integration_cell_geometry_type(),
+                    Interpolation_Type::LAGRANGE,
+                    Interpolation_Order::LINEAR,
+                    Interpolation_Type::UNDEFINED,
+                    Interpolation_Order::UNDEFINED );
+
+            Space_Interpolator tFacetInterpolator( tFacetInterpRule );
+
+            // tSourceLocalCoordinates has rows = nodes, cols = parametric dims; transpose to (dim x nNodes)
+            Matrix< DDRMat > tSourceLocalCoordsTrans = trans( tSourceLocalCoordinates );
+            tFacetInterpolator.set_space_param_coeff( tSourceLocalCoordsTrans );
 
             moris_index const tStartIndex = iCell * tNumRaysPerCell;
             for ( uint iPoint = 0; iPoint < tNumRaysPerCell; iPoint++ )
@@ -189,19 +183,6 @@ namespace moris::mtk
 
                 Matrix< DDRMat > tSourceEtagp = aParametricCoordinates.get_column( iPoint );
 
-                // Build a Lagrange interpolator along the Source local coordinates on the side
-                Interpolation_Rule tFacetInterpRule(
-                        tSideSet->get_integration_cell_geometry_type(),
-                        Interpolation_Type::LAGRANGE,
-                        Interpolation_Order::LINEAR,
-                        Interpolation_Type::UNDEFINED,
-                        Interpolation_Order::UNDEFINED );
-
-                Space_Interpolator tFacetInterpolator( tFacetInterpRule );
-
-                // tSourceLocalCoordinates has rows = nodes, cols = parametric dims; transpose to (dim x nNodes)
-                Matrix< DDRMat > tSourceLocalCoordsTrans = trans( tSourceLocalCoordinates );
-                tFacetInterpolator.set_space_param_coeff( tSourceLocalCoordsTrans );
                 if ( tSideSet->get_integration_cell_geometry_type() == Geometry_Type::TRI )
                 {
                     assert_param_in_bounds_simplex( tSourceEtagp, "QuadraturePointMapper_Ray::source_eta" );
@@ -216,13 +197,19 @@ namespace moris::mtk
                 Matrix< DDRMat > tSourceNRsgp = trans( tFacetInterpolator.NXi() );
                 Matrix< DDRMat > tSourceRsgp  = tSourceLocalCoordsTrans * tSourceNRsgp;
 
-                if ( tSourceRsgp.n_rows() == 2 )
+                switch ( tIPElement.get_geometry_type() )
                 {
-                    assert_param_in_bounds_box( tSourceRsgp, "QuadraturePointMapper_Ray::source_rs_interp (box)" );
-                }
-                else if ( tSourceRsgp.n_rows() == 3 )
-                {
-                    assert_param_in_bounds_simplex( tSourceRsgp, "QuadraturePointMapper_Ray::source_rs_interp (simplex)" );
+                    case Geometry_Type::QUAD:
+                        assert_param_in_bounds_box( tSourceRsgp, "source_rs_interp" );
+                        break;
+
+                    case Geometry_Type::TRI:
+                        assert_param_in_bounds_simplex( tSourceRsgp, "source_rs_interp" );
+                        break;
+
+                    // HEX and TET require extending the helpers to check all coordinates.
+                    default:
+                        break;
                 }
 
 
