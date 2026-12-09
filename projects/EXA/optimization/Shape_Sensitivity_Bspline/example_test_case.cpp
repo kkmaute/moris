@@ -228,21 +228,23 @@ TEST_CASE( "Shape_Sensitivity_Bspline_3D",
 
     if ( par_size() == 1 )
     {
-        uint tGeoModel = 0;
         // loop over all test configurations
-        for ( auto& tSetup : tConfigurations )
+        for ( uint iSetup = 0; iSetup < tConfigurations.size(); ++iSetup )
         {
-            // assign global variable for geometry key
-            tGeometrySetup = std::make_shared< Vector< std::string > >( tSetup );
+            DYNAMIC_SECTION( "3D geometry configuration " << iSetup )
+            {
+                // assign global variable for geometry key
+                tGeometrySetup = std::make_shared< Vector< std::string > >( tConfigurations( iSetup ) );
 
-            // call to performance manager main interface
-            int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
+                // call to performance manager main interface
+                int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
-            // catch test statements should follow
-            REQUIRE( tRet == 0 );
+                // catch test statements should follow
+                REQUIRE( tRet == 0 );
 
-            // check results
-            check_results( tGeoModel++, "shape_opt_test_3D.hdf5" );
+                // check results
+                check_results( iSetup, "shape_opt_test_3D.hdf5" );
+            }
         }
     }
 }
