@@ -393,11 +393,13 @@ namespace moris::opt
             MORIS_ERROR( mUpperBounds.max() != MORIS_REAL_MAX, "Restart upper bound is MORIS_REAL_MAX" );
             MORIS_ERROR( mLowerBounds.max() != MORIS_REAL_MAX, "Restart lower bound is MORIS_REAL_MAX" );
         }
-
-        // Copy restart vectors on member variables
-        mADVs        = tRestartADVs;
-        mUpperBounds = tRestartUpperBounds;
-        mLowerBounds = tRestartLowerBounds;
+        else
+        {
+            // Copy restart vectors on member variables
+            mADVs        = tRestartADVs;
+            mUpperBounds = tRestartUpperBounds;
+            mLowerBounds = tRestartLowerBounds;
+        }
 
         mRestartFile = "";
     }
