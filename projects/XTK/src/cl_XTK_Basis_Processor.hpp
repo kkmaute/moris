@@ -517,6 +517,11 @@ namespace moris::xtk
                 Vector< Vector< moris_id > >&        tSendFollowerToLeaderBasisOwners,
                 Vector< Vector< real > >&            tSendFollowerToLeaderBasisWeights,
                 Vector< Vector< moris_id > >&        tSendFollowerToLeaderOffset,
+                Vector< Vector< moris_id > >&        tSendFollowerToLeaderNumerators,
+                Vector< Vector< moris_id > >&        tSendFollowerToLeaderNumeratorOffset,
+                Vector< Vector< moris_id > >&        tSendFollowerToLeaderDenominators,
+                Vector< Vector< moris_id > >&        tSendFollowerToLeaderDenominatorOffset,
+                Vector< Vector< real > >&        tSendFollowerToLeaderWeightsPerBasisIds,
                 Vector< Vector< moris_id > > const & aReceivedBasisIds );
 
         //-----------------------------------------------------------------------------------
@@ -538,6 +543,11 @@ namespace moris::xtk
                 Vector< Vector< moris_id > > const & tReceivedFollowerToLeaderBasisOwners,
                 Vector< Vector< real > > const &     tReceivedFollowerToLeaderBasisWeights,
                 Vector< Vector< moris_id > > const & tSendFollowerToLeaderOffset,
+                Vector< Vector< moris_index > > const & tReceivedFollowerToLeaderBasisNumerators,
+                Vector< Vector< moris_index > > const & tReceivedFollowerToLeaderBasisNumeratorOffset,
+                Vector< Vector< moris_index > > const & tReceivedFollowerToLeaderBasisDenominators,
+                Vector< Vector< moris_index > > const & tReceivedFollowerToLeaderBasisDenominatorOffset,
+                Vector< Vector< real > > const & tReceivedFollowerToLeaderBasisWeightsPerBasisIds,
                 Vector< Vector< moris_id > > const & tBasisIndexToProcs );
 
         //-----------------------------------------------------------------------------------

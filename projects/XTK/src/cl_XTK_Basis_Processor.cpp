@@ -1525,12 +1525,12 @@
          uint tLoopCounter = 0;
  
          // until all SPGs are aggregated run the graph algorithm to generate aggregates
-         while ( this->determine_stopping_criteria() and tLoopCounter++ < 100)
+         while ( this->determine_stopping_criteria() and tLoopCounter++ < 500)
          {
              // make sure the code does not get stuck in an infinite while-loop here
              // FIXME: a smarter stopping criteria would be good, this is only a temporary fix to the problem
              MORIS_ERROR(
-                     tLoopCounter++ < 400,
+                     tLoopCounter++ < 1000,
                      "Basis_Processor::construct_cell_aggregates() - "
                      "Could not find root B-spline element to extend basis functions from within 100 search iterations." );
  
@@ -2800,13 +2800,23 @@
          Vector< Vector< moris_id > > tSendFollowerToLeaderBasisIds;
          Vector< Vector< moris_id > > tSendFollowerToLeaderBasisOwners;
          Vector< Vector< moris_id > > tSendFollowerToLeaderOffset;
- 
+         Vector< Vector< moris_id > > tSendFollowerToLeaderNumerators;
+         Vector< Vector< moris_id > > tSendFollowerToLeaderNumeratorOffset;
+         Vector< Vector< moris_id > > tSendFollowerToLeaderDenominators;
+         Vector< Vector< moris_id > > tSendFollowerToLeaderDenominatorOffset;
+         Vector< Vector< real > > tSendFollowerToLeaderWeightsPerBasisIds; // uses same offset as tSendFollowerToLeaderWeights
+
          // answer requests from other procs
          this->prepare_answers_for_follower_shared_basis( aMeshIndex,
                  tSendFollowerToLeaderBasisIds,
                  tSendFollowerToLeaderBasisOwners,
                  tSendFollowerToLeaderBasisWeights,
                  tSendFollowerToLeaderOffset,
+                 tSendFollowerToLeaderNumerators,
+                 tSendFollowerToLeaderNumeratorOffset,
+                 tSendFollowerToLeaderDenominators,
+                 tSendFollowerToLeaderDenominatorOffset,
+                 tSendFollowerToLeaderWeightsPerBasisIds,
                  tReceivedBasisIds );
  
  
@@ -2822,24 +2832,46 @@
          Vector< Vector< moris_id > > tReceivedFollowerToLeaderBasisOwners;
          Vector< Vector< real > >     tReceivedFollowerToLeaderBasisWeights;
          Vector< Vector< moris_id > > tReceivedFollowerToLeaderOffset;
+         Vector< Vector< moris_id > > tReceivedFollowerToLeaderNumerators;
+         Vector< Vector< moris_id > > tReceivedFollowerToLeaderNumeratorOffset;
+         Vector< Vector< moris_id > > tReceivedFollowerToLeaderDenominators;
+         Vector< Vector< moris_id > > tReceivedFollowerToLeaderDenominatorOffset;
+         Vector< Vector< real > > tReceivedFollowerToLeaderWeightsPerBasisIds; // uses same offset as tSendFollowerToLeaderWeights
+
  
          // communicate answers
          moris::communicate_vectors( tCommCell, tSendFollowerToLeaderBasisIds, tReceivedFollowerToLeaderBasisIds );
          moris::communicate_vectors( tCommCell, tSendFollowerToLeaderBasisOwners, tReceivedFollowerToLeaderBasisOwners );
          moris::communicate_vectors( tCommCell, tSendFollowerToLeaderBasisWeights, tReceivedFollowerToLeaderBasisWeights );
          moris::communicate_vectors( tCommCell, tSendFollowerToLeaderOffset, tReceivedFollowerToLeaderOffset );
+         moris::communicate_vectors( tCommCell, tSendFollowerToLeaderNumerators, tReceivedFollowerToLeaderNumerators );
+         moris::communicate_vectors( tCommCell, tSendFollowerToLeaderNumeratorOffset, tReceivedFollowerToLeaderNumeratorOffset );
+         moris::communicate_vectors( tCommCell, tSendFollowerToLeaderDenominators, tReceivedFollowerToLeaderDenominators );
+         moris::communicate_vectors( tCommCell, tSendFollowerToLeaderDenominatorOffset, tReceivedFollowerToLeaderDenominatorOffset );
+         moris::communicate_vectors( tCommCell, tSendFollowerToLeaderWeightsPerBasisIds, tReceivedFollowerToLeaderWeightsPerBasisIds );
  
          // clear unused memory
          tSendFollowerToLeaderBasisWeights.clear();
          tSendFollowerToLeaderBasisIds.clear();
          tSendFollowerToLeaderBasisOwners.clear();
          tSendFollowerToLeaderOffset.clear();
+         tSendFollowerToLeaderNumerators.clear();
+         tSendFollowerToLeaderNumeratorOffset.clear();
+         tSendFollowerToLeaderDenominators.clear();
+         tSendFollowerToLeaderDenominatorOffset.clear();
+         tSendFollowerToLeaderWeightsPerBasisIds.clear();
  
          // clear unused capacity
          shrink_to_fit_all( tSendFollowerToLeaderBasisWeights );
+         shrink_to_fit_all( tSendFollowerToLeaderWeightsPerBasisIds );
          tSendFollowerToLeaderBasisIds.shrink_to_fit();
          tSendFollowerToLeaderBasisOwners.shrink_to_fit();
          tSendFollowerToLeaderOffset.shrink_to_fit();
+         tSendFollowerToLeaderNumerators.shrink_to_fit();
+         tSendFollowerToLeaderNumeratorOffset.shrink_to_fit();
+         tSendFollowerToLeaderDenominators.shrink_to_fit();
+         tSendFollowerToLeaderDenominatorOffset.shrink_to_fit();
+
  
          /* ---------------------------------------------------------------------------------------- */
          /* Step 4: Use answers to assign IDs to non-owned entities */
@@ -2849,6 +2881,11 @@
                  tReceivedFollowerToLeaderBasisOwners,
                  tReceivedFollowerToLeaderBasisWeights,
                  tReceivedFollowerToLeaderOffset,
+                 tReceivedFollowerToLeaderNumerators,
+                 tReceivedFollowerToLeaderNumeratorOffset,
+                 tReceivedFollowerToLeaderDenominators,
+                 tReceivedFollowerToLeaderDenominatorOffset,
+                 tReceivedFollowerToLeaderWeightsPerBasisIds,
                  tBasisIndexToProcs );
      }
  
@@ -2972,6 +3009,11 @@
              Vector< Vector< moris_id > >&                                           aSendFollowerToLeaderBasisOwners,
              Vector< Vector< real > >&                                               aSendFollowerToLeaderBasisWeights,
              Vector< Vector< moris_id > >&                                           aSendFollowerToLeaderBasisOffset,
+             Vector< Vector< moris_id > >&                                           aSendFollowerToLeaderBasisNumerators,
+             Vector< Vector< moris_id > >&                                           aSendFollowerToLeaderBasisNumeratorOffset,
+             Vector< Vector< moris_id > >&                                           aSendFollowerToLeaderBasisDenominators,
+             Vector< Vector< moris_id > >&                                           aSendFollowerToLeaderBasisDenominatorOffset,
+             Vector< Vector< real > >&                                           aSendFollowerToLeaderBasisWeightsPerBasisIds,
              Vector< Vector< moris_id > > const &                                    aReceivedBasisIds )
      {
          // get a pointer or reference to required data for readability
@@ -2980,12 +3022,19 @@
          Matrix< IndexMat > const &        tLocalToGlobalBasisMap = tEnrichedInterpMesh->get_enriched_coefficient_local_to_global_map( aMeshIndex );
          Matrix< IdMat > const &           tCommTable             = mXTKModelPtr->mCutIntegrationMesh->get_communication_table();
          uint                              tCommTableSize         = tCommTable.numel();
- 
+         const Bspline_Mesh_Info*          tBsplineMeshInfo       = mXTKModelPtr->mEnrichment->mBsplineMeshInfos( aMeshIndex );
+         Vector< Subphase_Group* > const & tSPGs                  = tBsplineMeshInfo->mSubphaseGroups;
+
          // initialize array of answers
          aSendFollowerToLeaderBasisIds.resize( tCommTableSize );
          aSendFollowerToLeaderBasisOwners.resize( tCommTableSize );
          aSendFollowerToLeaderBasisWeights.resize( tCommTableSize );
          aSendFollowerToLeaderBasisOffset.resize( tCommTableSize );
+         aSendFollowerToLeaderBasisNumerators.resize( tCommTableSize );
+         aSendFollowerToLeaderBasisNumeratorOffset.resize( tCommTableSize );
+         aSendFollowerToLeaderBasisDenominators.resize( tCommTableSize );
+         aSendFollowerToLeaderBasisDenominatorOffset.resize( tCommTableSize );
+         aSendFollowerToLeaderBasisWeightsPerBasisIds.resize( tCommTableSize );
  
          // check that the received data is complete
          MORIS_ASSERT(
@@ -3003,17 +3052,63 @@
              aSendFollowerToLeaderBasisOwners( iProc ).reserve( tNumReceivedReqs * 4 );
              aSendFollowerToLeaderBasisWeights( iProc ).reserve( tNumReceivedReqs * 4 );
              aSendFollowerToLeaderBasisOffset( iProc ).reserve( tNumReceivedReqs * 4 );
+
+             aSendFollowerToLeaderBasisNumerators( iProc ).reserve( tNumReceivedReqs * 8 );
+             aSendFollowerToLeaderBasisNumeratorOffset( iProc ).reserve( tNumReceivedReqs * 8 );
+             aSendFollowerToLeaderBasisDenominators( iProc ).reserve( tNumReceivedReqs * 8 );
+             aSendFollowerToLeaderBasisDenominatorOffset( iProc ).reserve( tNumReceivedReqs * 8 );
+
+             aSendFollowerToLeaderBasisWeightsPerBasisIds( iProc ).reserve( tNumReceivedReqs * 4 );
  
              aSendFollowerToLeaderBasisOffset( iProc ).push_back( 0 );
+             aSendFollowerToLeaderBasisNumeratorOffset( iProc ).push_back( 0 );
+             aSendFollowerToLeaderBasisDenominatorOffset( iProc ).push_back( 0 );
  
              uint tNumBasis = 0;
+             uint tNumBasisNumerators = 0;
+             uint tNumBasisDenominators = 0;
              // iterate through SPs for which the IDs are requested
              for ( uint iBasisOrd = 0; iBasisOrd < tNumReceivedReqs; iBasisOrd++ )
              {
                  // get the ID and index of the received SP
                  moris_id tBasisId    = aReceivedBasisIds( iProc )( iBasisOrd );
                  moris_id tBasisIndex = tEnrichedInterpMesh->get_enr_basis_index_from_enr_basis_id( aMeshIndex, tBasisId );
- 
+                 
+                 // loop over the vector of numerator and denominator indices to find corresponding SPG IDs
+                 Vector< moris_id > tNumeratorIds = tBasisData.mFollowerToLeaderBasisWeightNumerators( tBasisIndex ).size( ); 
+                 Vector< moris_id > tDenominatorIds = tBasisData.mFollowerToLeaderBasisWeightDenominators( tBasisIndex ).size( );
+
+                 for ( uint iNum = 0; iNum < tBasisData.mFollowerToLeaderBasisWeightNumerators( tBasisIndex ).size(); iNum++ )
+                 {
+                     moris_index tNumeratorSPGIndex = tBasisData.mFollowerToLeaderBasisWeightNumerators( tBasisIndex )( iNum );
+                     moris_id tNumeratorSPGId = tSPGs( tNumeratorSPGIndex )->get_id();
+                     tNumeratorIds( iNum ) = tNumeratorSPGId;
+                 }
+
+                 for ( uint iDen = 0; iDen < tBasisData.mFollowerToLeaderBasisWeightDenominators( tBasisIndex ).size(); iDen++ )
+                 {
+                     moris_index tDenominatorSPGIndex = tBasisData.mFollowerToLeaderBasisWeightDenominators( tBasisIndex )( iDen );
+                     moris_id tDenominatorSPGId = tSPGs( tDenominatorSPGIndex )->get_id();
+                     tDenominatorIds( iDen ) = tDenominatorSPGId;
+                 }
+
+                 // insert at the end of the vector of numerator IDs
+                 aSendFollowerToLeaderBasisNumerators( iProc )
+                         .insert( aSendFollowerToLeaderBasisNumerators( iProc ).size(),    //
+                                 tNumeratorIds.begin(),
+                                 tNumeratorIds.end() );
+
+                 tNumBasisNumerators += tBasisData.mFollowerToLeaderBasisWeightNumerators( tBasisIndex ).size();
+                 aSendFollowerToLeaderBasisNumeratorOffset( iProc ).push_back( tNumBasisNumerators );
+
+                // insert at the end of the vector of denominator IDs
+                aSendFollowerToLeaderBasisDenominators( iProc )
+                            .insert( aSendFollowerToLeaderBasisDenominators( iProc ).size(),    //
+                                    tDenominatorIds.begin(),
+                                    tDenominatorIds.end() );
+                tNumBasisDenominators += tBasisData.mFollowerToLeaderBasisWeightDenominators( tBasisIndex ).size();
+                aSendFollowerToLeaderBasisDenominatorOffset( iProc ).push_back( tNumBasisDenominators );
+
                  // insert at the end of the vector of IDs
                  aSendFollowerToLeaderBasisIds( iProc )
                          .insert( aSendFollowerToLeaderBasisIds( iProc ).size(),    //
@@ -3029,7 +3124,12 @@
                          .insert( aSendFollowerToLeaderBasisWeights( iProc ).size(),    //
                                  tBasisData.mFollowerToLeaderBasisWeights( tBasisIndex ).begin(),
                                  tBasisData.mFollowerToLeaderBasisWeights( tBasisIndex ).end() );
- 
+
+                 aSendFollowerToLeaderBasisWeightsPerBasisIds( iProc )
+                         .insert( aSendFollowerToLeaderBasisWeightsPerBasisIds( iProc ).size(),    //
+                                 tBasisData.mFollowerToLeaderBasisWeightsWithoutVolFraction( tBasisIndex ).begin(),
+                                 tBasisData.mFollowerToLeaderBasisWeightsWithoutVolFraction( tBasisIndex ).end() );
+
                  tNumBasis += tBasisData.mFollowerToLeaderBasis( tBasisIndex ).size();
  
                  aSendFollowerToLeaderBasisOffset( iProc ).push_back( tNumBasis );
@@ -3053,12 +3153,19 @@
              Vector< Vector< moris_id > > const & aReceivedFollowerToLeaderBasisOwners,
              Vector< Vector< real > > const &     aReceivedFollowerToLeaderBasisWeights,
              Vector< Vector< moris_id > > const & aReceivedFollowerToLeaderBasisOffset,
+             Vector< Vector< moris_id > > const & aReceivedFollowerToLeaderBasisNumerators,
+             Vector< Vector< moris_id > > const & aReceivedFollowerToLeaderBasisNumeratorOffset,
+             Vector< Vector< moris_id > > const & aReceivedFollowerToLeaderDenominators,
+             Vector< Vector< moris_id > > const & aReceivedFollowerToLeaderBasisDenominatorOffset,
+             Vector< Vector< real > > const & aReceivedFollowerToLeaderBasisWeightsPerBasisIds,
              Vector< Vector< moris_id > > const & tBasisIndexToProcs )
      {
          // get a pointer or reference to required data for readability
          Basis_Data&                  tBasisData     = mBasisData( aMeshIndex );
          Enriched_Interpolation_Mesh& tEnrInterpMesh = mXTKModelPtr->get_enriched_interp_mesh( aMeshIndex );
- 
+         Bspline_Mesh_Info*           tBsplineMeshInfo =
+                 mXTKModelPtr->mEnrichment->mBsplineMeshInfos( aMeshIndex );
+
          // process answers from each proc communicated with
          for ( uint iProc = 0; iProc < aReceivedFollowerToLeaderBasisIds.size(); iProc++ )
          {
@@ -3099,6 +3206,47 @@
                      tBasisData.mFollowerToLeaderBasis( tBasisIndex ).push_back( tLeaderBasisIndex );
                      tBasisData.mFollowerToLeaderBasisOwners( tBasisIndex ).push_back( aReceivedFollowerToLeaderBasisOwners( iProc )( iBase ) );
                      tBasisData.mFollowerToLeaderBasisWeights( tBasisIndex ).push_back( aReceivedFollowerToLeaderBasisWeights( iProc )( iBase ) );
+                     // add the weights without volume fraction to the follower to leader basis relationship
+                     tBasisData.mFollowerToLeaderBasisWeightsWithoutVolFraction( tBasisIndex ).push_back( aReceivedFollowerToLeaderBasisWeightsPerBasisIds( iProc )( iBase ) );
+                 }
+
+                 // find the start and end range for the numerator and denominator SPG IDs
+                 uint tStartNumeratorRange = aReceivedFollowerToLeaderBasisNumeratorOffset( iProc )( iBasisOrd );
+                 uint tEndNumeratorRange   = aReceivedFollowerToLeaderBasisNumeratorOffset( iProc )( iBasisOrd + 1 );
+                 
+                 // add the numerator range
+                 for ( uint iNum = tStartNumeratorRange; iNum < tEndNumeratorRange; iNum++ )
+                 {
+                        moris_id tNumeratorSPGId = aReceivedFollowerToLeaderBasisNumerators( iProc )( iNum );
+                        
+                        // get the SPG index from the SPG ID
+                        moris_index tNumeratorSPGIndex =
+                                tBsplineMeshInfo->get_index_for_spg_id( tNumeratorSPGId );
+
+                        tBasisData.mFollowerToLeaderBasisWeightNumerators( tBasisIndex ).push_back( tNumeratorSPGIndex );
+                 }
+
+                 auto& tDenominators =
+                         tBasisData.mFollowerToLeaderBasisWeightDenominators( tBasisIndex );
+
+                 if ( tDenominators.empty() )
+                 {
+                     uint tStartDenominatorRange =
+                             aReceivedFollowerToLeaderBasisDenominatorOffset( iProc )( iBasisOrd );
+
+                     uint tEndDenominatorRange =
+                             aReceivedFollowerToLeaderBasisDenominatorOffset( iProc )( iBasisOrd + 1 );
+
+                     for ( uint iDen = tStartDenominatorRange; iDen < tEndDenominatorRange; iDen++ )
+                     {
+                         moris_id tDenominatorSPGId =
+                                 aReceivedFollowerToLeaderDenominators( iProc )( iDen );
+
+                         moris_index tDenominatorSPGIndex =
+                                 tBsplineMeshInfo->get_index_for_spg_id( tDenominatorSPGId );
+
+                         tDenominators.push_back( tDenominatorSPGIndex );
+                     }
                  }
              }
          }
