@@ -165,7 +165,7 @@ TEST_CASE( "Cantilever_Eigen_Pardiso",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Cantilever_Eigen.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Cantilever_Eigen;
 
     char* argv[ 2 ] = { tString1, tString2 };
 
@@ -201,7 +201,7 @@ TEST_CASE( "Cantilever_Eigen_Umfpack",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Cantilever_Eigen.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Cantilever_Eigen;
 
     char* argv[ 2 ] = { tString1, tString2 };
 
@@ -236,7 +236,7 @@ TEST_CASE( "Cantilever_Eigen_Slepc",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Cantilever_Eigen.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Cantilever_Eigen;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

@@ -33,7 +33,7 @@ TEST_CASE("Single_Phase_Hollow_Cylinder_Static",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Single_Phase_Hollow_Cylinder_Static.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Single_Phase_Hollow_Cylinder_Static;
 
     char * argv[2] = {tString1,tString2};
 

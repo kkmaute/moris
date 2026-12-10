@@ -12,11 +12,11 @@
 #include "cl_MTK_MappingResult.hpp"
 #include "cl_MTK_PointPairs.hpp"
 #include "cl_MTK_Nonconformal_Side_Cluster.hpp"
-#include "cl_Matrix_Arma_Dynamic.hpp"
+#include "cl_Matrix.hpp"
 #include "cl_Vector.hpp"
 #include "fn_assert.hpp"
 #include "fn_join_horiz.hpp"
-#include "cl_MTK_Enums.hpp"
+#include "fn_sum.hpp"
 #include "linalg_typedefs.hpp"
 #include "moris_typedefs.hpp"
 #include "cl_Tracer.hpp"
@@ -29,7 +29,6 @@
 #include <utility>
 #include <tuple>
 #include <map>
-#include "fn_MTK_Param_Assert.hpp"
 
 namespace moris::mtk
 {
@@ -71,11 +70,13 @@ namespace moris::mtk
     Contact_Mesh_Editor::extract_cell_pairing( MappingResult const &aMappingResult, const Vector< moris_index > &aResultIndices )
     {
         std::map< Contact_Mesh_Editor::CellPair, Contact_Mesh_Editor::ResultIndices > tCellPairs;
-        for ( auto const &tResultIndex : aResultIndices )
+        for ( moris_index const &tResultIndex : aResultIndices )
         {
-            moris_index const &tSourceCellIndex = aMappingResult.mSourceCellIndex( tResultIndex );
-            moris_index const &tTargetCellIndex = aMappingResult.mTargetCellIndices( tResultIndex );
-            auto const         tCellPair        = std::make_pair( tSourceCellIndex, tTargetCellIndex );
+            const moris_index &tSourceCellIndex = aMappingResult.mSourceCellIndex( tResultIndex );
+            const moris_index &tTargetCellIndex = aMappingResult.mTargetCellIndices( tResultIndex );
+
+            const std::pair< moris_index, moris_index > tCellPair = std::make_pair( tSourceCellIndex, tTargetCellIndex );
+
             tCellPairs[ tCellPair ].push_back( tResultIndex );
         }
         return tCellPairs;
@@ -210,18 +211,7 @@ namespace moris::mtk
 
             // Fill spatial coordinates from mapping result (already validated in populate_integration_point_pairs).
             auto tCoordinate = aMappingResult.mTargetParametricCoordinate.get_column( tMappingResultColumn );
-
-            if ( tCoordinate.n_rows == 2 )
-            {
-                assert_param_in_bounds_box( tCoordinate, "Contact_Mesh_Editor::create_integration_point_pairs (box)" );
-            }
-            else if ( tCoordinate.n_rows == 3 )
-            {
-                assert_param_in_bounds_simplex( tCoordinate, "Contact_Mesh_Editor::create_integration_point_pairs (simplex)" );
-            }
-
-
-            for ( uint iCoord = 0; iCoord < tCoordinate.n_rows; ++iCoord )
+            for ( uint iCoord = 0; iCoord < aMappingResult.mTargetParametricCoordinate.n_rows(); ++iCoord )
             {
                 tFollowerParametricCoords( iCoord, iIndex ) = tCoordinate( iCoord );
             }
@@ -240,6 +230,8 @@ namespace moris::mtk
             tReferenceNormals
         };
     }
+
+
 
     Vector< MappingResult > Contact_Mesh_Editor::perform_mapping( const Matrix< DDRMat > &aPointsToMap ) const
     {
@@ -360,6 +352,8 @@ namespace moris::mtk
     {
         return mSideSets;
     }
+
+
 
     Matrix< DDRMat > Contact_Mesh_Editor::get_points_to_map() const
     {

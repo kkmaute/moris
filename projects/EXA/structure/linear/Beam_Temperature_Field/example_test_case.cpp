@@ -116,7 +116,7 @@ TEST_CASE( "Field_example_write",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Beam_Temperature_Field.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Beam_Temperature_Field;
 
     char *argv[ 2 ] = { tString1, tString2 };
 

@@ -200,7 +200,7 @@ TEST_CASE( "AxisymmetricProblem",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./AxisymmetricProblem.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_AxisymmetricProblem;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

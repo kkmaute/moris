@@ -55,7 +55,7 @@ TEST_CASE( "One_Element_Mat_Geo_Pdv_sweep",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "One_Element_Mat_Geo_Pdv_sweep.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_One_Element_Mat_Geo_Pdv_sweep;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

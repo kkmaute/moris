@@ -1,14 +1,9 @@
-#
 # Copyright (c) 2022 University of Colorado
 # Licensed under the MIT license. See LICENSE.txt file in the MORIS root for details.
-#
-#------------------------------------------------------------------------------------
-#
 
-# Linear Algebra Tests --------------------------------------------------------------
-# -------------------------------------------------------------------------
+# Linear Algebra Tests
 
-# List source files
+# Sources.
 set(TEST_SOURCES
     cl_Matrix.cpp
     cl_Matrix3x1.cpp
@@ -41,6 +36,7 @@ set(TEST_SOURCES
     fn_linspace.cpp
     fn_lu.cpp
     fn_mat_to_vec.cpp
+    fn_join_vert.cpp
     fn_norm.cpp
     fn_qr.cpp
     fn_r2.cpp
@@ -55,6 +51,14 @@ set(TEST_SOURCES
     fn_unique.cpp
     fn_vectorize.cpp
     LINALG_Tutorial.cpp
+    UT_LINALG_Expressions.cpp
+    UT_LINALG_Backend_Parity.cpp
+    UT_LINALG_Complex_Parity.cpp
+    UT_LINALG_Matrix_API.cpp
+    UT_LINALG_Matrix_Comparison.cpp
+    UT_LINALG_Function_Edges.cpp
+    UT_LINALG_Print.cpp
+    UT_LINALG_Complex_Functions.cpp
     op_div.cpp
     op_elemwise_div.cpp
     op_elemwise_mult.cpp
@@ -69,33 +73,22 @@ set(TEST_SOURCES
     op_plus.cpp
     op_times.cpp
     fn_max.cpp
-    test_main.cpp)
+    test_main.cpp
+)
 
-# List test dependencies
-set(TEST_DEPENDENCIES
-    test-libs
-    ${ALG}-lib
-    ${MORIS_BASE_LIBS}
-    )
+# Test dependencies.
+set(TEST_DEPENDENCIES test-libs ${ALG}-lib ${MORIS_BASE_LIBS})
 
-# Set the output path for test
+# Test output directory.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${BIN})
 
 # Set test name
 set(LINALG_TEST ${LINALG}-test)
 
-# Create executable
+# Define the executable and its dependencies.
 add_executable(${LINALG_TEST} ${TEST_SOURCES})
 target_link_libraries(${LINALG_TEST} PRIVATE ${TEST_DEPENDENCIES})
 set_target_properties(${LINALG_TEST} PROPERTIES OUTPUT_NAME ${LINALG_TEST}${EXE_EXT})
 
-# Add parallel tests
-if(MORIS_HAVE_PARALLEL_TESTS)
-    set(LINALG_TEST_PROCS ${MORIS_TEST_PROCS})
-    foreach(PROCS ${LINALG_TEST_PROCS})
-        set(LINALG_PARALLEL_TEST ${LINALG_TEST}-${PROCS}-procs)
-        add_test(NAME ${LINALG_PARALLEL_TEST} 
-            COMMAND ${MORIS_EXECUTE_COMMAND} -n ${PROCS} ${VALGRIND} ${VALGRIND_OPTIONS} $<TARGET_FILE:${LINALG_TEST}>)
-    endforeach()
-endif()
-
+# Register tests for the configured MPI process counts.
+moris_register_unit_tests(${LINALG_TEST} ${MORIS_TEST_PROCS})

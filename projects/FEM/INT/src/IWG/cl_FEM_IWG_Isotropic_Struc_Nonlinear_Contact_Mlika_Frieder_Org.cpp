@@ -8,8 +8,9 @@
  *
  */
 
+#include "cl_FEM_Contact_Gap_Data.hpp"
+#include "cl_FEM_Contact_Geometry.hpp"
 #include "cl_FEM_IWG_Isotropic_Struc_Nonlinear_Contact_Mlika_Frieder_Org.hpp"
-#include "armadillo"
 #include "cl_FEM_Enums.hpp"
 #include "cl_FEM_Property.hpp"
 #include "cl_FEM_Constitutive_Model.hpp"
@@ -20,14 +21,13 @@
 #include "cl_MSI_Dof_Type_Enums.hpp"
 #include "cl_MTK_Enums.hpp"
 #include "cl_Vector.hpp"
-#include "fn_dot_Arma.hpp"
 #include "fn_inv.hpp"
 #include "fn_isfinite.hpp"
 #include "fn_assert.hpp"
-#include "cl_Matrix_Arma_Dynamic.hpp"
 #include "fn_trans.hpp"
 #include "linalg_typedefs.hpp"
 #include "moris_typedefs.hpp"
+#include "cl_Matrix.hpp"
 #include "fn_dot.hpp"
 #include "fn_eye.hpp"
 #include <iomanip>
@@ -64,8 +64,7 @@ namespace moris::fem
         mStabilizationMap[ "NitscheInterface" ] = static_cast< uint >( IWG_Stabilization_Type::NITSCHE_INTERFACE );
 
         // set flag to use displacement for gap
-        mUseDeformedGeometryForGap           = true;
-        // mUseConsistentDeformedGeometryForGap = false;
+        mUseDeformedGeometryForGap = true;
     }
 
     //------------------------------------------------------------------------------
@@ -110,19 +109,18 @@ namespace moris::fem
         aWStar *= ( tThicknessProperty != nullptr ) ? tThicknessProperty->val()( 0 ) : 1;
 
         // build gap data and remap follower coordinates
-        const Matrix< DDRMat > tRemappedFollowerCoords = this->remap_nonconformal_rays(
+        const Matrix< DDRMat > tRemappedFollowerCoords = Contact_Geometry::remap_nonconformal_rays(
                 mUseDeformedGeometryForGap,
-                // mUseConsistentDeformedGeometryForGap,
                 tDisplDofTypes,
                 mLeaderFIManager,
                 mFollowerFIManager,
-                mGapData );
+                nullptr,
+                nullptr,
+                mGapData,
+                false );
 
         // check whether the remapping is successful
-        // remap_nonconformal_rays uses -2.0 as a sentinel on failure (see cl_FEM_IWG.cpp).
-        // Note: in 3D the valid follower coords (eta,zeta) live in [0,1] with eta+zeta<=1,
-        // so the original check `abs(coord(0))>1` wrongly rejected valid remaps.
-        if ( tRemappedFollowerCoords( 0 ) < -1.5 )
+        if ( std::abs( tRemappedFollowerCoords( 0 ) ) > 1 )
         {
             //            MORIS_ERROR( false,
             //                    "IWG_Isotropic_Struc_Nonlinear_Contact_Mlika::compute_residual - Remapping of follower coordinates was not successful. " );

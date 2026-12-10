@@ -408,7 +408,8 @@ namespace moris::fem
     void FEM_Model::update_equation_sets()
     {
         // early return if no nonconformal set is present
-        if ( std::none_of( mFemSets.begin(), mFemSets.end(), []( auto const &tSet ) { return tSet->get_element_type() == fem::Element_Type::NONCONFORMAL_SIDESET; } ) )
+        if ( std::none_of( mFemSets.begin(), mFemSets.end(), []( auto const &tSet )    //
+                     { return tSet->get_element_type() == fem::Element_Type::NONCONFORMAL_SIDESET; } ) )
         {
             return;
         }
@@ -1248,7 +1249,8 @@ namespace moris::fem
     void FEM_Model::prepare_nonconformal_side_sets( mtk::Integration_Mesh *aIGMesh )
     {
         // early return if no nonconformal set is present
-        if ( std::none_of( mSetInfo.begin(), mSetInfo.end(), []( auto &tSetInfo ) { return tSetInfo.get_mesh_set_name().find( "ncss" ) != std::string::npos; } ) )
+        if ( std::none_of( mSetInfo.begin(), mSetInfo.end(), []( auto &tSetInfo )    //
+                     { return tSetInfo.get_mesh_set_name().find( "ncss" ) != std::string::npos; } ) )
         {
             return;
         }

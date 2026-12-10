@@ -124,7 +124,15 @@ namespace moris::mtk
     {
         moris_index tIGCellIndex = aCell->get_index();
 
-        MORIS_ASSERT( mGlobalToLocalCellIndex.count( tIGCellIndex ) == 0, "Cell added twice to surface mesh" );
+        if ( mGlobalToLocalCellIndex.count( tIGCellIndex ) != 0 )
+        {
+            const moris_index tLocalCell = mGlobalToLocalCellIndex.at( tIGCellIndex );
+            MORIS_ERROR( mCellSideOrdinals( tLocalCell ) == aCellOrdinal,
+                    "Surface mesh supports only one side per volume cell." );
+            MORIS_ERROR( mCellToClusterIndices( tLocalCell ) == aClusterIndex,
+                    "Surface mesh supports only one cluster per volume cell." );
+            return;
+        }
 
         auto const tCurrentLocalCellIndex = static_cast< moris_index >( this->mFacetToVertexIndices.size() );
 

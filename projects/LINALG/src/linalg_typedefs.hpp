@@ -33,26 +33,42 @@ namespace moris
     };
 
 #ifdef MORIS_USE_EIGEN
+// GCC 13 at -Og misdiagnoses Eigen 3.4's empty compile-time stride
+// metadata when copying Maps in partial reductions. Limit the workaround
+// to Eigen's definitions so MORIS uninitialized-use warnings remain active.
+#if defined( __GNUC__ ) && !defined( __clang__ ) && __GNUC__ == 13
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 #include "Eigen/Dense"
-    typedef bool                                                         ncomp;       // native type of compare operators
-    typedef uint                                                         nint;        // native integer type
-    typedef Eigen::Matrix< real, Eigen::Dynamic, Eigen::Dynamic >        DDRMat;      // Dense dynamic Real Mat
-    typedef Eigen::Matrix< size_t, Eigen::Dynamic, Eigen::Dynamic >      DDSTMat;     // Dense dynamic size_t Mat
-    typedef Eigen::Matrix< lint, Eigen::Dynamic, Eigen::Dynamic >        DDLMat;      // Dense dynamic lint Mat
-    typedef Eigen::Matrix< luint, Eigen::Dynamic, Eigen::Dynamic >       DDLUMat;     // Dense dynamic lint Mat
-    typedef Eigen::Matrix< sint, Eigen::Dynamic, Eigen::Dynamic >        DDSMat;      // Dense dynamic sint  Mat
-    typedef Eigen::Matrix< uint, Eigen::Dynamic, Eigen::Dynamic >        DDUMat;      // Dense dynamic uint  Mat
-    typedef Eigen::Matrix< cplx, Eigen::Dynamic, Eigen::Dynamic >        DDCMat;      // Dense dynamic cmplx Mat
-    typedef Eigen::Matrix< ncomp, Eigen::Dynamic, Eigen::Dynamic >       DDBMat;      // Dense dynamic bool Mat
-    typedef Eigen::Matrix< nint, Eigen::Dynamic, Eigen::Dynamic >        DDNIMat;     // Dense Dynamic Native Integer Matrix
-    typedef Eigen::Matrix< moris_id, Eigen::Dynamic, Eigen::Dynamic >    IdMat;       // Id Matrix
-    typedef Eigen::Matrix< moris_index, Eigen::Dynamic, Eigen::Dynamic > IndexMat;    // Index Matrix
-    typedef Eigen::Matrix< real, Eigen::Dynamic, Eigen::Dynamic >        SDRMat;      // Sparse dynamic Real Mat
-    typedef Eigen::Matrix< real, 3, 3 >                                  F33RMat;     // Fixed 3x3 Real Mat
-    typedef Eigen::Matrix< real, 3, 1 >                                  F31RMat;     // Fixed 3x1 Real Mat
-    typedef Eigen::Matrix< uint, 3, 1 >                                  F31UMat;     // Fixed 3x1 uint Mat
+#if defined( __GNUC__ ) && !defined( __clang__ ) && __GNUC__ == 13
+#pragma GCC diagnostic pop
+#endif
+    typedef bool ncomp;     // native type of compare operators
+    typedef uint nint; // native integer type
+    typedef Eigen::Matrix<real,        Eigen::Dynamic, Eigen::Dynamic>  DDRMat;   // Dense dynamic Real Mat
+    typedef Eigen::Matrix<size_t,      Eigen::Dynamic, Eigen::Dynamic>  DDSTMat;  // Dense dynamic size_t Mat
+    typedef Eigen::Matrix<lint,        Eigen::Dynamic, Eigen::Dynamic>  DDLMat;   // Dense dynamic lint Mat
+    typedef Eigen::Matrix<luint,       Eigen::Dynamic, Eigen::Dynamic>  DDLUMat;  // Dense dynamic lint Mat
+    typedef Eigen::Matrix<sint,        Eigen::Dynamic, Eigen::Dynamic>  DDSMat;   // Dense dynamic sint  Mat
+    typedef Eigen::Matrix<uint,        Eigen::Dynamic, Eigen::Dynamic>  DDUMat;   // Dense dynamic uint  Mat
+    typedef Eigen::Matrix<cplx,        Eigen::Dynamic, Eigen::Dynamic>  DDCMat;   // Dense dynamic cmplx Mat
+    typedef Eigen::Matrix<ncomp,       Eigen::Dynamic, Eigen::Dynamic>  DDBMat;   // Dense dynamic bool Mat
+    typedef Eigen::Matrix<nint,        Eigen::Dynamic, Eigen::Dynamic>  DDNIMat;  // Dense Dynamic Native Integer Matrix
+    typedef Eigen::Matrix<moris_id,    Eigen::Dynamic, Eigen::Dynamic>  IdMat;    // Id Matrix
+    typedef Eigen::Matrix<moris_index, Eigen::Dynamic, Eigen::Dynamic>  IndexMat; // Index Matrix
+    typedef Eigen::Matrix< real, 3, 3 >                                 F33RMat;    // Fixed 3x3 Real Mat
+    typedef Eigen::Matrix< real, 3, 1 >                                 F31RMat;    // Fixed 3x1 Real Mat
+    typedef Eigen::Matrix< uint, 3, 1 >                                 F31UMat;    // Fixed 3x1 uint Mat
 
     typedef Eigen::Matrix< real, Eigen::Dynamic, Eigen::Dynamic > SDRMat;    // FIXME Sparse dynamic Real Mat
+
+    typedef Eigen::Matrix< real, Eigen::Dynamic, 1 >        Col_View_Real;
+    typedef Eigen::Matrix< moris_index, Eigen::Dynamic, 1 > Col_View_Index;
+    typedef Eigen::Matrix< moris_id, Eigen::Dynamic, 1 >    Col_View_Id;
+    typedef Eigen::Matrix< real, 1, Eigen::Dynamic >        Row_View_Real;
+    typedef Eigen::Matrix< moris_index, 1, Eigen::Dynamic > Row_View_Index;
+    typedef Eigen::Matrix< moris_id, 1, Eigen::Dynamic >    Row_View_Id;
 
 #else
     typedef arma::uword              ncomp;       // native type of compare operators

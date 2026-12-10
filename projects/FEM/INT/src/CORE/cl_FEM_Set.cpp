@@ -360,6 +360,17 @@ namespace moris::fem
             }
         }
 
+        // Nonpolynomial hyperelastic forces need temporal quadrature independent
+        // of the displacement degree. Six points are used for DG(1) spatial IWGs.
+        for ( const auto& tIWG : mIWGs )
+        {
+            if ( tIWG->uses_dg_time_tests() )
+            {
+                MORIS_ERROR( tMaxTimeLevels == 2, "Energy-corrected time DG currently requires two temporal bases." );
+                tTimeIntegrationOrder = mtk::Integration_Order::BAR_6;
+            }
+        }
+
         // if a time sideset or boundary
         if ( mTimeContinuity || mTimeBoundary )
         {
@@ -2223,14 +2234,14 @@ namespace moris::fem
                             // check whether only time continuity IWG should be considered
                             if ( aTimeContinuityOnlyFlag == Time_Continuity_Flag::TIME_CONTINUITY_ONLY )
                             {
-                                if ( mIWGs( iIWG )->get_IWG_type() == IWG_Type::TIME_CONTINUITY_DOF )
+                                if ( mIWGs( iIWG )->get_IWG_type() == IWG_Type::TIME_CONTINUITY_DOF || mIWGs( iIWG )->has_time_history() )
                                 {
                                     mRequestedIWGs.push_back( mIWGs( iIWG ) );
                                 }
                             }
                             else if ( aTimeContinuityOnlyFlag == Time_Continuity_Flag::NO_TIME_CONTINUITY )
                             {
-                                if ( mIWGs( iIWG )->get_IWG_type() != IWG_Type::TIME_CONTINUITY_DOF )
+                                if ( mIWGs( iIWG )->get_IWG_type() != IWG_Type::TIME_CONTINUITY_DOF && !mIWGs( iIWG )->has_time_history() )
                                 {
                                     mRequestedIWGs.push_back( mIWGs( iIWG ) );
                                 }
@@ -2283,7 +2294,12 @@ namespace moris::fem
                         {
                             if ( mEquationModel->get_is_adjoint_off_diagonal_time_contribution() )
                             {
-                                if ( mIWGs( iIWG )->get_IWG_type() == moris::fem::IWG_Type::TIME_CONTINUITY_DOF )
+                                const fem::IWG_Type tIWGType = mIWGs( iIWG )->get_IWG_type();
+                                if (                                                                                                    //
+                                        tIWGType == fem::IWG_Type::TIME_CONTINUITY_DOF || tIWGType == fem::IWG_Type::TIME_DG_MASS ||    //
+                                        tIWGType == fem::IWG_Type::STRUC_NONLINEAR_CONTACT_SEITZ_UNBIASED_NEUTRAL ||                    //
+                                        tIWGType == fem::IWG_Type::STRUC_NONLINEAR_CONTACT_SEITZ_UNBIASED_SYMMETRIC ||                  //
+                                        tIWGType == fem::IWG_Type::STRUC_NONLINEAR_CONTACT_SEITZ_UNBIASED_UNSYMMETRIC )
                                 {
                                     // add the IWg to the requested IWG list
                                     mRequestedIWGs.push_back( mIWGs( iIWG ) );

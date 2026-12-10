@@ -13,6 +13,8 @@
 
 #include "core.hpp"
 
+#include <string>
+
 /**
  * Macro constants used for formatting the output by
  * the logger and the queries
@@ -31,7 +33,24 @@ const std::string LOGGER_HEADER_END               = "<<<<<";
 
 const moris::uint QUERY_MAX_COLUMN_WIDTH = 18;
 
-const bool PRINT_WALL_TIME = true;
+// CMake exports these switches to keep logger behavior consistent in libraries,
+// executables, input plugins, and installed consumers on every MPI rank.
+#ifdef MORIS_LOGGER_PRINT_TIME
+const bool LOGGER_PRINT_TIME = true;
+#else
+const bool LOGGER_PRINT_TIME = false;
+#endif
+
+#ifdef MORIS_LOGGER_PRINT_WALL_TIME
+const bool LOGGER_PRINT_WALL_TIME = true;
+#else
+const bool LOGGER_PRINT_WALL_TIME = false;
+#endif
+
+#ifdef MORIS_LOGGER_PRINT_MEMORY_USAGE
+const bool LOGGER_PRINT_MEMORY_USAGE = true;
+#else
+const bool LOGGER_PRINT_MEMORY_USAGE = false;
+#endif
 
 #endif /* MORIS_LOG_CONSTANTS_HPP_ */
-

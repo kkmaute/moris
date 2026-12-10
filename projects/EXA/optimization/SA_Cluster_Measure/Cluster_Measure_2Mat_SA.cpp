@@ -34,6 +34,11 @@ extern uint gDim;
 
 //---------------------------------------------------------------
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "Cluster_Measure_2Mat_SA.so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -53,7 +58,7 @@ namespace moris
                                 + ".exo";
     std::string tGENOutputFileName = "Cluster_Measure_2Mat_SA" + std::to_string( gDim )
                                    + "_GEN.exo";
-    std::string tSoFileName   = "Cluster_Measure_2Mat_SA.so";
+    std::string tSoFileName   = MORIS_EXAMPLE_INPUT_LIBRARY;
     std::string tHdf5FileName = "Cluster_Measure_2Mat_SA" + std::to_string( gDim )
                               + ".hdf5";
 

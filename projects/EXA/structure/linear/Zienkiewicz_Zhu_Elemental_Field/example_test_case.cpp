@@ -31,7 +31,7 @@ TEST_CASE( "Zienkiewicz_Zhu_Elemental_Field",
         int argc = 2;
 
         char tString1[] = "";
-        char tString2[] = "Zienkiewicz_Zhu_Elemental_Field.so";
+        char tString2[] = MORIS_EXAMPLE_INPUT_Zienkiewicz_Zhu_Elemental_Field;
 
         char* argv[ 2 ] = { tString1, tString2 };
 

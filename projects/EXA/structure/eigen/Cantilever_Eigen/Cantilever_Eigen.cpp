@@ -38,6 +38,11 @@ extern uint gTestCaseIndex;
 
 //--------------------------------------------------------------------------------
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY tName + ".so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -110,7 +115,7 @@ namespace moris
     // Output Config
     std::string tOutputFileName = tName + "_" + gPrecSolver + ".exo";
 
-    std::string tLibraryName     = tName + ".so";
+    std::string tLibraryName     = MORIS_EXAMPLE_INPUT_LIBRARY;
     std::string tHDF5Path        = tName + ".hdf5";
     std::string tGENOutputFile   = "GEN_" + tName + ".exo";
     bool        tOutputCriterion = true;
@@ -422,7 +427,10 @@ namespace moris
                 aParameterLists.set( "leader_dof_dependencies", "UX,UY" );
             }
 
-            aParameterLists.set( "leader_properties", std::string( "PropWeightCurrent,WeightCurrent;" ) + std::string( "PropWeightPrevious,WeightPrevious;" ) + std::string( "PropInitialConditionStruct,InitialCondition" ) );
+            aParameterLists.set( "leader_properties",                                //
+                    std::string( "PropWeightCurrent,WeightCurrent;" ) +              //
+                            std::string( "PropWeightPrevious,WeightPrevious;" ) +    //
+                            std::string( "PropInitialConditionStruct,InitialCondition" ) );
             aParameterLists.set( "mesh_set_names", tBulk );
             aParameterLists.set( "time_continuity", tTimeContinuity );
         }
@@ -611,7 +619,7 @@ namespace moris
         aParameterLists.set( "TSA_time_level_per_type", "UX,1;UY,1" );
 
         // aParameterLists.set( "SOL_save_operator_to_matlab", "MassMat" );
-        aParameterLists( SOL::SOLVER_WAREHOUSE ).set( "SOL_TPL_Type",  sol::MapType::Petsc ) ;
+        aParameterLists( SOL::SOLVER_WAREHOUSE ).set( "SOL_TPL_Type", sol::MapType::Petsc );
     }
 
     /* ------------------------------------------------------------------------ */

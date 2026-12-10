@@ -35,6 +35,11 @@
 // case 6: var: 0-8 + b-spline  |  var: 9-15 + b-spline
 extern std::shared_ptr< moris::Vector< std::string > > tGeometrySetup;
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "Shape_Sensitivity_Bspline_3D.so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -542,7 +547,7 @@ namespace moris
     {
         aParameterLists.set( "is_optimization_problem", true );
         aParameterLists.set( "problem", "user_defined" );
-        aParameterLists.set( "library", "Shape_Sensitivity_Bspline_3D.so" );
+        aParameterLists.set( "library", MORIS_EXAMPLE_INPUT_LIBRARY );
 
         aParameterLists( OPT::ALGORITHMS ).add_parameter_list( opt::Optimization_Algorithm_Type::SWEEP );
         aParameterLists.set( "finite_difference_epsilons", "1E-6" );

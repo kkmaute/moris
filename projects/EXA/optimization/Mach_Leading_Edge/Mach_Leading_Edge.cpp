@@ -25,6 +25,11 @@
 
 #include "AztecOO.h"
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY tName + ".so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -215,7 +220,7 @@ namespace moris
     // Output Config
 
     std::string tOutputFileName  = tName + ".exo";
-    std::string tLibraryName     = tName + ".so";
+    std::string tLibraryName     = MORIS_EXAMPLE_INPUT_LIBRARY;
     std::string tHDF5Path        = tName + ".hdf5";
     std::string tGENOutputFile   = "GEN_" + tName + ".exo";
     bool        tOutputCriterion = true;

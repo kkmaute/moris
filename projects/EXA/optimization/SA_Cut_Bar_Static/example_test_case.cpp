@@ -31,7 +31,7 @@ TEST_CASE("SA_Cut_Bar_Static",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "SA_Cut_Bar_Static.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_SA_Cut_Bar_Static;
 
     char * argv[2] = {tString1,tString2};
 

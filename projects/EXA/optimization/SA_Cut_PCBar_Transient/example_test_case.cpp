@@ -31,7 +31,7 @@ TEST_CASE("SA_Cut_PCBar_Transient",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "SA_Cut_PCBar_Transient.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_SA_Cut_PCBar_Transient;
 
     char * argv[2] = {tString1,tString2};
 

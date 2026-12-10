@@ -196,13 +196,13 @@ namespace moris::fem
         MORIS_ERROR( tRefValue != 0.0,
                 "IQI_Max_Damage - Reference Value set to zero" );
 
-        if ( tCMElasticityDamage->check_dof_dependency( aDofType ) )
-        {
-            // compute max damage derivative
-            adQIdu = { { tActivity * ( tExponent * trans( tCMElasticityDamagePtr->dSmoothDamagedu( aDofType ) ) / tRefValue ) *    //
-                         std::pow( std::max( tCMElasticityDamagePtr->smooth_damage()( 0 ) / tRefValue - tShift, 0.0 ), tExponent - 1.0 ) } };
+            if ( tCMElasticityDamage->check_dof_dependency( aDofType ) )
+            {
+                // compute max damage derivative
+                adQIdu = tActivity * ( tExponent * trans( tCMElasticityDamagePtr->dSmoothDamagedu( aDofType ) ) / tRefValue ) *    //
+                         std::pow( std::max( tCMElasticityDamagePtr->smooth_damage()( 0 ) / tRefValue - tShift, 0.0 ), tExponent - 1.0 );
+            }
         }
-    }
 
     //------------------------------------------------------------------------------
 

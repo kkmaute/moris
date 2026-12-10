@@ -25,7 +25,7 @@ TEST_CASE("Channel_with_Four_Cylinders_Transient",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Channel_with_Four_Cylinders_Transient.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Channel_with_Four_Cylinders_Transient;
 
     char * argv[2] = {tString1,tString2};
 

@@ -348,7 +348,7 @@ TEST_CASE( "Constact_Sensitivity_Test_2D",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Contact_Sensitivity_Test.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Contact_Sensitivity_Test;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

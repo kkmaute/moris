@@ -18,6 +18,11 @@
 
 //---------------------------------------------------------------
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY tName + ".so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -106,7 +111,7 @@ namespace moris
     // parameters for transient simulations
 
     // number of time steps and total simulation time
-    int         tTimeSteps = 0;
+    int         tTimeSteps = 1;
     moris::real tMaxTime   = 1.0;
 
     // time penalty parameter
@@ -115,7 +120,7 @@ namespace moris
     // time step size
     moris::real tDeltaTime = tMaxTime / (real)tTimeSteps;
 
-    // number of steps to linearly increase heat laod
+    // number of steps to linearly increase heat load
     moris::real tRampTime = 10;    // tMaxTime/10.0;
 
     // flag to turn on/off transient simulation
@@ -127,7 +132,7 @@ namespace moris
     // maximum number of Newton steps
     int tNLA_max_iter = 20;
 
-    // required drop of resdiual
+    // required drop of residual
     moris::real tNLA_rel_res_norm_drop = 1e-12;
 
     // relaxation parameter
@@ -138,7 +143,7 @@ namespace moris
 
     std::string tName          = "HeatConduction";
     std::string tExoFile       = tName + ".exo";
-    std::string tSoFile        = tName + ".so";
+    std::string tSoFile        = MORIS_EXAMPLE_INPUT_LIBRARY;
     std::string tHdf5File      = tName + "_SEN.hdf5";
     std::string tGENOutputFile = tName + "_GEN.exo";
 
@@ -286,7 +291,7 @@ namespace moris
     }
 
     /* ------------------------------------------------------------------------ */
-    // Phase assignement
+    // Phase assignment
 
     uint
     get_phase_index( const Bitset< 1 >& aGeometrySigns )
@@ -404,7 +409,7 @@ namespace moris
     }
 
     /* ------------------------------------------------------------------------ */
-    // function to dtermine when to oupt results
+    // function to determine when to opt results
 
     bool
     Output_Criterion( moris::tsa::Time_Solver* aTimeSolver )
@@ -523,7 +528,6 @@ namespace moris
     void
     FEMParameterList( Module_Parameter_Lists& aParameterLists )
     {
-
         //------------------------------------------------------------------------------
 
         aParameterLists( FEM::PHASES ).add_parameter_list();

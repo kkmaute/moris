@@ -15,9 +15,7 @@
 
 #ifdef MORIS_USE_EIGEN
 #include "Eigen_Impl/fn_intersect_Eigen.hpp"
-#endif
-
-#ifdef MORIS_USE_ARMA
+#elif defined( MORIS_USE_ARMA )
 #include "fn_intersect_Arma.hpp"
 #endif
 
@@ -29,7 +27,8 @@ namespace moris
      * @param[in] aAmat     Vector or matrix.
      * @param[in] aBmat     Vector or matrix.
      *
-     * @return  Column vector containing the indices of comment elements
+     * @return  Common values, sorted and unique. A row vector is returned when both inputs
+     * are row vectors; otherwise the result is a column vector.
      */
     template< typename Matrix_Type >
     auto
@@ -62,12 +61,7 @@ namespace moris
             Matrix< DDUMat >&            aAind,
             Matrix< DDUMat >&            aBind )
     {
-        intersect(
-                aAmat.matrix_data(),
-                aBmat.matrix_data(),
-                aCmat.matrix_data(),
-                aAind.matrix_data(),
-                aBind.matrix_data() );
+        intersect( aAmat.matrix_data(), aBmat.matrix_data(), aCmat, aAind, aBind );
     }
 }    // namespace moris
 

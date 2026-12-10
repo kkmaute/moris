@@ -141,7 +141,7 @@ namespace moris::fem
             mSet->get_residual()( 0 )(
                     { tFollowerResStartIndex, tFollowerResStopIndex } ) +=    //
                     0.5 * aWStar * (                                          //
-                            +trans( tTestUFollower ) * tPressure              //
+                            trans( tTestUFollower ) * tPressure               //
                             - tNitscheParam * trans( tTestUFollower ) * tPenetration );
         }
         else
@@ -275,7 +275,7 @@ namespace moris::fem
                                       + mBeta * tConstitutiveModel->dTestTractiondDOF( tDofType, mNormal, tPenetration * mNormal, mResidualDofType( 0 ) ) );
 
                     tJacSM += 0.5 * aWStar * (    //
-                                      +trans( tTestUFollower ) * trans( mNormal ) * tConstitutiveModel->dTractiondDOF( tDofType, mNormal ) );
+                                      trans( tTestUFollower ) * trans( mNormal ) * tConstitutiveModel->dTractiondDOF( tDofType, mNormal ) );
                 }
                 else
                 {

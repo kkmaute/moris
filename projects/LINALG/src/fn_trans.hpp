@@ -15,14 +15,13 @@
 
 #ifdef MORIS_USE_EIGEN
 #include "Eigen_Impl/fn_trans_Eigen.hpp"
-#endif
-
-#ifdef MORIS_USE_ARMA
+#elif defined( MORIS_USE_ARMA )
 #include "fn_trans_Arma.hpp"
 #endif
 
 namespace moris
 {
+
     /**
      * @brief Computes transpose of Matrix A.
      *

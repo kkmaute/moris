@@ -13,37 +13,39 @@
 
 #include "cl_Matrix.hpp"
 #include <Eigen/Dense>
+#include "fn_vectorize_Eigen.hpp"
 
 namespace moris
 {
-template< typename T1, typename T2, typename ET >
-auto
-dot( Matrix<T2> const & aA,
-     const Eigen::MatrixBase<ET> &  aB)
-->decltype(aA.matrix_data().cwiseProduct(aB).sum())
-{
-    return aA.matrix_data().cwiseProduct(aB).sum();
-}
+    // Match Armadillo: dot pairs column-major entries, independent of shape.
+    // Reduce the lazy vectorizations immediately while both operands are alive.
+    template< typename T2, typename ET >
+    auto
+    dot( Matrix< T2 > const               &aA,
+            const Eigen::MatrixBase< ET > &aB )
+            -> decltype( moris::vectorize( aA.matrix_data() ).cwiseProduct( moris::vectorize( aB ) ).sum() )
+    {
+        return moris::vectorize( aA.matrix_data() ).cwiseProduct( moris::vectorize( aB ) ).sum();
+    }
 
-template< typename T1, typename T2, typename ET >
-auto
-dot( const Eigen::MatrixBase<ET> &  aA,
-     Matrix<T2> const & aB)
-->decltype(aA.cwiseProduct(aB.matrix_data()).sum())
-{
-    return aA.cwiseProduct(aB.matrix_data()).sum();
-}
+    template< typename T2, typename ET >
+    auto
+    dot( const Eigen::MatrixBase< ET > &aA,
+            Matrix< T2 > const         &aB )
+            -> decltype( moris::vectorize( aA ).cwiseProduct( moris::vectorize( aB.matrix_data() ) ).sum() )
+    {
+        return moris::vectorize( aA ).cwiseProduct( moris::vectorize( aB.matrix_data() ) ).sum();
+    }
 
-template< typename ET >
-auto
-dot( const Eigen::MatrixBase<ET> &  aA,
-     const Eigen::MatrixBase<ET> & aB)
-->decltype(aA.cwiseProduct(aB).sum())
-{
-    return aA.cwiseProduct(aB).sum();
-}
+    template< typename ETA, typename ETB >
+    auto
+    dot( const Eigen::MatrixBase< ETA >    &aA,
+            const Eigen::MatrixBase< ETB > &aB )
+            -> decltype( moris::vectorize( aA ).cwiseProduct( moris::vectorize( aB ) ).sum() )
+    {
+        return moris::vectorize( aA ).cwiseProduct( moris::vectorize( aB ) ).sum();
+    }
 
-}
+}    // namespace moris
 
 #endif /* PROJECTS_LINALG_SRC_EIGEN_IMPL_FN_DOT_EIGEN_HPP_ */
-

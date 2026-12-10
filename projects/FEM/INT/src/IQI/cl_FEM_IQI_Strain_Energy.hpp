@@ -32,10 +32,11 @@ namespace moris::fem
         enum CM_Function_Type mStressType;
         enum CM_Function_Type mStrainType;
 
-        enum class IWG_Property_Type
+        enum class IQI_Property_Type
         {
             BEDDING,
             THICKNESS,
+            SELECT,
             MAX_ENUM
         };
 
@@ -63,6 +64,9 @@ namespace moris::fem
         //------------------------------------------------------------------------------
 
       private:
+        // Empty parameters select the whole domain; otherwise use two box corners.
+        bool is_within_box_bounds();
+
         //------------------------------------------------------------------------------
         /**
          * compute the quantity of interest
@@ -93,14 +97,6 @@ namespace moris::fem
         void compute_dQIdu(
                 Vector< MSI::Dof_Type > &aDofType,
                 Matrix< DDRMat >        &adQIdu ) override;
-
-        //------------------------------------------------------------------------------
-
-        /**
-         * @brief checks if the gauss point location lies with the box bounds specified in input(mParameters)
-         *
-         */
-        bool is_within_box_bounds();
     };
 }    // namespace moris::fem
 

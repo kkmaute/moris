@@ -35,6 +35,11 @@ using moris::fem::IWG_Type;
 
 //---------------------------------------------------------------
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "two_blocks.so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -71,7 +76,7 @@ namespace moris
 
     /* ------------------------------------------ File I/O ------------------------------------------ */
     std::string tOutputFileName = "two_blocks";
-    std::string tSoFile         = "two_blocks.so";
+    std::string tSoFile         = MORIS_EXAMPLE_INPUT_LIBRARY;
     std::string tHdf5File       = "two_blocks.hdf5";
 
     /* ------------------------------------------- Solver ------------------------------------------- */
@@ -614,20 +619,37 @@ namespace moris
         if ( tContactType == "mlika" )
         {
             if ( tContactBias == "symmetric" )
+            {
                 tContactIWGType = IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_SYMMETRIC;
+            }
+
             if ( tContactBias == "unsymmetric" )
+            {
                 tContactIWGType = IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_UNSYMMETRIC;
+            }
+
             if ( tContactBias == "neutral" )
+            {
                 tContactIWGType = IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_NEUTRAL;
+            }
         }
+
         if ( tContactType == "small" )
         {
             if ( tContactBias == "symmetric" )
+            {
                 tContactIWGType = IWG_Type::STRUC_LINEAR_CONTACT_NORMAL_SYMMETRIC_NITSCHE_UNBIASED;
+            }
+
             if ( tContactBias == "unsymmetric" )
+            {
                 tContactIWGType = IWG_Type::STRUC_LINEAR_CONTACT_NORMAL_UNSYMMETRIC_NITSCHE_UNBIASED;
+            }
+
             if ( tContactBias == "neutral" )
+            {
                 tContactIWGType = IWG_Type::STRUC_LINEAR_CONTACT_NORMAL_NEUTRAL_NITSCHE_UNBIASED;
+            }
         }
 
         pl = prm::create_IWG_parameter_list();
@@ -686,7 +708,7 @@ namespace moris
         /* -------------------------------------------------------------------------------------------- */
 
         Vector< std::pair< std::string, std::string > > tSides      = { { "Top", "Bottom" },
-            { "Bottom", "Top" } };
+                 { "Bottom", "Top" } };
         Vector< std::pair< int, std::string > >         tComponents = { { 0, "X" }, { 1, "Y" } };
         for ( auto const &[ tLeaderSide, tFollowerSide ] : tSides )
         {

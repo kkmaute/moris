@@ -20,6 +20,3 @@ leak:ompi_comm_init_mpi3
 
 # Suppress leaks arising from libc formatting allocation
 leak:__vasprintf_internal
-
-
-

@@ -23,6 +23,11 @@
 
 #include "AztecOO.h"
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "./Zienkiewicz_Zhu_Elemental_Field.so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -219,7 +224,7 @@ namespace moris
     {
         aParameterLists.set( "is_optimization_problem", false );
         aParameterLists.set( "problem", "user_defined" );
-        aParameterLists.set( "library", "./Zienkiewicz_Zhu_Elemental_Field.so" );
+        aParameterLists.set( "library", MORIS_EXAMPLE_INPUT_LIBRARY );
     }
 
     void

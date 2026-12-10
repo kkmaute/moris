@@ -171,7 +171,7 @@ TEST_CASE( "STK_XTK_HeatConduction",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./STK_XTK_HeatConduction.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_STK_XTK_HeatConduction;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

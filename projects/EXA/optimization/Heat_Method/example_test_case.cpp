@@ -283,7 +283,7 @@ TEST_CASE( "HeatMethod_Linear",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./HeatMethod.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_HeatMethod;
 
     char *argv[ 2 ] = { tString1, tString2 };
 
@@ -332,7 +332,7 @@ TEST_CASE( "HeatMethod_Quadratic",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./HeatMethod.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_HeatMethod;
 
     char *argv[ 2 ] = { tString1, tString2 };
 

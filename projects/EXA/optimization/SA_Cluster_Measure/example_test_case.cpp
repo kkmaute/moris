@@ -233,7 +233,7 @@ TEST_CASE( "Cluster_Measure_2Mat_SA",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Cluster_Measure_2Mat_SA.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Cluster_Measure_2Mat_SA;
 
     char *argv[ 2 ] = { tString1, tString2 };
 

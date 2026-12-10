@@ -88,48 +88,6 @@ check_results( uint aTestCaseIndex, const std::string& aHDF5FileName )
 TEST_CASE( "Shape_Sensitivity_Bspline_2D",
         "[moris],[example],[optimization],[sweep]" )
 {
-    // TEST SETUP KEY: each entry of the inner vector defines one geometry setup. Can be any length. Each outer vector is a test case
-    // GEOMETRY OPTIONS:        VL-vertical line        OL-oblique line,                SM-surface mesh
-    // DISCRETIZATION OPTIONS:  A -analytic,            D -Bpsline discretization       F -fixed
-    // DECOMPOSITION OPTIONS:   X -node hierarchy,      D -Delaunay triangulation
-    // EXAMPLE: { "VL-A-X" } is a vertical line with analytic discretization and node hierarchy decomposition
-
-#ifdef MORIS_HAVE_GEOMPACK
-    Vector< Vector< std::string > > tConfigurations = {
-        { "SM-D-D" },
-        { "SM-A-X" },
-        { "SM2-D-D", "SM-D-D" },
-        { "SM2-D-D", "SM-D-X" },
-        { "SM2-D-X", "SM-D-X" },
-        { "VL-A-X", "OL-F-X" },
-        { "VL-F-D", "OL-A-X" },
-        { "VL-A-X", "OL-A-X" },
-        { "VL-D-X", "OL-F-D" },
-        { "VL-F-X", "OL-D-X" },
-        { "VL-D-X", "OL-D-X" },
-        { "VL-D-X", "OL-D-X", "SM-A-X" },
-        { "VL-D-X", "OL-D-X", "SM-D-X" },
-        // { "SM-D-X", "OL-D-X" },
-    };
-#else
-    Vector< Vector< std::string > > tConfigurations = {
-        { "SM-A-X" },
-        { "SM2-D-X", "SM-D-X" },
-        { "VL-A-X", "OL-F-X" },
-        { "VL-A-X", "OL-A-X" },
-        { "VL-F-X", "OL-D-X" },
-        { "VL-D-X", "OL-D-X" },
-        { "VL-D-X", "OL-D-X", "SM-A-X" },
-        { "VL-D-X", "OL-D-X", "SM-D-X" },
-    };
-#endif
-
-    // KNOWN NONWORKING CASES
-    // { "VL-D-X", "OL-D-X", "SM-D-D" }              - fails as floating nodes have 4 locator nodes, and LS geometries can only perform multiple intersections
-    //                                               with linear interpolation, which uses 2 parent nodes
-    // { "SM-D-X", "OL-D-X" },                       - FIXME @bc: not sure why this fails
-    // ANY SURFACE MESH REGULARIZATION FD TESTS      - Sensitivities are implemented correctly, but the test for this case gives discontinuous sensitivities for the FD
-
     // remove files from previous test runs
     // FIXME: should be made independent of OS; note std::remove does not take wild cards
     if ( par_rank() == 0 )
@@ -142,7 +100,7 @@ TEST_CASE( "Shape_Sensitivity_Bspline_2D",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Shape_Sensitivity_Bspline_2D.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Bspline_2D;
 
     char* argv[ 2 ] = { tString1, tString2 };
 
@@ -222,7 +180,7 @@ TEST_CASE( "Shape_Sensitivity_Bspline_3D",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Shape_Sensitivity_Bspline_3D.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Bspline_3D;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

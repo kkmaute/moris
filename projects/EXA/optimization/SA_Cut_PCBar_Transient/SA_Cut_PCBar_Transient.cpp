@@ -23,6 +23,11 @@
 
 #include "AztecOO.h"
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "SA_Cut_PCBar_Transient.so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 
@@ -52,7 +57,7 @@ namespace moris
     // set to true for vis output, set to false for sensitivity validation
     bool        tOutputCriterion = true;
     std::string tHDF5Path        = "SA_Cut_PCBar_Transient.hdf5";
-    std::string tLibraryName     = "SA_Cut_PCBar_Transient.so";
+    std::string tLibraryName     = MORIS_EXAMPLE_INPUT_LIBRARY;
     std::string tOutputFile      = "SA_Cut_PCBar_Transient.exo";
 
     // Geometry Parameters --------------------------------------------
@@ -656,14 +661,14 @@ namespace moris
         aParameterLists.set( "NLA_relaxation_strategy", sol::SolverRelaxationType::InvResNormAdaptive );
         aParameterLists.set( "NLA_relaxation_damping", 0.5 );
         aParameterLists.set( "NLA_max_iter", tNLAMaxIter );
-        aParameterLists.set( "NLA_combined_res_jac_assembly", false );
+        aParameterLists.set( "NLA_combined_res_jac_assembly", true );
 
         // for adjoint analysis
         aParameterLists( SOL::NONLINEAR_ALGORITHMS ).add_parameter_list();
         aParameterLists.set( "NLA_rel_res_norm_drop", tNLARelResNormDrop );
         aParameterLists.set( "NLA_relaxation_parameter", 1.0 );
-        aParameterLists.set( "NLA_max_iter", 1 );
-        aParameterLists.set( "NLA_combined_res_jac_assembly", false );
+        aParameterLists.set( "NLA_max_iter", 2 );
+        aParameterLists.set( "NLA_combined_res_jac_assembly", true );
 
         // for forward analysis
         aParameterLists( SOL::NONLINEAR_SOLVERS ).add_parameter_list();

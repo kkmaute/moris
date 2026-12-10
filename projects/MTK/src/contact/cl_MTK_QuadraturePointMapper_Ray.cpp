@@ -94,16 +94,18 @@ namespace moris::mtk
 
         MappingResult tMappingResult( aSourceMeshIndex, tDim, tTotalNumPoints );
 
+        // Reuse the stored normals for all source facets.
+        Matrix< DDRMat > const &tNormals          = tSurfaceMesh.get_all_facet_normals();
+        Matrix< DDRMat > const &tReferenceNormals = tReferenceSurfaceMesh.get_all_facet_normals();
+
         for ( moris_index iCell = 0; iCell < static_cast< moris_index >( tNumCells ); iCell++ )
         {    // Kurt should be const & and no vertex normals
             Matrix< DDRMat > const tVertexCoordinates      = tSurfaceMesh.get_all_vertex_coordinates_of_facet( iCell );
             Matrix< DDRMat > const tVertexNormals          = tSurfaceMesh.get_vertex_normals_of_cell( iCell );
             Matrix< DDRMat > const tReferenceVertexNormals = tReferenceSurfaceMesh.get_vertex_normals_of_cell( iCell );
-            Matrix< DDRMat > const tNormals                = tSurfaceMesh.get_all_facet_normals();
-            Matrix< DDRMat > const tReferenceNormals       = tReferenceSurfaceMesh.get_all_facet_normals();
             const mtk::Cluster    *tCluster                = tSurfaceMesh.get_facet_cluster( iCell );
             const uint             tSourceCellLocalIndex   = tSurfaceMesh.get_facet_cluster_local_index( iCell );
-            Matrix< DDRMat > tSourceLocalCoordinates = tCluster->get_cell_local_coords_on_side_wrt_interp_cell( tSourceCellLocalIndex );
+            Matrix< DDRMat >       tSourceLocalCoordinates = tCluster->get_cell_local_coords_on_side_wrt_interp_cell( tSourceCellLocalIndex );
 
             // Get the physical coordinates of the cell vertices (x,y,z)
             const mtk::Cell      &tIPElement      = tCluster->get_interpolation_cell();

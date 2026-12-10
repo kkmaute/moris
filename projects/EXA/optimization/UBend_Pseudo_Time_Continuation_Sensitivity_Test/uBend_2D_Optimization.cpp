@@ -1,4 +1,5 @@
 #include <string>
+#include <algorithm>
 #include <iostream>
 
 #include "moris_typedefs.hpp"
@@ -14,6 +15,11 @@
 #include "fn_equal_to.hpp"
 
 #include "AztecOO.h"
+
+// Standalone inputs retain their local library name; EXA uses the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY tName + ".so"
+#endif
 
 /* ------------------------------------------------------------------------ */
 // interpolation order
@@ -303,7 +309,7 @@ namespace moris
     // File names
     std::string tName          = "uBend_2D_Optimization";
     std::string tExoFile       = tName + ".exo";
-    std::string tSoFile        = tName + ".so";
+    std::string tSoFile        = MORIS_EXAMPLE_INPUT_LIBRARY;
     std::string tHdf5File      = tName + ".hdf5";
     std::string tGENOutputFile = tName + "_GEN.exo";
 
@@ -421,8 +427,9 @@ namespace moris
 
             const Matrix< DDRMat >& tXhat = aFIManager->get_IP_geometry_interpolator()->get_space_coeff();
 
-            real tXmax = tXhat.get_column( 0 ).max();
-            real tXmin = tXhat.get_column( 0 ).min();
+            auto const tXBounds = std::minmax_element( tXhat.colptr( 0 ), tXhat.colptr( 0 ) + tXhat.n_rows() );
+            real const tXmax    = *tXBounds.second;
+            real const tXmin    = *tXBounds.first;
 
             real tEleLength = tXmax - tXmin;
 

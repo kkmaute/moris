@@ -28,7 +28,7 @@ TEST_CASE( "Property_Sensitivity_Sweep",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Property_Sensitivity_Sweep.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Property_Sensitivity_Sweep;
 
     char *argv[ 2 ] = { tString1, tString2 };
 

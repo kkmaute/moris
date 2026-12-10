@@ -179,7 +179,7 @@ TEST_CASE( "Field_example_write",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Field_example_write.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Field_example_write;
 
     char *argv[ 2 ] = { tString1, tString2 };
 
@@ -212,7 +212,7 @@ TEST_CASE( "Field_example_read",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Field_example_read.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Field_example_read;
 
     char *argv[ 2 ] = { tString1, tString2 };
 
@@ -245,7 +245,7 @@ TEST_CASE( "Field_example_compare",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Field_example_compare.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Field_example_compare;
 
     char *argv[ 2 ] = { tString1, tString2 };
 

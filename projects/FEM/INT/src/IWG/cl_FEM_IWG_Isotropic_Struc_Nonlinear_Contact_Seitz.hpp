@@ -4,14 +4,10 @@
  *
  *------------------------------------------------------------------------------------
  *
- * cl_FEM_IWG_Isotropic_Struc_Linear_Contact_Gap_Nitsche_Unbiased.hpp
+ * cl_FEM_IWG_Isotropic_Struc_Nonlinear_Contact_Seitz.hpp
  *
  */
-
-#ifndef PROJECTS_FEM_INT_SRC_CL_FEM_IWG_ISOTROPIC_STRUC_NONLINEAR_CONTACT_SEITZ_HPP_
-#define PROJECTS_FEM_INT_SRC_CL_FEM_IWG_ISOTROPIC_STRUC_NONLINEAR_CONTACT_SEITZ_HPP_
-
-#include <map>
+#pragma once
 
 #include "moris_typedefs.hpp"    //MRS/COR/src
 #include "cl_Vector.hpp"         //MRS/CNT/src
@@ -19,33 +15,52 @@
 #include "cl_Matrix.hpp"          //LINALG/src
 #include "linalg_typedefs.hpp"    //LINALG/src
 
-#include "cl_FEM_Field_Interpolator.hpp"    //FEM/INT/src
-#include "cl_FEM_IWG.hpp"                   //FEM/INT/src
+#include "cl_FEM_IWG.hpp"    //FEM/INT/src
 
 namespace moris::fem
 {
     //------------------------------------------------------------------------------
 
+    /**
+     * Seitz friction uses current constitutive traction in the trial projection
+     * (Seitz, Wall and Popp, 2019, Eq. (33), DOI: 10.1007/s00466-018-1638-x).
+     * Previous-slab displacements enter only the slip increment; no independent
+     * traction history or previous-stress reconstruction is required.
+     */
     class IWG_Isotropic_Struc_Nonlinear_Contact_Seitz : public IWG
     {
       private:
-        // sign for symmetric/unsymmetric Nitsche
-        // sint mBeta = 1;
+        // Retain the constructor-selected variant when penalty-only mode
+        // temporarily disables the Nitsche terms during parameter replacement.
+        const sint mNitscheTheta;
 
-        // the literature used for this implementation uses a different parameter to switch between symmetric and unsymmetric Nitsche.
-        // to avoid confusion with other IWGs, mBeta will be used to switch between symmetric and unsymmetric Nitsche in the factory, and
-        // mTheta will be used to switch between the two different Nitsche formulations in the implementation.
-        //      symmetric: mBeta = -1, mTheta =  1
-        //        neutral: mBeta =  0, mTheta =  0
-        // skew-symmetric: mBeta = -1, mTheta = -1 (also known as unsymmetric)
+        // mTheta is used to switch between the following formulations of the Nitsche term:
+        //      symmetric :mTheta =  1
+        //        neutral: mTheta =  0
+        //    unsymmetric: mTheta = -1
         sint mTheta = 1;
+
+        // default for traction
+        CM_Function_Type mCMFunctionType = CM_Function_Type::PK1;
+
+        // scaling factor for the traction; set to zero for pure penalty formulation
+        real mTractionScaling = 1.0;
+
+        real mFrictionCoefficient = -1.0;    // Nonpositive values select frictionless contact.
+        real mGammaTau            = 1.0;     // Nonpositive values use the Nitsche parameter.
+
+        // flag to trigger debug output
+        sint mDebugFlag = 0;
+
+        // debug functions
+        void debug_function();
 
       public:
         enum class IWG_Property_Type
         {
             MATERIAL,
             THICKNESS,
-            GAP,
+            SELECT,
             MAX_ENUM
         };
 
@@ -65,13 +80,15 @@ namespace moris::fem
         /*
          * constructor
          */
-        IWG_Isotropic_Struc_Nonlinear_Contact_Seitz( sint aBeta );
+        IWG_Isotropic_Struc_Nonlinear_Contact_Seitz(
+                sint             aBeta,
+                CM_Function_Type aCMFunctionType = CM_Function_Type::PK1 );
 
         //------------------------------------------------------------------------------
         /**
          * trivial destructor
          */
-        ~IWG_Isotropic_Struc_Nonlinear_Contact_Seitz() override{};
+        ~IWG_Isotropic_Struc_Nonlinear_Contact_Seitz() override {};
 
         //------------------------------------------------------------------------------
         /**
@@ -97,14 +114,23 @@ namespace moris::fem
 
         //------------------------------------------------------------------------------
         /**
+         * compute dR(n)/du(n-1)
+         * @param[ in ] aWStar weight associated to the evaluation point
+         */
+        void compute_jacobian_previous( real aWStar ) override;
+
+        //------------------------------------------------------------------------------
+        /**
          * compute the derivative of the residual wrt design variables
          * @param[ in ] aWStar weight associated to the evaluation point
          */
         void compute_dRdp( real aWStar ) override;
 
         //------------------------------------------------------------------------------
+        /**
+         * set parameters
+         */
+        void set_parameters( const Vector< Matrix< DDRMat > >& aParameters ) override;
     };
     //------------------------------------------------------------------------------
 }    // namespace moris::fem
-
-#endif /* PROJECTS_FEM_INT_SRC_CL_FEM_IWG_ISOTROPIC_STRUC_NONLINEAR_CONTACT_SEITZ_HPP_ */

@@ -31,6 +31,11 @@
 #include "BelosEpetraAdapter.hpp"
 #include "BelosBlockGmresSolMgr.hpp"
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY tName + ".so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -42,7 +47,7 @@ namespace moris
 
     std::string tName = "One_Element_Mat_Geo_Pdv_sweep";
 
-    std::string tLibraryName   = tName + ".so";
+    std::string tLibraryName   = MORIS_EXAMPLE_INPUT_LIBRARY;
     std::string tGENOutputFile = "GEN_" + tName + ".exo";
 
     std::string tOutputFileName = tName + ".exo";

@@ -35,9 +35,10 @@ namespace moris
      * @note The given matrices must have the same number of rows
      */
     template< typename Matrix_Type >
-    [[nodiscard]] auto
-    join_horiz( Matrix< Matrix_Type > const &aA,
-            Matrix< Matrix_Type > const     &aB )
+    auto
+    join_horiz(
+            Matrix< Matrix_Type > const &aA,
+            Matrix< Matrix_Type > const &aB )
             -> decltype( join_horiz( aA.matrix_data(), aB.matrix_data() ) )
     {
         MORIS_ASSERT( aA.n_rows() == 0 || aB.n_rows() == 0 || aA.n_rows() == aB.n_rows(),

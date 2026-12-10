@@ -207,7 +207,7 @@ TEST_CASE( "Comsol_conform_Linear",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Comsol_conform.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Comsol_conform;
 
     char* argv[ 2 ] = { tString1, tString2 };
 
@@ -248,7 +248,7 @@ TEST_CASE( "Comsol_conform_Quadratic",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Comsol_conform.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Comsol_conform;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

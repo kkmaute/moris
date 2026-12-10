@@ -33,7 +33,7 @@ TEST_CASE("Channel_2D_Compressible",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Channel_2D_Compressible.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Channel_2D_Compressible;
 
     char * argv[2] = {tString1,tString2};
 

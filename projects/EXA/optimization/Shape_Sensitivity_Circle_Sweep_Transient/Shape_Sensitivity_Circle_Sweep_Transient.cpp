@@ -24,6 +24,11 @@
 
 #include "AztecOO.h"
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "./Shape_Sensitivity_Circle_Sweep_Transient.so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -79,7 +84,7 @@ namespace moris
     // HMR parameters
 
     Vector< uint > tNumElemsPerDim = sDim == 2 ? Vector< uint >{ 6, 4 } : Vector< uint >{ 6, 4, 4 };
-    Vector< real > tDomainDims = sDim == 2 ? Vector< real >{ sL, 4.0 } : Vector< real >{ sL, 4.0, 4.0 };
+    Vector< real > tDomainDims     = sDim == 2 ? Vector< real >{ sL, 4.0 } : Vector< real >{ sL, 4.0, 4.0 };
 
     std::string tInterpolationOrder = "1";
 
@@ -209,7 +214,7 @@ namespace moris
     {
         aParameterLists.set( "is_optimization_problem", true );
         aParameterLists.set( "problem", "user_defined" );
-        aParameterLists.set( "library", "./Shape_Sensitivity_Circle_Sweep_Transient.so" );
+        aParameterLists.set( "library", MORIS_EXAMPLE_INPUT_LIBRARY );
 
         aParameterLists( OPT::ALGORITHMS ).add_parameter_list( opt::Optimization_Algorithm_Type::SWEEP );
         aParameterLists.set( "hdf5_path", "shape_opt_test.hdf5" );
@@ -461,7 +466,7 @@ namespace moris
         aParameterLists.set( "NLA_rel_res_norm_drop", tNLA_rel_res_norm_drop );
         aParameterLists.set( "NLA_relaxation_parameter", tNLA_relaxation_parameter );
         aParameterLists.set( "NLA_max_iter", tNLA_max_iter );
-        aParameterLists.set( "NLA_combined_res_jac_assembly", false );
+        aParameterLists.set( "NLA_combined_res_jac_assembly", true );
 
         aParameterLists( SOL::NONLINEAR_SOLVERS ).add_parameter_list();
         aParameterLists.set( "NLA_DofTypes", "TEMP" );

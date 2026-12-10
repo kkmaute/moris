@@ -52,8 +52,8 @@ namespace moris::mtk::arborx
 
     template< typename MemorySpace, typename ExecutionSpace >
     QueryRays< MemorySpace > construct_query_rays(
-            ExecutionSpace const &aExecutionSpace,
-            MappingResult const  &aMappingResult )
+            ExecutionSpace const            &aExecutionSpace,
+            moris::mtk::MappingResult const &aMappingResult )
     {
         uint const tNumPoints = aMappingResult.mSourcePhysicalCoordinate.n_cols();
         // since rays are directional, we need to double the number of rays to store rays pointing in both directions (positive and negative)
@@ -161,8 +161,8 @@ namespace moris::mtk::arborx
 
     cell_locator_map
     map_rays_to_boxes(
-            const MappingResult                                         &aMappingResult,
-            const Vector< std::pair< moris_index, mtk::Surface_Mesh > > &aTargetSurfaceMeshes )
+            moris::mtk::MappingResult const                                           &aMappingResult,
+            moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes )
     {
         Tracer tTracer( "Quadrature Point Mapper", "Map", "Perform Raytracing with ArborX" );
 

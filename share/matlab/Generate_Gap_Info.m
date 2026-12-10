@@ -67,17 +67,17 @@ data=[];
 
 lcmax=size(logfile,1);
 
-if nlbgs 
+if nlbgs
     % read until we find: NLBGS - Iteration: nlbgsiter
     lc=lclast;
     keystr=sprintf('NLBGS - Iteration: %d',nlbgsiter);
-    while lc<lcmax && contains(logfile(lc),keystr) == 0 
+    while lc<lcmax && contains(logfile(lc),keystr) == 0
         lc=lc+1;
     end
     if lc==lcmax
         return;
     end
-    
+
     % read until we find: NLBGS - Iteration: nlbgsiter + 1 and find maximum
     % Newton iteration
     kc=lc+1;
@@ -93,13 +93,13 @@ if nlbgs
     if maxnewiter<0
         return;
     end
-    
+
     % update iteration counters
     newiter=newiter+1;
     if newiter>maxnewiter
         nlbgsiter=nlbgsiter+1;
         newiter=1;
-        lc=kc; 
+        lc=kc;
         kc=lc+1;
         keystr=sprintf('NLBGS - Iteration: %d',nlbgsiter+1);
         while kc<lcmax && contains(logfile(kc),keystr) == 0

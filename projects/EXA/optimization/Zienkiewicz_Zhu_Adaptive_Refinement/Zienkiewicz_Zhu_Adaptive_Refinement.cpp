@@ -32,6 +32,11 @@
 #include "BelosEpetraAdapter.hpp"
 #include "BelosBlockGmresSolMgr.hpp"
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "Zienkiewicz_Zhu_Adaptive_Refinement.so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -58,7 +63,7 @@ namespace moris
 
     std::string tName = "Zienkiewicz_Zhu_Adaptive_Refinement";
 
-    std::string tLibraryName   = "Zienkiewicz_Zhu_Adaptive_Refinement.so";
+    std::string tLibraryName   = MORIS_EXAMPLE_INPUT_LIBRARY;
     std::string tGENOutputFile = "GEN_" + tName + ".exo";
 
     std::string tOutputFileName = tName + ".exo";

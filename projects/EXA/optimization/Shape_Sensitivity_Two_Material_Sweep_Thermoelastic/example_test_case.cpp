@@ -171,7 +171,7 @@ TEST_CASE( "Shape_Sensitivity_Two_Material_Sweep_Thermoelastic",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Shape_Sensitivity_Two_Material_Sweep_Thermoelastic.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Two_Material_Sweep_Thermoelastic;
 
     char* argv[ 2 ] = { tString1, tString2 };
 
@@ -195,7 +195,7 @@ TEST_CASE( "Shape_Sensitivity_Two_Material_Sweep_Thermoelastic_Staggered",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "Shape_Sensitivity_Two_Material_Sweep_Thermoelastic_Staggered.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Two_Material_Sweep_Thermoelastic_Staggered;
 
     char* argv[ 2 ] = { tString1, tString2 };
 

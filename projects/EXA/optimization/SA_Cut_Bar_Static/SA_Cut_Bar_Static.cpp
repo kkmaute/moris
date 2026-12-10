@@ -23,6 +23,11 @@
 
 #include "AztecOO.h"
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "SA_Cut_Bar_Static.so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 
@@ -45,7 +50,7 @@ namespace moris
     // set to true for vis output, set to false for sensitivity validation
     bool        tOutputCriterion = true;
     std::string tHDF5Path        = "SA_Cut_Bar_Static.hdf5";
-    std::string tLibraryName     = "SA_Cut_Bar_Static.so";
+    std::string tLibraryName     = MORIS_EXAMPLE_INPUT_LIBRARY;
     std::string tOutputFile      = "SA_Cut_Bar_Static.exo";
 
     // Geometry Parameters --------------------------------------------

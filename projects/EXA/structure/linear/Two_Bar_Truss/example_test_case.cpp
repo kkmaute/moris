@@ -42,7 +42,7 @@ TEST_CASE( "Two_Bar_Truss",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Two_Bar_Truss.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Two_Bar_Truss;
 
     char *argv[ 2 ] = { tString1, tString2 };
 

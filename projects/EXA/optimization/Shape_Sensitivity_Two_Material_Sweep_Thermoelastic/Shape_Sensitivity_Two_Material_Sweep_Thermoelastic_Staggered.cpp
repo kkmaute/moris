@@ -24,6 +24,11 @@
 
 #include "AztecOO.h"
 
+// Standalone inputs use their local filename; EXA supplies the target path.
+#ifndef MORIS_EXAMPLE_INPUT_LIBRARY
+#define MORIS_EXAMPLE_INPUT_LIBRARY "./Shape_Sensitivity_Two_Material_Sweep_Thermoelastic_Staggered.so"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -219,7 +224,7 @@ namespace moris
     {
         aParameterLists.set( "is_optimization_problem", true );
         aParameterLists.set( "problem", "user_defined" );
-        aParameterLists.set( "library", "./Shape_Sensitivity_Two_Material_Sweep_Thermoelastic_Staggered.so" );
+        aParameterLists.set( "library", MORIS_EXAMPLE_INPUT_LIBRARY );
 
         aParameterLists( OPT::ALGORITHMS ).add_parameter_list( opt::Optimization_Algorithm_Type::SWEEP );
         aParameterLists.set( "hdf5_path", "shape_opt_test.hdf5" );

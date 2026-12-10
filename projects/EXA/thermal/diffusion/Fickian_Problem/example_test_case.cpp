@@ -203,7 +203,7 @@ TEST_CASE( "Fickian_Problem_Linear",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Fick_Problem.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Fick_Problem;
 
     char *argv[ 2 ] = { tString1, tString2 };
 
@@ -243,7 +243,7 @@ TEST_CASE( "Fickian_Problem_Quadratic",
     int argc = 2;
 
     char tString1[] = "";
-    char tString2[] = "./Fick_Problem.so";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Fick_Problem;
 
     char *argv[ 2 ] = { tString1, tString2 };
 
