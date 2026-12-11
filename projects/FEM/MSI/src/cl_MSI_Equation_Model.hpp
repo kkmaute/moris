@@ -264,6 +264,21 @@ namespace moris
 
             //------------------------------------------------------------------------------
             /**
+             * set assembly affected flag
+             * @param[ in ] aAssemblyAffected bool true if assembly is affected
+             */
+            virtual void
+            set_assembly_affected( bool aAssemblyAffected ) = 0;
+
+            //------------------------------------------------------------------------------
+            /**
+             * get assembly affected flag
+             * @returns mIsAssemblyAffected bool true if assembly is affected
+             */
+            virtual bool is_assembly_affected() = 0;
+
+            //------------------------------------------------------------------------------
+            /**
              * @brief set previous adjoint solution vector
              * @param[ in ] aSensitivitySolutionVector distributed solution vector for sensitivity
              */

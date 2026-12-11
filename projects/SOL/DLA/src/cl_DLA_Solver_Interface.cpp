@@ -12,6 +12,7 @@
 #include "cl_SOL_Dist_Matrix.hpp"
 #include "cl_SOL_Dist_Vector.hpp"
 #include "cl_SOL_Warehouse.hpp"
+#include "cl_Communication_Tools.hpp"
 
 using namespace moris;
 
@@ -323,6 +324,9 @@ void Solver_Interface::fill_matrix_and_RHS(
     uint const tNumSets = this->get_num_sets();
     uint const tNumRHS  = this->get_num_rhs();
 
+    //before assembly, reset the assembly affected flag
+    this->reset_assembly_affected_flag();
+
     // Loop over all local elements to build matrix graph
     for ( uint iSet = 0; iSet < tNumSets; iSet++ )
     {
@@ -339,11 +343,33 @@ void Solver_Interface::fill_matrix_and_RHS(
             Vector< Matrix< DDRMat > > tElementRHS;
             this->get_equation_object_operator_and_rhs( iSet, iEquationObject, tElementMatrix, tElementRHS );
 
-            // // if the assembly has been affected, terminate the assembly
-            // if ( this->is_assembly_affected( ) )
-            // {
-            //     return;
-            // }
+            // if the assembly has been affected, terminate the assembly
+            if ( this->is_assembly_affected( ) )
+            {
+                this->free_block_memory( iSet );
+                aMat->matrix_global_assembly();
+                aVectorRHS->vector_global_assembly();
+
+                
+
+                if ( par_size() > 1 )
+                {
+                    moris::uint tLocalAffected = 1;
+
+                    // Get the flag from all the processors and check if any of them has assembly affected
+                    bool tGlobalAffected = moris::all_lor( tLocalAffected );
+
+                    // If any of the processors has assembly affected, set the flag to true
+                    if ( tGlobalAffected )
+                    {
+                        this->set_assembly_affected_flag();
+                    }
+                }
+
+                this->report_end_of_assembly();
+
+                return;
+            }
 
             // If not looped over pdof make element matrix and rhs zero matrix and vector respectively
             if ( tElementMatrix.numel() == 0 && tElementRHS.size() == 0 )
@@ -398,6 +424,26 @@ void Solver_Interface::fill_matrix_and_RHS(
     // global assembly to switch entries to the right processor
     aMat->matrix_global_assembly();
     aVectorRHS->vector_global_assembly();
+
+
+    if ( par_size() > 1 )
+    {
+        moris::uint tLocalAffected = 0;
+
+        // Get the flag from all the processors and check if any of them has assembly affected
+        bool tGlobalAffected = moris::all_lor( tLocalAffected );
+
+        // If any of the processors has assembly affected, set the flag to true
+        if ( tGlobalAffected )
+        {
+            this->set_assembly_affected_flag();
+        }
+
+    }
+
+
+    
+    
 
     this->report_end_of_assembly();
 }

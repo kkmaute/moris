@@ -33,10 +33,11 @@
 // FEM/MSI/src
 #include "cl_MSI_Equation_Set.hpp"
 #include "cl_MSI_Design_Variable_Interface.hpp"
+#include "cl_MSI_Equation_Model.hpp"
 // FEM/VIS/src
 #include "cl_VIS_Output_Enums.hpp"
 
-namespace moris
+        namespace moris
 {
     namespace mtk
     {
@@ -153,9 +154,6 @@ namespace moris
 
             // bool for time boundary integral
             bool mTimeBoundary = false;
-
-            // bool for identifying issues with assembly due to element inversion
-            bool mIsAssemblyAffected = false;
 
             // bool for analytical/FD SA
             bool mIsAnalyticalFA = true;
@@ -337,7 +335,7 @@ namespace moris
             const bool
             is_assembly_affected() const override
             {
-                return mIsAssemblyAffected;
+                return mEquationModel->is_assembly_affected();
             }
 
             //-------------------------------------------------------------------------------------------------
@@ -347,7 +345,7 @@ namespace moris
             void
             set_assembly_affected( bool aIsAffected ) override
             {
-                mIsAssemblyAffected = aIsAffected;
+                mEquationModel->set_assembly_affected( aIsAffected );
             }
 
             //------------------------------------------------------------------------------

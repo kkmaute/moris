@@ -518,18 +518,7 @@ namespace moris
             const bool
             is_assembly_affected() override
             {
-                // Get total number of equation sets
-                moris::uint tNumSets = mMSI->get_num_equation_sets();
-                
-                // Loop over all equation sets to check if any assembly is affected
-                for ( moris::uint Ii = 0; Ii < tNumSets; Ii++ )
-                {
-                    if ( mMSI->get_equation_set( Ii )->is_assembly_affected( ) )
-                    {
-                        return true;
-                    }
-                }
-                return false;
+                return mMSI->get_equation_model()->is_assembly_affected();
             };
 
             //------------------------------------------------------------------------------
@@ -537,14 +526,15 @@ namespace moris
             void
             reset_assembly_affected_flag() override
             {
-                // Get total number of equation sets
-                moris::uint tNumSets = mMSI->get_num_equation_sets();
-                
-                // Loop over all equation sets to reset the assembly affected flag
-                for ( moris::uint Ii = 0; Ii < tNumSets; Ii++ )
-                {
-                    mMSI->get_equation_set( Ii )->set_assembly_affected( false );
-                }
+                mMSI->get_equation_model()->set_assembly_affected( false );
+            };
+
+            //------------------------------------------------------------------------------
+
+            void
+            set_assembly_affected_flag() override
+            {
+                mMSI->get_equation_model()->set_assembly_affected( true );
             };
 
             //------------------------------------------------------------------------------

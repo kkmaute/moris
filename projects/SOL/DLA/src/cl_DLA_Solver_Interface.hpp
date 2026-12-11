@@ -499,6 +499,14 @@ namespace moris
 
         //------------------------------------------------------------------------------
 
+        virtual void
+        set_assembly_affected_flag()
+        {
+            MORIS_ERROR( false, "Solver_Interface::set_assembly_affected_flag: not implemented" );
+        };
+
+        //------------------------------------------------------------------------------
+
         virtual void get_equation_object_operator_and_rhs(
                 const moris::uint&          aMyElementInd,
                 moris::Matrix< DDRMat >&    aElementMatrix,

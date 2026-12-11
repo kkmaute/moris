@@ -130,6 +130,9 @@ namespace moris
             // flag to skip GEN procedures
             bool mFEMOnly = false;
 
+            // flag to let you know assembly is affected (NaN/infinity)
+            bool mAssemblyAffected = false;
+
           public:
             //! Gauss point information. Only used for output
             uint mBulkGaussPoints                 = 0;
@@ -458,6 +461,25 @@ namespace moris
              * Updates the stored fields.
              */
             void update_fields() override;
+
+            //------------------------------------------------------------------------------
+            /** 
+             * @brief lets you know assembly is affected (NaN/infinity)
+             */
+             bool is_assembly_affected() override
+             {
+                 return mAssemblyAffected;
+             }
+
+             //------------------------------------------------------------------------------
+
+             /**
+              * @brief set assembly affected flag
+              */
+             void set_assembly_affected( bool aAssemblyAffected ) override
+             {
+                 mAssemblyAffected = aAssemblyAffected;
+             }
 
             //------------------------------------------------------------------------------
             /**

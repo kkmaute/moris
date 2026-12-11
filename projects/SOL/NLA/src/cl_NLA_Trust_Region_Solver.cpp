@@ -346,6 +346,9 @@ void Trust_Region_Solver::solver_nonlinear_system( Nonlinear_Problem *aNonlinear
 
         while (tAcceptTrSize == false)
         {
+            // Check if assembly had NaNs/ inf
+            bool tAssemblyAffectedPreUpdate = mNonlinearProblem->get_solver_interface()->is_assembly_affected();
+
             // Log solution update (newton step/cauchy step)
             tSolutionUpdate->vec_plus_vec( 1.0, *mNonlinearProblem->get_linearized_problem()->get_full_solver_LHS(), 0.0 );
             
@@ -390,9 +393,9 @@ void Trust_Region_Solver::solver_nonlinear_system( Nonlinear_Problem *aNonlinear
                      1.0 );
              mNonlinearProblem->build_linearized_problem( tRebuildJacobian, tCombinedResJacAssembly, It );
 
-             // Check if assembly had NaNs/ inf
-             bool tAssemblyAffected = mNonlinearProblem->get_solver_interface()->is_assembly_affected();
+             bool tAssemblyAffectedPostUpdate = mNonlinearProblem->get_solver_interface()->is_assembly_affected();
              bool tIsConverged = false;
+             bool tAssemblyAffected = tAssemblyAffectedPreUpdate || tAssemblyAffectedPostUpdate;
 
              if ( !tAssemblyAffected )
              {
@@ -534,7 +537,7 @@ void Trust_Region_Solver::solver_nonlinear_system( Nonlinear_Problem *aNonlinear
                 if ( tAssemblyAffected )
                 {
                     MORIS_LOG_INFO("Nan/Inf detected in assembly. Rebuilding linear system and resetting assembly affected flag");
-                    mNonlinearProblem->get_solver_interface()->reset_assembly_affected_flag();
+                    //mNonlinearProblem->get_solver_interface()->reset_assembly_affected_flag();
                 }
 
                 tStepType = "Boundary";
