@@ -15,7 +15,7 @@ set(MORIS_USE_MPI "OPENMPI" CACHE STRING "Set MPI package: ${MORIS_MPI_LIBS}")
 set(MORIS_EXECUTE_COMMAND "mpirun" CACHE STRING "The command used to execute MORIS tests.")
 
 # SHARED lib support.
-option(MORIS_HAVE_SHARED "Build MORIS with support for SHARED libraries." OFF)
+option(MORIS_HAVE_SHARED "Build MORIS with support for SHARED libraries." ON)
 
 option(MORIS_USE_ARMA "Use the Armadillo library as the dense linear algebra package." ON)
 
@@ -30,7 +30,9 @@ option(MORIS_USE_LTO "Use LTO optimization." ON)
 option(MORIS_HAVE_DEBUG "Use the debug version of the code." OFF)
 
 option(MORIS_LOGGER_PRINT_TIME "Report CPU timing for logger scopes." OFF)
+
 option(MORIS_LOGGER_PRINT_WALL_TIME "Report elapsed wall timing for logger scopes." OFF)
+
 option(MORIS_LOGGER_PRINT_MEMORY_USAGE "Report peak and current resident memory in the logger." OFF)
 
 option(MORIS_USE_VALGRIND "Use valgrind to run tests." OFF)

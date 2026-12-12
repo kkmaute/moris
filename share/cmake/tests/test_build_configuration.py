@@ -127,6 +127,8 @@ def main():
             build = root / name
             run(cmake, "-S", str(source), "-B", str(build),
                 "-DMORIS_CMAKE_DIR=" + str(cmake_dir),
+                # This standalone fixture supplies no MORIS shared-library target.
+                "-DMORIS_HAVE_SHARED=OFF",
                 "-DCMAKE_CXX_FLAGS=-DUSER_CMAKE_FLAG=7",
                 "-DMORIS_CXX_FLAGS=-DUSER_MORIS_FLAG=11",
                 "-DEXPECTED_CONFIG=" + config, *options)
