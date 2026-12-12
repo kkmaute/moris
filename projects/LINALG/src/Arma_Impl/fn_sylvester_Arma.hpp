@@ -32,9 +32,9 @@ namespace moris
             ET const & aA,
             ET const & aB,
             ET const & aC )
-    -> decltype( arma::syl( aA, aB, aC) )
+            -> decltype( arma::syl( aA, aB, aC ) )
     {
-        return arma::syl(aA, aB, aC);
+        return arma::syl( aA, aB, aC );
     }
 
     /**
@@ -53,15 +53,15 @@ namespace moris
             ET const & aA,
             ET const & aB,
             ET const & aC,
-            ET       & aX)
+            ET&        aX )
     {
-        arma::syl(aX, aA, aB, aC);
+        arma::syl( aX, aA, aB, aC );
     }
-}
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     // Keep the public output interface independent of backend storage ownership.
+    // Qualify MORIS forwarding calls because unwrapped Armadillo arguments also
+    // participate in argument-dependent lookup of backend overloads.
     template< typename E, typename M >
     void sylvester( const E& aA, const E& aB, const E& aC, Matrix< M >& aX )
     {
@@ -70,4 +70,3 @@ namespace moris
 }    // namespace moris
 
 #endif /* PROJECTS_LINALG_SRC_ARMA_IMPL_FN_SYLVESTER_ARMA_HPP_ */
-

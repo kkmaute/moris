@@ -44,5 +44,5 @@ namespace moris
     }
 }
 
-#endif /* PROJECTS_LINALG_SRC_FN_ISfinite_HPP_ */
+#endif /* PROJECTS_LINALG_SRC_FN_ISFINITE_HPP_ */
 

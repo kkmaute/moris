@@ -72,11 +72,14 @@ namespace moris::MSI
             {
                 continue;
             }
+
             const auto tCellNodes = tCell.get_vertex_inds();
+
             for ( auto tNode : tCellNodes )
             {
                 tNodes.insert( tNode );
                 const auto tX = tMesh->get_node_coordinate( tNode );
+
                 for ( uint d = 0; d < tDimension; ++d )
                 {
                     tMin[ d ] = std::min( tMin[ d ], tX( d ) );
@@ -101,7 +104,9 @@ namespace moris::MSI
                 tCornerNodes.push_back( tNode );
             }
         }
-        MORIS_ERROR( tCornerNodes.size() == size_t( 1u << tDimension ), "BDDC geometric corners currently require Cartesian subdomains." );
+
+        MORIS_ERROR( tCornerNodes.size() == size_t( 1u << tDimension ),
+                "BDDC geometric corners currently require Cartesian subdomains." );
 
         // At a Q1 nodal corner the interpolation contains exactly one unit-weight
         // coefficient. Use MTK coefficient IDs and MSI's DOF metadata to recover
@@ -122,13 +127,15 @@ namespace moris::MSI
                 {
                     if ( std::abs( tWeights( i ) ) > 1.e-12 )
                     {
-                        MORIS_ERROR( std::abs( tWeights( i ) - 1.0 ) < 1.e-12, "BDDC geometric corners require nodal interpolation at the corners." );
+                        MORIS_ERROR( std::abs( tWeights( i ) - 1.0 ) < 1.e-12,
+                                "BDDC geometric corners require nodal interpolation at the corners." );
                         tBasisIds.insert( tIds( i ) );
                         ++tActive;
                     }
                 }
                 MORIS_ERROR( tActive == 1, "BDDC geometric corners require one active coefficient per corner." );
             }
+
             const auto tAdofs = mDofMgn->get_adofs( { tType } );
             for ( auto* tAdof : tAdofs )
             {

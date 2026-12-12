@@ -29,10 +29,10 @@ namespace moris
     sqrtmat( ET const & aA )
     {
         // check that sqrt of matrix is real
-        MORIS_ASSERT( arma::norm( arma::imag( arma::sqrtmat( aA ))) < 1e-12*arma::norm( aA ),
-                "square root of matrix is not real because it has negative eigen values; this case is not implemented\n");
+        MORIS_ASSERT( arma::norm( arma::imag( arma::sqrtmat( aA ) ) ) < 1e-12 * arma::norm( aA ),
+                "square root of matrix is not real because it has negative eigen values; this case is not implemented\n" );
 
-        return (ET) arma::real( arma::sqrtmat( aA ) );
+        return (ET)arma::real( arma::sqrtmat( aA ) );
     }
     /**
      * @brief Computes the square root of a matrix such that A = X*X.
@@ -47,19 +47,19 @@ namespace moris
     void
     sqrtmat(
             ET const & aA,
-            ET       & aX )
+            ET&        aX )
     {
         // check that sqrt of matrix is real
-        MORIS_ASSERT( arma::norm( arma::imag( arma::sqrtmat( aA ))) < 1e-12*arma::norm( aA ),
-                "square root of matrix is not real because it has negative eigen values; this case is not implemented\n");
+        MORIS_ASSERT( arma::norm( arma::imag( arma::sqrtmat( aA ) ) ) < 1e-12 * arma::norm( aA ),
+                "square root of matrix is not real because it has negative eigen values; this case is not implemented\n" );
 
         aX = arma::real( arma::sqrtmat( aA ) );
     }
-}
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     // Keep the public output interface independent of backend storage ownership.
+    // Qualify MORIS forwarding calls because unwrapped Armadillo arguments also
+    // participate in argument-dependent lookup of backend overloads.
     template< typename E, typename M >
     void sqrtmat( const E& aA, Matrix< M >& aX )
     {
@@ -68,4 +68,3 @@ namespace moris
 }    // namespace moris
 
 #endif /* PROJECTS_LINALG_SRC_ARMA_IMPL_FN_SQRTMAT_ARMA_HPP_ */
-

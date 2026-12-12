@@ -13,10 +13,8 @@
 namespace moris
 {
     class Parameter;
-}
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     // Moris_Pair_Box
     // Custom widget that contains a QComboBox and a QLineEdit.
     // It links to a Parameter object and emits signals when the text or selection changes.

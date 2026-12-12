@@ -55,10 +55,11 @@ void check_results()
     // elements (four per subdomain direction), and the same Nitsche clamp.
     // Cases: 2D serial, 2D parallel, 3D serial, 3D parallel; each has a
     // homogeneous case followed by the central inclusion with modulus 1000.
-    const Vector< uint > tReferenceNumDims      = { 2, 2, 2, 2, 3, 3, 3, 3 };
-    const Vector< uint > tReferenceNumNodes     = { 25, 25, 25, 25, 125, 125, 125, 125 };
-    const Vector< uint > tReferenceNumElems     = { 16, 16, 16, 16, 64, 64, 64, 64 };
-    const Vector< uint > tReferenceNodeId       = { 24, 24, 99, 99, 124, 124, 999, 999 };
+    const Vector< uint > tReferenceNumDims  = { 2, 2, 2, 2, 3, 3, 3, 3 };
+    const Vector< uint > tReferenceNumNodes = { 25, 25, 25, 25, 125, 125, 125, 125 };
+    const Vector< uint > tReferenceNumElems = { 16, 16, 16, 16, 64, 64, 64, 64 };
+    const Vector< uint > tReferenceNodeId   = { 24, 24, 99, 99, 124, 124, 999, 999 };
+
     const Vector< real > tReferenceStrainEnergy = {
         1.6411834022095948e-08,
         2.9045171274205883e-01,

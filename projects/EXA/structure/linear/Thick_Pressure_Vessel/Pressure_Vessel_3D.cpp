@@ -545,6 +545,7 @@ namespace moris
             aParameterLists.set( "KSPType", "fgmres" );
             aParameterLists.set( "KSPTol", 1.e-13 );
             aParameterLists.set( "KSPMaxits", 2000 );
+
             // Restart before residual estimates drift from the assembled residual
             // in these ill-conditioned cut-cell systems.
             aParameterLists.set( "KSPMGMRESRestart", 50 );

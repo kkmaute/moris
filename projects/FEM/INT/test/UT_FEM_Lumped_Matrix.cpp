@@ -165,12 +165,15 @@ namespace moris::fem
                     mtk::Interpolation_Order::LINEAR,
                     tOrder == mtk::Interpolation_Order::CONSTANT ? mtk::Interpolation_Type::CONSTANT : mtk::Interpolation_Type::LAGRANGE,
                     tOrder );
-            Field_Interpolator            tCurrent( 2, tFieldRule, &tGeometry, { MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
-            Field_Interpolator            tPrevious( 2, tFieldRule, &tGeometry, { MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
-            const uint                    tNumTime  = tCurrent.get_number_of_time_bases();
-            const uint                    tNumSpace = tCurrent.get_number_of_space_bases();
-            const uint                    tNumBases = tNumTime * tNumSpace;
-            const uint                    tSize     = 2 * tNumBases;
+
+            Field_Interpolator tCurrent( 2, tFieldRule, &tGeometry, { MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
+            Field_Interpolator tPrevious( 2, tFieldRule, &tGeometry, { MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
+
+            const uint tNumTime  = tCurrent.get_number_of_time_bases();
+            const uint tNumSpace = tCurrent.get_number_of_space_bases();
+            const uint tNumBases = tNumTime * tNumSpace;
+            const uint tSize     = 2 * tNumBases;
+
             tCurrent.set_coeff( Matrix< DDRMat >( tNumBases, 2, 1.0 ) );
             tPrevious.set_coeff( Matrix< DDRMat >( tNumBases, 2, 0.5 ) );
             tCurrent.set_space_time( { { 0.17 }, { -0.28 }, { -0.37 } } );

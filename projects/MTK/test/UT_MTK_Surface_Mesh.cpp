@@ -67,9 +67,12 @@ namespace moris::mtk
             REQUIRE( tSurface.mCellSideOrdinals( 0 ) == 0 );
             REQUIRE( tSurface.mClusterToCellIndices( 0 ).size() == 1 );
             REQUIRE( tSurface.mClusterToCellIndices( 1 ).empty() );
+
             auto const tFaceVertices    = tCell.get_geometric_vertices_on_side_ordinal( 0 );
             auto const tSurfaceVertices = tSurface.get_vertices_of_cell( 0 );
+
             REQUIRE( tSurfaceVertices.size() == 2 );
+
             for ( uint i = 0; i < 2; ++i )
             {
                 REQUIRE( tSurface.get_global_vertex_index( tSurfaceVertices( i ) ) == tFaceVertices( i )->get_index() );

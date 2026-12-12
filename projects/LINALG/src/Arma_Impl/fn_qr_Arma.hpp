@@ -13,25 +13,27 @@
 
 #include "cl_Matrix.hpp"
 
+#include <stdexcept>
+
 namespace moris
 {
-    template< typename ETQ, typename ETR , typename ETA  >
+    template< typename ETQ, typename ETR, typename ETA >
     void
     qr(
-            ETQ       & aQ,
-            ETR       & aR,
+            ETQ&        aQ,
+            ETR&        aR,
             ETA const & aA )
     {
-        if ( ! arma::qr( aQ, aR, aA ) )
+        if ( !arma::qr( aQ, aR, aA ) )
         {
             throw std::runtime_error( "QR decomposition failed!" );
         }
     }
-}
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     // Keep the public output interface independent of backend storage ownership.
+    // Qualify MORIS forwarding calls because unwrapped Armadillo arguments also
+    // participate in argument-dependent lookup of backend overloads.
     template< typename Q, typename R, typename E >
     void qr( Matrix< Q >& aQ, Matrix< R >& aR, const E& aA )
     {
@@ -40,4 +42,3 @@ namespace moris
 }    // namespace moris
 
 #endif /* PROJECTS_LINALG_SRC_ARMA_IMPL_FN_QR_ARMA_HPP_ */
-

@@ -78,10 +78,8 @@ namespace moris
         //        REQUIRE( moris::equal_to( C( 1,0 ).imag(),  1.237837837837838 ) );
         //    }
             }
-}
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     TEST_CASE( "LINALG square solves preserve scaled inputs expressions and aliases", "[linalgebra],[linsolve]" )
     {
         // An indefinite, nonsymmetric system exercises the general square path.

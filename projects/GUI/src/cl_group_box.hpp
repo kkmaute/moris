@@ -18,10 +18,8 @@
 namespace moris
 {
     class Parameter;
-}
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     // Moris_Group_Box
     // Custom widget that currently contains a pair of QLineEdit fields.
     // It links to a Parameter object and emits signals when the text or selection changes.
@@ -48,7 +46,7 @@ namespace moris
         void on_line_edit_text_changed( const QString &a_text );
 
         void on_combo_box_selection_changed( const int a_index );
-        
+
 
         // Slot to set the associated Parameter with the combined value of the combo box and line edit
         //void set_parameter();

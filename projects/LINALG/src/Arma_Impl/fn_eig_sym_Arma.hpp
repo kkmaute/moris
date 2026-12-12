@@ -13,28 +13,30 @@
 
 #include "cl_Matrix.hpp"
 
+#include <stdexcept>
+
 namespace moris
 {
     template< typename ET1, typename ET2, typename ET3 >
     void
-    eig_sym(       ET1 & aEigenValues,
-                   ET2 & aEigenVectors,
-             const ET3 & aA)
+    eig_sym( ET1&      aEigenValues,
+            ET2&       aEigenVectors,
+            const ET3& aA )
     {
-        arma::Col< real > tTmpS; ///< arma column type required for arma::eig_sym.
+        arma::Col< real > tTmpS;    // Armadillo requires column storage for the eigenvalues.
 
-        if ( ! arma::eig_sym( tTmpS, aEigenVectors, aA ) )
+        if ( !arma::eig_sym( tTmpS, aEigenVectors, aA ) )
         {
-             throw std::runtime_error ("eig_sym failed. ");
+            throw std::runtime_error( "eig_sym failed. " );
         }
 
         aEigenValues = tTmpS;
     }
-}
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     // Keep the public output interface independent of backend storage ownership.
+    // Qualify MORIS forwarding calls because unwrapped Armadillo arguments also
+    // participate in argument-dependent lookup of backend overloads.
     template< typename V, typename W, typename E >
     void eig_sym( Matrix< V >& aValues, Matrix< W >& aVectors, const E& aA )
     {
@@ -43,4 +45,3 @@ namespace moris
 }    // namespace moris
 
 #endif /* PROJECTS_LINALG_SRC_ARMA_IMPL_FN_EIG_SYM_ARMA_HPP_ */
-

@@ -32,9 +32,10 @@ namespace moris
      * @param[out] eigenvectors The eigenvectors of Matrix aA.
      */
     template< typename Values, typename Vectors, typename Input >
-    void eig_sym( Matrix< Values > &aEigenvalues,
-            Matrix< Vectors >      &aEigenvectors,
-            const Matrix< Input >  &aA )
+    void eig_sym(
+            Matrix< Values >      &aEigenvalues,
+            Matrix< Vectors >     &aEigenvectors,
+            const Matrix< Input > &aA )
     {
         eig_sym( aEigenvalues, aEigenvectors, aA.matrix_data() );
     }

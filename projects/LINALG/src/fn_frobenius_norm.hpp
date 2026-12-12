@@ -23,6 +23,7 @@ namespace moris
         // Vector 2-norm equals matrix Frobenius norm and avoids an SVD.
         Matrix< DDRMat > tVector = vectorize( aMatrix );
         real             tScale  = 0.0;
+
         for ( size_t i = 0; i < tVector.numel(); ++i )
         {
             const real tMagnitude = std::abs( tVector( i ) );
@@ -32,6 +33,7 @@ namespace moris
             }
             tScale = std::max( tScale, tMagnitude );
         }
+
         if ( tScale == 0.0 )
         {
             return 0.0;
@@ -43,6 +45,7 @@ namespace moris
         {
             tVector( i ) = tVector( i ) / tScale;
         }
+
         return tScale * norm( tVector );
     }
 

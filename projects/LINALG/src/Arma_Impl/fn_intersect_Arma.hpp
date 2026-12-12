@@ -48,11 +48,11 @@ namespace moris
         aAind = arma::conv_to< ETT >::from( tAind );
         aBind = arma::conv_to< ETT >::from( tBind );
     }
-}    // namespace moris
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     // Keep the public output interface independent of backend storage ownership.
+    // Qualify MORIS forwarding calls because unwrapped Armadillo arguments also
+    // participate in argument-dependent lookup of backend overloads.
     template< typename E, typename M, typename I, typename J >
     void intersect( const E& aA, const E& aB, Matrix< M >& aResult, Matrix< I >& aFirst, Matrix< J >& aSecond )
     {
@@ -60,4 +60,4 @@ namespace moris
     }
 }    // namespace moris
 
-#endif /* PROJECTS_LINALG_SRC_ARMA_IMPL_FN_UNIQUE_ARMA_HPP_ */
+#endif /* PROJECTS_LINALG_SRC_ARMA_IMPL_FN_INTERSECT_ARMA_HPP_ */

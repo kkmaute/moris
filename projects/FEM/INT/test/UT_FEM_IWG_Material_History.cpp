@@ -123,16 +123,19 @@ namespace moris::fem
             Field_Interpolator_Manager tFollowerManager( {}, {}, {}, &tSet, mtk::Leader_Follower::FOLLOWER );
             Field_Interpolator_Manager tLeaderHistoryManager( {}, {}, {}, &tSet );
             Field_Interpolator_Manager tFollowerHistoryManager( {}, {}, {}, &tSet, mtk::Leader_Follower::FOLLOWER );
+
             // The managers own their heap-allocated interpolators. The Set is
             // deliberately not given these stack manager pointers.
             tLeaderManager.mDvFI          = { new Field_Interpolator( 1, tFieldRule, &tGeometry, tTypes( 0 ) ) };
             tFollowerManager.mDvFI        = { new Field_Interpolator( 1, tFieldRule, &tGeometry, tTypes( 0 ) ) };
             tLeaderHistoryManager.mDvFI   = { new Field_Interpolator( 1, tFieldRule, &tGeometry, tTypes( 0 ) ) };
             tFollowerHistoryManager.mDvFI = { new Field_Interpolator( 1, tFieldRule, &tGeometry, tTypes( 0 ) ) };
+
             for ( auto* tManager : { &tLeaderManager, &tFollowerManager, &tLeaderHistoryManager, &tFollowerHistoryManager } )
             {
                 tManager->mDvFI( 0 )->set_coeff( tCoeff );
             }
+
             tIWG.set_field_interpolator_manager( &tLeaderManager );
             tIWG.set_field_interpolator_manager( &tFollowerManager, mtk::Leader_Follower::FOLLOWER );
             tIWG.set_field_interpolator_manager_previous_time( &tLeaderHistoryManager );
@@ -141,6 +144,7 @@ namespace moris::fem
             const real       tWeight = 1.7;
             Matrix< DDRMat > tExpected( 2, 4 * tBlocks, 0.0 );
             uint             tBlock = 0;
+
             for ( uint s = 0; s < 2; ++s )
             {
                 if ( !( s == 0 ? tIWG.mLeaderActive : tIWG.mFollowerActive ) )
@@ -154,6 +158,7 @@ namespace moris::fem
                 }
                 ++tBlock;
             }
+
             for ( auto tScheme : { FDScheme_Type::POINT_1_FORWARD, FDScheme_Type::POINT_1_BACKWARD, FDScheme_Type::POINT_3_CENTRAL } )
             {
                 tSet.mdRdp( 0 ).fill( 0.0 );

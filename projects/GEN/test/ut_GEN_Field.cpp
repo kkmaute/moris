@@ -415,6 +415,7 @@ namespace moris::gen
         Vector< Matrix< DDRMat > > tCoordinates            = { { { 2.0, 2.0 } }, { { 3.0, 3.0 } }, { { 4.0, 4.0 } } };
         const Vector< real >       tReferenceValues        = { std::sqrt( 2.0 ) - 1.0, -0.5, 0.0 };
         const real                 tRootHalf               = 1.0 / std::sqrt( 2.0 );
+
         const Matrix< DDRMat >     tReferenceSensitivities = {
             { tRootHalf, 0.5 * tRootHalf, -tRootHalf, -0.5 * tRootHalf },
             { 0.0, 0.5, 0.0, -0.25 },

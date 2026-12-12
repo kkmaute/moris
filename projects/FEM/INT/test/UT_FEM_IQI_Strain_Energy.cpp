@@ -40,23 +40,26 @@
 #include "op_equal_equal.hpp"
 #include "fn_norm.hpp"
 
-void tConstValFunction_UTIQISTRAINENERGY( moris::Matrix< moris::DDRMat >& aPropMatrix,
-        Vector< moris::Matrix< moris::DDRMat > >&                         aParameters,
-        moris::fem::Field_Interpolator_Manager*                           aFIManager )
+void tConstValFunction_UTIQISTRAINENERGY(
+        moris::Matrix< moris::DDRMat >&           aPropMatrix,
+        Vector< moris::Matrix< moris::DDRMat > >& aParameters,
+        moris::fem::Field_Interpolator_Manager*   aFIManager )
 {
     aPropMatrix = aParameters( 0 );
 }
 
-void tFIValDvFunction_UTIQISTRAINENERGY( moris::Matrix< moris::DDRMat >& aPropMatrix,
-        Vector< moris::Matrix< moris::DDRMat > >&                        aParameters,
-        moris::fem::Field_Interpolator_Manager*                          aFIManager )
+void tFIValDvFunction_UTIQISTRAINENERGY(
+        moris::Matrix< moris::DDRMat >&           aPropMatrix,
+        Vector< moris::Matrix< moris::DDRMat > >& aParameters,
+        moris::fem::Field_Interpolator_Manager*   aFIManager )
 {
     aPropMatrix = aParameters( 0 ) * aFIManager->get_field_interpolators_for_type( moris::gen::PDV_Type::DENSITY )->val();
 }
 
-void tFIDerDvFunction_UTIQISTRAINENERGY( moris::Matrix< moris::DDRMat >& aPropMatrix,
-        Vector< moris::Matrix< moris::DDRMat > >&                        aParameters,
-        moris::fem::Field_Interpolator_Manager*                          aFIManager )
+void tFIDerDvFunction_UTIQISTRAINENERGY(
+        moris::Matrix< moris::DDRMat >&           aPropMatrix,
+        Vector< moris::Matrix< moris::DDRMat > >& aParameters,
+        moris::fem::Field_Interpolator_Manager*   aFIManager )
 {
     aPropMatrix = aParameters( 0 ) * aFIManager->get_field_interpolators_for_type( moris::gen::PDV_Type::DENSITY )->N();
 }

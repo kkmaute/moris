@@ -65,4 +65,4 @@ namespace moris
     }
 }    // namespace moris
 
-#endif /* PROJECTS_LINALG_SRC_FN_UNIQUE_HPP_ */
+#endif /* PROJECTS_LINALG_SRC_FN_INTERSECT_HPP_ */

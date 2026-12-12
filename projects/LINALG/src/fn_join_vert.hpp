@@ -56,7 +56,9 @@ namespace moris
         // temporary wrappers are alive, using the native evaluated type so
         // fixed-size operands can grow to the concatenated dimensions.
         template< typename Matrix_Type >
-        auto join_vert_owned( const Matrix< Matrix_Type >& aA, const Matrix< Matrix_Type >& aB )
+        auto join_vert_owned(
+                const Matrix< Matrix_Type >& aA,
+                const Matrix< Matrix_Type >& aB )
         {
             auto tJoined      = moris::join_vert( aA, aB );
             using Result_Type = std::decay_t< decltype( tJoined.eval() ) >;
@@ -67,19 +69,25 @@ namespace moris
     // Const rvalue references accept both const and non-const temporaries.
     // Keep the lvalue overload above deferred on backends that support it.
     template< typename Matrix_Type >
-    auto join_vert( const Matrix< Matrix_Type >&& aA, const Matrix< Matrix_Type >& aB )
+    auto join_vert(
+            const Matrix< Matrix_Type >&& aA,
+            const Matrix< Matrix_Type >&  aB )
     {
         return linalg_internal::join_vert_owned( aA, aB );
     }
 
     template< typename Matrix_Type >
-    auto join_vert( const Matrix< Matrix_Type >& aA, const Matrix< Matrix_Type >&& aB )
+    auto join_vert(
+            const Matrix< Matrix_Type >&  aA,
+            const Matrix< Matrix_Type >&& aB )
     {
         return linalg_internal::join_vert_owned( aA, aB );
     }
 
     template< typename Matrix_Type >
-    auto join_vert( const Matrix< Matrix_Type >&& aA, const Matrix< Matrix_Type >&& aB )
+    auto join_vert(
+            const Matrix< Matrix_Type >&& aA,
+            const Matrix< Matrix_Type >&& aB )
     {
         return linalg_internal::join_vert_owned( aA, aB );
     }

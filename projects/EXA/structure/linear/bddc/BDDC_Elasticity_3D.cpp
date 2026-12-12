@@ -374,9 +374,15 @@ namespace moris
 
         // Include the loaded sideset so VIS evaluates the total-force IQI.
         aParameterLists.set( "Set_Names", "HMR_dummy_n_p1,SideSet_2_n_p1" );
-        aParameterLists.set( "Field_Names", tDimension == 2 ? "UX,UY,STRAIN_ENERGY,VOLUME,LOAD" : "UX,UY,UZ,STRAIN_ENERGY,VOLUME,LOAD" );
-        aParameterLists.set( "Field_Type", tDimension == 2 ? "NODAL,NODAL,GLOBAL,GLOBAL,GLOBAL" : "NODAL,NODAL,NODAL,GLOBAL,GLOBAL,GLOBAL" );
-        aParameterLists.set( "IQI_Names", tDimension == 2 ? "IQIUX,IQIUY,IQIEnergy,IQIVolume,IQILoad" : "IQIUX,IQIUY,IQIUZ,IQIEnergy,IQIVolume,IQILoad" );
+        aParameterLists.set( "Field_Names", tDimension == 2 ?    //
+                                                    "UX,UY,STRAIN_ENERGY,VOLUME,LOAD"
+                                                            : "UX,UY,UZ,STRAIN_ENERGY,VOLUME,LOAD" );
+        aParameterLists.set( "Field_Type", tDimension == 2 ?    //
+                                                   "NODAL,NODAL,GLOBAL,GLOBAL,GLOBAL"
+                                                           : "NODAL,NODAL,NODAL,GLOBAL,GLOBAL,GLOBAL" );
+        aParameterLists.set( "IQI_Names", tDimension == 2 ?    //
+                                                  "IQIUX,IQIUY,IQIEnergy,IQIVolume,IQILoad"
+                                                          : "IQIUX,IQIUY,IQIUZ,IQIEnergy,IQIVolume,IQILoad" );
         aParameterLists.set( "Save_Frequency", 1 );
     }
 

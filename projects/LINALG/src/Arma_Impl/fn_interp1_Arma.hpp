@@ -17,30 +17,30 @@ namespace moris
 {
     template< typename ET >
     auto
-    interp1(ET const &  aX,
+    interp1( ET const & aX,
             ET const &  aY,
             ET const &  aXI,
-            ET & aYI )
-    ->decltype( arma::interp1(aX,aY,aXI,aYI) )
+            ET&         aYI )
+            -> decltype( arma::interp1( aX, aY, aXI, aYI ) )
     {
         return arma::interp1( aX, aY, aXI, aYI );
     }
 
     template< typename Matrix_Type, typename ET >
     auto
-    interp1(ET                     const &  aX,
-            ET                     const &  aY,
-            Matrix< Matrix_Type >  const &  aXI,
-            Matrix< Matrix_Type >        &  aYI )
-    ->decltype( interp1(aX,aY,aXI.matrix_data(),aYI.matrix_data()) )
+    interp1( ET const &                   aX,
+            ET const &                    aY,
+            Matrix< Matrix_Type > const & aXI,
+            Matrix< Matrix_Type >&        aYI )
+            -> decltype( interp1( aX, aY, aXI.matrix_data(), aYI.matrix_data() ) )
     {
         return arma::interp1( aX, aY, aXI.matrix_data(), aYI.matrix_data() );
     }
-}
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     // Keep the public output interface independent of backend storage ownership.
+    // Qualify MORIS forwarding calls because unwrapped Armadillo arguments also
+    // participate in argument-dependent lookup of backend overloads.
     template< typename E, typename M >
     void interp1( const E& aX, const E& aY, const E& aQueries, Matrix< M >& aResult )
     {
@@ -49,4 +49,3 @@ namespace moris
 }    // namespace moris
 
 #endif /* PROJECTS_LINALG_SRC_ARMA_IMPL_FN_INTERP1_ARMA_HPP_ */
-

@@ -142,10 +142,8 @@ namespace moris
 
         std::tuple< Types... > mTuple;
     };
-}
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     /**
      * moris::tie is used to unpack a Tuple returned by some functions
      *
@@ -167,10 +165,8 @@ namespace moris
     {
         return moris::Tuple<Types &... >(aArgs...);
     }
-}
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     /**
      * Makes a moris::Tuple from a list of arguments.
      *
@@ -182,10 +178,8 @@ namespace moris
     {
         return moris::Tuple<Types...>(aArgs...);
     }
-}
 
-namespace moris
-{
+    //------------------------------------------------------------------------------
     /**
      * Renaming of std::ignore to moris::tilde.
      */

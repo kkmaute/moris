@@ -118,8 +118,10 @@ namespace moris::mtk
             // The cell-index lookup represents only one face and cluster per volume cell.
             // Deduplicate identical entries, but never silently discard a different contact face.
             moris_index const tLocalCellIndex = mGlobalToLocalCellIndex.at( aCell->get_index() );
+
             MORIS_ERROR( mCellSideOrdinals( tLocalCellIndex ) == aCellOrdinal,
                     "Surface_Mesh supports only one side per volume cell; distinct sides of the same cell cannot be combined." );
+
             MORIS_ERROR( mCellToClusterIndices( tLocalCellIndex ) == aClusterIndex,
                     "Surface_Mesh cannot assign the same cell face to different clusters." );
 

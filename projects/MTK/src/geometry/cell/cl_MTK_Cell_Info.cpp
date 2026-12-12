@@ -59,8 +59,9 @@ namespace moris::mtk
     // ---------------------------------------------------------------------------------
 
     bool
-    Cell_Info::shape_vectors_parallel( const Matrix< DDRMat > &aFirst,
-            const Matrix< DDRMat >                            &aSecond )
+    Cell_Info::shape_vectors_parallel(
+            const Matrix< DDRMat > &aFirst,
+            const Matrix< DDRMat > &aSecond )
     {
         // Inputs are unit vectors; the tolerance is dimensionless.
         constexpr real tTolerance = 1.0e-8;
