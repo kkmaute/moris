@@ -13,6 +13,8 @@
 #include "cl_DLA_Linear_Solver_Aztec.hpp"
 #include "parameters.hpp"
 #include "fn_equal_to.hpp"
+#include "fn_max.hpp"
+#include "fn_min.hpp"
 
 #include "AztecOO.h"
 
@@ -427,9 +429,8 @@ namespace moris
 
             const Matrix< DDRMat >& tXhat = aFIManager->get_IP_geometry_interpolator()->get_space_coeff();
 
-            auto const tXBounds = std::minmax_element( tXhat.colptr( 0 ), tXhat.colptr( 0 ) + tXhat.n_rows() );
-            real const tXmax    = *tXBounds.second;
-            real const tXmin    = *tXBounds.first;
+            real const tXmax = moris::max( tXhat.get_column( 0 ) );
+            real const tXmin = moris::min( tXhat.get_column( 0 ) );
 
             real tEleLength = tXmax - tXmin;
 

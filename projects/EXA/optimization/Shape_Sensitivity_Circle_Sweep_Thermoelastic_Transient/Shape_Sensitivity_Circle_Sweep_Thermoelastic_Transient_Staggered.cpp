@@ -562,8 +562,8 @@ namespace moris
     void
     SOLParameterList( Module_Parameter_Lists& aParameterLists )
     {
-
         aParameterLists( SOL::LINEAR_ALGORITHMS ).add_parameter_list( gThermoelasticUsePetsc ? sol::SolverType::PETSC : sol::SolverType::AMESOS_IMPL );
+
         if ( gThermoelasticUsePetsc )
         {
             // Keep solver settings in the input, independent of PETSC_OPTIONS.
@@ -571,6 +571,8 @@ namespace moris
             aParameterLists.set( "KSPTol", 1.0e-14 );
             aParameterLists.set( "KSPMaxits", 2000 );
             aParameterLists.set( "KSPGMRESHapTol", 1.0e-16 );
+
+            // Match the subsystem vector/map backend to the PETSc algorithms.
             aParameterLists( SOL::SOLVER_WAREHOUSE ).set( "SOL_TPL_Type", sol::MapType::Petsc );
         }
 

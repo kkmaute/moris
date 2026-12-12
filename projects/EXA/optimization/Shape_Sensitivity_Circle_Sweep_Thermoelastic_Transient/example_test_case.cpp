@@ -10,15 +10,16 @@
 
 #include <catch.hpp>
 #include <cmath>
-#include <cstdio>
 #include <string>
-#include <vector>
+
+#include "fn_EXA_Test_Utilities.hpp"
 
 #include "paths.hpp"
 
 #include "cl_Logger.hpp"    // MRS/IOS/src
 #include "HDF5_Tools.hpp"
 #include "cl_Matrix.hpp"
+#include "cl_Vector.hpp"
 #include "fn_norm.hpp"
 #include "cl_MTK_Exodus_IO_Helper.hpp"    // MTK/src
 
@@ -225,6 +226,11 @@ TEST_CASE( "Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient",
 
     char* argv[ 2 ] = { tString1, tString2 };
 
+    // Remove only the generated files consumed by this case's result checker.
+    exa::remove_test_outputs( { "shape_opt_test.hdf5",
+            "ShapeSensitivitiesThermoelasticTransient.exo",
+            "Shape_Sensitivity_Thermoelastic_Transient.hdf5" } );
+
     // call to performance manager main interface
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
@@ -251,6 +257,10 @@ TEST_CASE( "Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient_Staggered",
 
     char* argv[ 2 ] = { tString1, tString2 };
 
+    exa::remove_test_outputs( { "shape_opt_test.hdf5",
+            "ShapeSensitivitiesThermoelasticTransientStaggered.exo",
+            "Shape_Sensitivity_Thermoelastic_Transient_Staggered.hdf5" } );
+
     // call to performance manager main interface
     int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
@@ -273,19 +283,25 @@ TEST_CASE( "PETSc staggered thermoelastic transient sensitivity",
 {
     gThermoelasticUsePetsc = true;
     gTestCaseIndex         = 1;
-    REQUIRE( moris::par_size() == 1 );
+
+    REQUIRE( par_size() == 1 );
+
+    int argc = 2;
+
+    char tString1[] = "";
+    char tString2[] = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient_Staggered;
+
+    char* argv[ 2 ] = { tString1, tString2 };
 
     // Remove every checked output so a failed workflow cannot pass using files
     // left by another backend or an earlier run in this dedicated directory.
-    std::remove( "shape_opt_test.hdf5" );
-    std::remove( "ShapeSensitivitiesThermoelasticTransientStaggered.exo" );
-    std::string         tLibrary = MORIS_EXAMPLE_INPUT_Shape_Sensitivity_Circle_Sweep_Thermoelastic_Transient_Staggered;
-    std::vector< char > tArgument( tLibrary.begin(), tLibrary.end() );
-    tArgument.push_back( '\0' );
-    char  tName[]      = "";
-    char* tArguments[] = { tName, tArgument.data() };
-    REQUIRE( fn_WRK_Workflow_Main_Interface( 2, tArguments ) == 0 );
+    exa::remove_test_outputs( { "shape_opt_test.hdf5",
+            "ShapeSensitivitiesThermoelasticTransientStaggered.exo" } );
+
+    REQUIRE( fn_WRK_Workflow_Main_Interface( argc, argv ) == 0 );
+
     check_results( "ShapeSensitivitiesThermoelasticTransientStaggered.exo", gTestCaseIndex );
+
     gThermoelasticUsePetsc = false;
 }
 #endif

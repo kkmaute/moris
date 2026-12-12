@@ -1,7 +1,8 @@
 /**
 @page exa_time_dg_cantilever_sensitivity Time DG cantilever adjoint sensitivity verification
 
-The sensitivity input exercises report.pdf's DG(1), alpha=4 scheme.
+The sensitivity input exercises the DG(1), alpha=4 scheme described in
+@ref fem_time_dg_elastodynamics.
 The input selects linear plane-strain elasticity or finite-deformation StVK through
 gDGNonlinear. The domain is the cantilever [0,3]x[0,h], clamped at x=0.
 A horizontal GEN level set y-h=0 cuts the upper surface out of a [0,3]x[0,0.8]
@@ -10,6 +11,21 @@ Phase 0 is the only active material. mu=3, lambda=5 correspond to E=7.875,
 nu=0.3125. Reference density is one. The clamp uses symmetric Nitsche and
 cut-cell stabilization uses ghost-normal-field terms; both receive the same
 reduced weak/collocation time treatment as bulk forces.
+
+@section exa_time_dg_sensitivity_parameters Input organization
+
+The input follows the usual EXA module-parameter-list layout. Fixed mesh,
+material, stabilization, solver, and output settings are grouped near the top
+of the source. FEM properties, constitutive models, stabilization parameters,
+IWGs, and IQIs have explicit parameter blocks so their dependencies are visible.
+The exported callback names and criterion ordering are shared by all cases.
+
+The test driver sets gDGNonlinear, gDGTimeSteps, gDGFinalTime, gDGBeamHeight,
+gDGDensity, and gDGAmplitude before invoking the workflow. These globals select
+the physical/time variant; they do not use environment-variable overrides.
+Standalone input builds retain the same default values. Set the driver's
+gPrintReferenceValues flag to inspect objective and volume gradients and the
+identified height/density ADV ordering.
 
 @section exa_time_dg_sensitivity Adjoint sensitivity check
 
@@ -43,6 +59,8 @@ EXA main initializes MORIS/Catch, and each CTest case has its own working
 directory. Driver globals select linear or nonlinear elasticity; standalone
 input builds supply their own defaults. No environment-variable configuration
 or PETSC_OPTIONS is required.
+The driver uses exa::remove_test_outputs to remove only the upcoming case's
+Exodus and sweep HDF5 outputs on each rank before the workflow.
 
 @section exa_time_dg_sensitivity_commands Build and execution
 @verbatim

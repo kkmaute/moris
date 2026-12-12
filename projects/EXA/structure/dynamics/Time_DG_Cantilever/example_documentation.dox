@@ -1,7 +1,8 @@
 /**
 @page exa_time_dg_cantilever Energy-corrected time DG cantilever forward analysis
 
-The forward input exercises report.pdf's DG(1), alpha=4 scheme.
+The forward input exercises the DG(1), alpha=4 scheme documented in
+@ref fem_time_dg_elastodynamics.
 The input selects linear plane-strain elasticity or finite-deformation StVK through
 gDGNonlinear. The domain is the cantilever [0,3]x[0,h], clamped at x=0.
 A horizontal GEN level set y-h=0 cuts the upper surface out of a [0,3]x[0,0.8]
@@ -40,7 +41,6 @@ The tip corner (3,0) must occur in at least one rank's local output. All MPI
 collectives are outside rank-specific branches, and readers are closed before
 collective result checking. gPrintReferenceValues prints local mesh statistics.
 
-
 The separate @ref exa_time_dg_cantilever_sensitivity example under
 projects/EXA/optimization/Time_DG_Cantilever_Sensitivity verifies the adjoints.
 
@@ -49,6 +49,16 @@ EXA main initializes MORIS/Catch, and each CTest case has its own working
 directory. Driver globals select linear or nonlinear elasticity; standalone
 input builds supply their own defaults. No environment-variable configuration
 or PETSC_OPTIONS is required.
+
+@section exa_time_dg_setup Input organization
+
+The input groups mesh, material, stabilization, solver and output parameters
+before the property callbacks. FEM properties and residual contributions use
+explicit parameter-list blocks. Comments distinguish spatial DG terms from
+reference inertia and explain the manufactured body force and boundary traction.
+The driver uses the shared EXA output-cleanup helper before each workflow so
+stale Exodus files cannot satisfy result checks. Physical references and
+numerical tolerances are shared by the linear and nonlinear cases.
 
 @section exa_time_dg_commands Build and execution
 @verbatim
