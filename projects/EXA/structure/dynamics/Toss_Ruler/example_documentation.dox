@@ -53,6 +53,14 @@ incoming collocation tests; consistent mass and committed cluster velocity
 history supply the inertial coupling. Amesos solves the nonsymmetric Newton
 systems. Required settings are in the input's SOL parameter lists.
 
+@section toss_input Input organization
+
+Named geometry, load, material and solver parameters precede the property
+callbacks. FEM properties and residual contributions use explicit parameter-list
+blocks. Spatial DG forces and time-side reference inertia are documented
+separately. Functions use multiline definitions, and comments explain the
+trace ordering, load convention and IQI component ordering.
+
 @section toss_running Configurations and output
 
 The standalone Toss_Ruler.cpp input defaults to 30x4 Q2 elements, 800 uniform
@@ -75,32 +83,46 @@ mpiexec -n 2 ../../bin/Main_Toss_Ruler.exe '[.TossRulerFull]'
 @endverbatim
 
 Toss_Ruler.exo (with normal rank suffixes in parallel) stores every slab,
-including outgoing UX/UY and IncomingUX/IncomingUY. In ParaView, form the vector
+including outgoing UX/UY, IncomingUX/IncomingUY and nodal DetF. In ParaView, form the vector
 (UX,UY,0) with Calculator and use Warp By Vector with scale factor one. The
 mesh is the reference configuration; animate the displacement, not the
 undeformed mesh. FinalArea is a spatial endpoint IQI, equal to 0.018 m^2.
+CenterX/CenterY, MomentumX/MomentumY, AngularMomentum, KineticEnergy and
+StrainEnergy are global IQIs evaluated at each outgoing endpoint. FEM supplies
+spatial quadrature and parallel assembly. StrainEnergy uses the active
+plane-stress StVK constitutive model; reference thickness is included once in
+each physical integral. Center-of-mass integrands are normalized by total mass.
 
 The EXA driver also writes Toss_Ruler_history.csv with time, center of mass,
 linear momentum, angular momentum about the fixed origin, kinetic energy,
-strain energy, total energy, minimum det(F), and the reference right-midpoint
+strain energy, total energy, minimum nodal det(F), and the reference right-midpoint
 node's outgoing displacement. No visualization exaggeration enters these
-quantities. The standalone library alone writes Exodus; CSV generation belongs
+quantities. Integral quantities are read directly from the global Exodus IQIs;
+the driver performs no spatial integration or reconstruction of a global mesh.
+The standalone library alone writes Exodus; CSV generation belongs
 to the EXA checker and runs in both explicit demonstration and regression cases.
 
-Velocity at every node is reconstructed from the exported traces:
+The FlightDiagnostics property callback reconstructs outgoing endpoint velocity
+at each FEM evaluation point from the current and preceding slab coefficients:
  v_n^- = (-3*q_(n-1)^+ + q_n^- + 2*q_(n-1)^-)/dt.
 Here q_(n-1)^+ is the incoming trace on the current slab, q_n^- its outgoing
 trace, and q_(n-1)^- the preceding outgoing trace (zero initially). This is
 the same algebra as the committed velocity history, not gradt(displacement).
-The checker gathers/averages duplicate VIS vertices across MPI ranks, then
-uses MORIS Q2 interpolation and 5x5 spatial quadrature over reference cells to
-compute the diagnostics. StVK energy is evaluated with the same plane-stress
-law and nu=0 as the active CM.
+The IQIs request time continuity so the previous coefficients are populated;
+the field manager exposes them to property callbacks during IQI evaluation.
+The standard Q2 FEM quadrature replaces the former checker's independent 5x5
+integration. The checker reduces only nodal tip values and the sampled minimum
+DetF across ranks; it does not sum the already-global IQIs again. The nodal
+orientation check does not establish positivity everywhere inside an element.
+
+Global and nodal Exodus histories are read in separate passes, closing the
+reader before opening the next. This avoids mixing the helper's independent
+field caches through their shared time index.
 
 @section toss_checks Verification scope
 
 check_results verifies mesh dimension, reference coordinates, output times,
-final area, finite fields, positive det(F), nonzero toss motion, impulse,
+final area, finite fields, positive nodal det(F), nonzero toss motion, impulse,
 center-of-mass motion and linear momentum after release. gPrintReferenceValues
 prints local Exodus mesh counts and final numerical fields for inspecting
 reference data. Fixed 12 ms references were recorded from the verified serial
@@ -108,7 +130,11 @@ reference data. Fixed 12 ms references were recorded from the verified serial
 (-0.002021374514632963,-0.02169343580232468) m, total energy
 0.3072041374185144 J, and origin angular momentum -0.02399696451822027 N*m*s.
 The checker uses relative tolerance 1e-6 (tip also has a 2e-9 m absolute
-allowance). Local mesh counts are 125 nodes/24 elements on one rank and
+allowance). A separate peak-strain-energy reference, 6.432183785849486e-5 J
+at 2.05 ms, was independently integrated from that saved serial run using
+5x5 quadrature. Its 1e-5 relative and 1e-10 J absolute tolerances prevent the
+much larger kinetic energy from masking a missing thickness or time-integration
+factor. Local mesh counts are 125 nodes/24 elements on one rank and
 65 nodes/12 elements on each of two ranks; those are not global parallel totals.
 The full flight uses continuum balance and finite-field checks rather than
 these shorter/coarser references. Momentum/energy histories are diagnostics for this dissipative
@@ -123,4 +149,12 @@ flight, final tip displacement was approximately (-0.0283133534,-0.0768799175) m
 P_y=0.079999999997 N*s, total energy=0.307151539 J, and energy decreased by
 0.02203 percent from release to the end. These are observations for this
 planar DG discretization, not the paper's three-dimensional shell references.
+
+After the IQI refactor (2026-12-09), the fixed 12 ms regression passed on one
+and two ranks with all existing references and tolerances retained. Across all
+241 history samples, integral IQIs agree with the prior independent integration
+to roundoff; tip displacements are unchanged. The nonlinear DG cantilever
+forward and sensitivity cases also passed on one and two ranks. The longer
+40 ms demonstration was not rerun for this refactor; its observations above
+predate the IQI changes.
 */
