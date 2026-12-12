@@ -1,0 +1,113 @@
+/**
+@page msi_assembly_dof_layout Shared local DOF layouts for FEM and MSI assembly
+
+@section msi_layout_purpose Purpose
+
+A solver request describes fields in the global problem or active nonlinear
+subsystem. An equation set may use only some of those fields. Its nodes can
+also carry fields contributed by other sets. Consequently, the DOFs available
+on shared nodes must not independently determine the projection of a compact
+set-local matrix.
+
+moris::MSI::Assembly_Dof_Layout supplies one ordering for FEM coefficient ranges,
+MSI physical-to-algebraic projection blocks, and algebraic assembly IDs. It
+contains DOF-type metadata, not coefficients, matrices, or global DOF IDs.
+
+@section msi_layout_containers Fields, components and side ordering
+
+Both members are moris::Vector containers with exactly two outer entries:
+- Index 0 describes the leader.
+- Index 1 describes the follower.
+- An absent side has empty inner vectors.
+
+mFields contains one representative per selected field group. For example,
+displacement {UX, UY} is represented by UX. FEM uses these representatives to
+look up field interpolators and count complete space-time coefficient blocks.
+
+mComponents expands the same groups into their individual DOF components. MSI
+uses these components to select PDOF-to-ADOF interpolation blocks and algebraic
+DOF IDs. A solver must request every component of each selected field. Field
+order follows the solver request; components within a field follow the set's
+interpolation-group order. Assembly places all leader blocks before follower
+blocks. The existing space-time ordering within each component is preserved.
+
+These containers are initialized with two entries and must retain that size.
+Using moris::Vector follows the repository container convention; the number of
+sides and cache slots remains fixed by the assembly contract.
+
+@section msi_layout_example Example with different support on each side
+
+Suppose the solver requests {TEMP, UX, UY}, while the set declares leader groups
+{{UX, UY}, {TEMP}} and follower groups {{UX, UY}}. Resolution produces:
+
+@code{.cpp}
+// Leader: temperature first, then the displacement field.
+layout.mFields( 0 )     = { TEMP, UX };
+layout.mComponents( 0 ) = { TEMP, UX, UY };
+
+// Follower: temperature is absent from this side's set groups.
+layout.mFields( 1 )     = { UX };
+layout.mComponents( 1 ) = { UX, UY };
+@endcode
+
+A temperature-only set produces just {TEMP} on its active side even if its nodes
+also have displacement DOFs. Conversely, a declared field remains in the layout
+when its particular matrix block happens to be zero: selection is based on set
+metadata, not numerical matrix entries or the IWG residual type alone.
+
+@section msi_layout_modes Monolithic, staggered and temporal assembly
+
+The equation set keeps two independently resolved layouts:
+- Cache slot 0 corresponds to the solver's requested DOFs.
+- Cache slot 1 corresponds to its secondary DOFs.
+
+Cache-slot indices and leader/follower indices are separate conventions. Each
+cache slot contains a full two-sided Assembly_Dof_Layout.
+
+Monolithic assembly uses requested fields for residual and Jacobian spaces.
+Staggered coupling uses requested residual rows and secondary Jacobian columns.
+Its transposed adjoint product therefore lies in the secondary space, which
+also determines the projection and assembly IDs for that product. This keeps
+rectangular cross-field blocks, rather than retaining only square diagonal
+subsystem blocks.
+
+Completed-slab temporal carry assembly uses the requested layout for the full
+time-solver field union, resolved independently on each set side. Previous-state
+derivative mode selects temporal IWGs and their Jacobians. It does not select a
+different projection layout or require a temporal-only DOF predicate.
+
+@section msi_layout_lifecycle Resolution, refresh and ownership
+
+Equation_Set::resolve_assembly_dof_layout() builds a standalone value from an
+explicit solver request and the set's leader/follower groups. It does not alter
+the cache.
+
+Equation_Set::get_assembly_dof_layout() reads the current requested or secondary
+list and compares it with the corresponding cached request. It resolves again
+when that request changes or its slot is invalid. Lazy resolution is necessary
+because graph construction can request algebraic IDs before FEM initialize_set().
+A model-solver interface and its solver interface must already be attached.
+
+FEM set initialization invalidates the layouts for a new assembly, and rebuilding
+set DOF maps invalidates them after changes to field metadata. Code editing groups
+through a mutable accessor must also call invalidate_assembly_dof_layouts(). A
+layout has no geometry-dependent results to preserve across mesh changes.
+
+The equation set owns cached layouts and request snapshots. The accessor returns
+a borrowed const reference; callers must not retain it across layout refreshes,
+explicit invalidation, or set destruction. Field interpolators, node hosts and
+solution vectors are not owned by the layout.
+
+@section msi_layout_tests Regression coverage
+
+UT_MSI_Assembly_Dof_Layout.cpp exercises the production FEM range construction,
+matrix sizing, MSI projection and assembly-ID selection. Cases cover:
+- A temperature-only set with unrelated displacement DOFs on shared nodes.
+- Solver field ordering and different leader/follower field support.
+- Rectangular staggered cross-field adjoint products and explicit references.
+- Request changes before another set initialization and empty selections.
+- Expansion of three-dimensional displacement groups.
+
+The Catch selector is [AssemblyDofLayout]. Existing equation-object, sparsity,
+space-time and transient sensitivity regressions supply complementary coverage.
+*/

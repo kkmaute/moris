@@ -424,35 +424,6 @@ namespace moris::MSI
 
     //-------------------------------------------------------------------------------------------------
 
-    bool
-    Equation_Object::is_dof_on_time_coupling_set( MSI::Dof_Type aDofType, uint aPdofSystem )
-    {
-        if ( mEquationSet->mEquationModel == nullptr
-                || !mEquationSet->mEquationModel->get_is_adjoint_off_diagonal_time_contribution() )
-        {
-            return true;
-        }
-
-        MORIS_ASSERT( aPdofSystem < 2, "Temporal coupling supports leader and follower systems." );
-        // Assembly maps identify a vector field by its first component. The
-        // PDOF projection instead visits each component (e.g. UX and UY).
-        const auto& tGroups = mEquationSet->get_dof_type_list(
-                aPdofSystem == 0 ? mtk::Leader_Follower::LEADER : mtk::Leader_Follower::FOLLOWER );
-        for ( const auto& tGroup : tGroups )
-        {
-            for ( MSI::Dof_Type tType : tGroup )
-            {
-                if ( tType == aDofType )
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    //-------------------------------------------------------------------------------------------------
-
     void
     Equation_Object::build_PADofMap_1( Matrix< DDRMat >& aPADofMap )
     {
@@ -461,17 +432,7 @@ namespace moris::MSI
         // get list of all T-Matrices
         this->build_PADofMap_list( tPADofMapList );
 
-        Vector< enum MSI::Dof_Type > tRequestedDofTypes;
-
-        // get list of requested dof types
-        if ( !mEquationSet->mIsStaggered )
-        {
-            tRequestedDofTypes = mEquationSet->get_requested_dof_types();
-        }
-        else
-        {
-            tRequestedDofTypes = mEquationSet->get_secondary_dof_types();
-        }
+        const auto& tLayout = mEquationSet->get_assembly_dof_layout( mEquationSet->mIsStaggered );
 
         // initialize column and row counter
         uint tNumColCounter = 0;
@@ -480,15 +441,10 @@ namespace moris::MSI
         for ( uint Ii = 0; Ii < mNumPdofSystems; Ii++ )
         {
             // Loop over all requested dof types and get total number of cols and rows
-            for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
+            for ( uint Ik = 0; Ik < tLayout.mComponents( Ii ).size(); Ik++ )
             {
-                if ( !this->is_dof_on_time_coupling_set( tRequestedDofTypes( Ik ), Ii ) )
-                {
-                    continue;
-                }
-
                 // get index corresponding to this dof type
-                sint tDofTypeIndex = mEquationSet->get_model_solver_interface()->get_dof_manager()->get_pdof_index_for_type( tRequestedDofTypes( Ik ) );
+                sint tDofTypeIndex = mEquationSet->get_model_solver_interface()->get_dof_manager()->get_pdof_index_for_type( tLayout.mComponents( Ii )( Ik ) );
 
                 tNumColCounter += tPADofMapList( Ii )( tDofTypeIndex ).n_cols();
                 tNumRowCounter += tPADofMapList( Ii )( tDofTypeIndex ).n_rows();
@@ -503,15 +459,10 @@ namespace moris::MSI
         for ( uint Ii = 0; Ii < mNumPdofSystems; Ii++ )
         {
             // Loop over all requested dof types and insert T-matrices into requested T-matrix
-            for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
+            for ( uint Ik = 0; Ik < tLayout.mComponents( Ii ).size(); Ik++ )
             {
-                if ( !this->is_dof_on_time_coupling_set( tRequestedDofTypes( Ik ), Ii ) )
-                {
-                    continue;
-                }
-
                 // get index corresponding to this dof type
-                sint tDofTypeIndex = mEquationSet->get_model_solver_interface()->get_dof_manager()->get_pdof_index_for_type( tRequestedDofTypes( Ik ) );
+                sint tDofTypeIndex = mEquationSet->get_model_solver_interface()->get_dof_manager()->get_pdof_index_for_type( tLayout.mComponents( Ii )( Ik ) );
 
                 // get number of rows and columns
                 uint tNumCols = tPADofMapList( Ii )( tDofTypeIndex ).n_cols();
@@ -545,32 +496,17 @@ namespace moris::MSI
     void
     Equation_Object::get_equation_obj_dof_ids( Matrix< DDSMat >& aEqnObjAdofId )
     {
-        Vector< enum MSI::Dof_Type > tRequestedDofTypes;
-
-        // get list of requested dof tpes
-        if ( !mEquationSet->mIsStaggered )
-        {
-            tRequestedDofTypes = mEquationSet->get_requested_dof_types();
-        }
-        else
-        {
-            tRequestedDofTypes = mEquationSet->get_secondary_dof_types();
-        }
+        const auto& tLayout = mEquationSet->get_assembly_dof_layout( mEquationSet->mIsStaggered );
 
         Dof_Manager* tDofManager = mEquationSet->get_model_solver_interface()->get_dof_manager();
 
         uint tCounter = 0;
         for ( uint Ii = 0; Ii < mNumPdofSystems; Ii++ )
         {
-            for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
+            for ( uint Ik = 0; Ik < tLayout.mComponents( Ii ).size(); Ik++ )
             {
-                if ( !this->is_dof_on_time_coupling_set( tRequestedDofTypes( Ik ), Ii ) )
-                {
-                    continue;
-                }
-
                 sint tDofTypeIndex =
-                        tDofManager->get_pdof_index_for_type( tRequestedDofTypes( Ik ) );
+                        tDofManager->get_pdof_index_for_type( tLayout.mComponents( Ii )( Ik ) );
 
                 tCounter += mUniqueAdofTypeList( Ii )( tDofTypeIndex ).numel();
             }
@@ -581,14 +517,9 @@ namespace moris::MSI
         tCounter = 0;
         for ( uint Ii = 0; Ii < mNumPdofSystems; Ii++ )
         {
-            for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
+            for ( uint Ik = 0; Ik < tLayout.mComponents( Ii ).size(); Ik++ )
             {
-                if ( !this->is_dof_on_time_coupling_set( tRequestedDofTypes( Ik ), Ii ) )
-                {
-                    continue;
-                }
-
-                sint tDofTypeIndex = tDofManager->get_pdof_index_for_type( tRequestedDofTypes( Ik ) );
+                sint tDofTypeIndex = tDofManager->get_pdof_index_for_type( tLayout.mComponents( Ii )( Ik ) );
 
                 uint tNumEntries = mUniqueAdofTypeList( Ii )( tDofTypeIndex ).numel();
 
@@ -707,8 +638,7 @@ namespace moris::MSI
 
     void
     Equation_Object::get_equation_obj_off_diagonal_residual(
-            Vector< Matrix< DDRMat > >& aEqnObjRHS,
-            bool                        aUsePrevAdjoint )
+            Vector< Matrix< DDRMat > >& aEqnObjRHS )
     {
         // get number of rhs
         uint tNumRHS = mEquationSet->mEquationModel->get_num_rhs();
@@ -716,8 +646,8 @@ namespace moris::MSI
         // init elemental residual list
         Vector< Matrix< DDRMat > > tElementalResidual( tNumRHS );
 
-        // FIXME this is a hack and will be changed in the next days
-        // if sensitivity analysis
+        // This carry is formed during the backward sensitivity sweep, after
+        // the current slab's complete adjoint has been solved.
         if ( !mEquationSet->mEquationModel->is_forward_analysis() )
         {
             // compute jacobian
@@ -730,15 +660,9 @@ namespace moris::MSI
                 return;
             }
 
-            // compute current adjoint values
-            if ( aUsePrevAdjoint )
-            {
-                this->compute_my_previous_adjoint_values();
-            }
-            else
-            {
-                this->compute_my_adjoint_values();
-            }
+            // Use the complete current-slab adjoint to form the carry for
+            // the preceding solve, including delayed local history terms.
+            this->compute_my_adjoint_values();
 
             const Vector< enum MSI::Dof_Type >& tRequestedDofTypes = mEquationSet->get_requested_dof_types();
 
@@ -803,22 +727,11 @@ namespace moris::MSI
                         // get the pdof values for the ith dof type group
                         Vector< Vector< Matrix< DDRMat > > > tCoeff_Original;
 
-                        if ( aUsePrevAdjoint )
-                        {
-                            this->get_my_pdof_values(
-                                    mEquationSet->mPreviousAdjointPdofValues,
-                                    tLeaderDofTypeList( Ik ),
-                                    tCoeff_Original,
-                                    mtk::Leader_Follower::LEADER );
-                        }
-                        else
-                        {
-                            this->get_my_pdof_values(
-                                    mEquationSet->mAdjointPdofValues,
-                                    tLeaderDofTypeList( Ik ),
-                                    tCoeff_Original,
-                                    mtk::Leader_Follower::LEADER );
-                        }
+                        this->get_my_pdof_values(
+                                mEquationSet->mAdjointPdofValues,
+                                tLeaderDofTypeList( Ik ),
+                                tCoeff_Original,
+                                mtk::Leader_Follower::LEADER );
 
                         // loop over the rhs
                         for ( uint Ia = 0; Ia < tNumRHS; Ia++ )
@@ -853,22 +766,11 @@ namespace moris::MSI
                         // get the pdof values for the ith dof type group
                         Vector< Vector< Matrix< DDRMat > > > tCoeff_Original;
 
-                        if ( aUsePrevAdjoint )
-                        {
-                            this->get_my_pdof_values(
-                                    mEquationSet->mPreviousAdjointPdofValues,
-                                    tLeaderDofTypeList( Ik ),
-                                    tCoeff_Original,
-                                    mtk::Leader_Follower::FOLLOWER );
-                        }
-                        else
-                        {
-                            this->get_my_pdof_values(
-                                    mEquationSet->mAdjointPdofValues,
-                                    tLeaderDofTypeList( Ik ),
-                                    tCoeff_Original,
-                                    mtk::Leader_Follower::FOLLOWER );
-                        }
+                        this->get_my_pdof_values(
+                                mEquationSet->mAdjointPdofValues,
+                                tLeaderDofTypeList( Ik ),
+                                tCoeff_Original,
+                                mtk::Leader_Follower::FOLLOWER );
 
                         // loop over the rhs
                         for ( uint Ia = 0; Ia < tNumRHS; Ia++ )
@@ -903,10 +805,7 @@ namespace moris::MSI
 
             // Advance local history adjoints only once, after the complete slab
             // adjoint is available, never during a linear/Newton residual call.
-            if ( !aUsePrevAdjoint )
-            {
-                this->add_adjoint_history( tCoeff, tElementalResidual );
-            }
+            this->add_adjoint_history( tCoeff, tElementalResidual );
         }
 
         // get the T matrix for eq obj
@@ -939,8 +838,7 @@ namespace moris::MSI
 
         // check for zero-size Jacobian
         // note: if size of Jacobian is zero, also residuals are ignored
-        uint tJacobianSize = mEquationSet->get_jacobian().numel();
-        if ( tJacobianSize == 0 )
+        if ( mEquationSet->get_jacobian().numel() == 0 )
         {
             aEqnObjMatrix.set_size( 0, 0 );
             aEqnObjRHS.resize( 0 );

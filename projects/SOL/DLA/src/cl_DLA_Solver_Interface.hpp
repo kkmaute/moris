@@ -442,13 +442,19 @@ namespace moris
 
         //------------------------------------------------------------------------------
 
-        // fixme move that into get_equation_object_rhs()
+        /**
+         * @brief Get an equation object's completed-slab adjoint coupling RHS.
+         *
+         * @param[in]  aMyBlockInd   Local equation-set index.
+         * @param[in]  aMyElementInd Local equation-object index within the set.
+         * @param[out] aElementRHS   Coupling RHS matrices, one per objective.
+         * @note This operation may advance local reverse history contributions.
+         */
         virtual void
         get_equation_object_off_diag_rhs(
                 const moris::uint&          aMyBlockInd,
                 const moris::uint&          aMyElementInd,
-                Vector< Matrix< DDRMat > >& aElementRHS,
-                bool                        aUsePrevAdjoint )
+                Vector< Matrix< DDRMat > >& aElementRHS )
         {
             MORIS_ERROR( false, "not implemented" );
         };
@@ -623,10 +629,16 @@ namespace moris
 
         //------------------------------------------------------------------------------
 
-        // FIXME first draft. change this after diagonal jac gets moved into solver
+        /**
+         * @brief Assemble the carry for an earlier adjoint time-slab solve.
+         *
+         * @param[in,out] aVectorRHS Distributed vector receiving additive
+         *                          contributions from the current slab adjoint.
+         * @note Call once after the complete slab adjoint is available. Local
+         *       reverse history is advanced during this assembly.
+         */
         void assemble_additional_DqDs_RHS_contribution(
-                moris::sol::Dist_Vector* aVectorRHS,
-                bool                     aUsePrevAdjoint = true );
+                moris::sol::Dist_Vector* aVectorRHS );
 
         //---------------------------------------------------------------------------------------------------------
 

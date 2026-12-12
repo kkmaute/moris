@@ -711,24 +711,26 @@ namespace moris
 
             //------------------------------------------------------------------------------
             /**
-             * create the dof assembly map for the jacobian/cols
-             * @param[ in ] aIsStaggered bool true if residual evaluation
+             * @brief Construct coefficient ranges in leader/follower field order.
+             * @param[in] aLayout Set-local field layout shared with MSI projection.
+             * @return Per-set-field inclusive ranges; absent entries contain -1.
+             */
+            Vector< Matrix< DDSMat > > create_assembly_dof_ranges( const MSI::Assembly_Dof_Layout& aLayout );
+
+            //------------------------------------------------------------------------------
+            /**
+             * @brief Construct Jacobian column ranges for each requested row field.
+             * @param[in] aIsStaggered Use secondary fields for the columns.
              */
             void create_dof_assembly_map( const bool aIsStaggered );
 
             //------------------------------------------------------------------------------
             /**
-             * create the dof assembly map for the jacobian/cols
+             * @brief Count coefficients in an ordered set-local field layout.
+             * @param[in] aLayout Requested or secondary leader/follower fields.
+             * @return Total number of space-time coefficients across both sides.
              */
-            void create_jacobian_dof_assembly_map();
-
-            //------------------------------------------------------------------------------
-            /**
-             * create the dof assembly map
-             * for the off-diagonal requested jacobian/cols
-             * for R = R_0 - A_{01} x_{1}
-             */
-            void create_staggered_jacobian_dof_assembly_map();
+            uint get_assembly_coefficient_count( const MSI::Assembly_Dof_Layout& aLayout );
 
             //------------------------------------------------------------------------------
             /**

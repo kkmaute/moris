@@ -139,6 +139,15 @@ namespace moris::fem
 
             mIsStaggered = aIsStaggered;
 
+            // Resolve the same local field ordering for FEM maps and MSI
+            // projection, including fields available on only one side.
+            this->invalidate_assembly_dof_layouts();
+            this->get_assembly_dof_layout();
+            if ( aIsStaggered )
+            {
+                this->get_assembly_dof_layout( true );
+            }
+
             this->create_residual_dof_assembly_map();
 
             this->create_dof_assembly_map( aIsStaggered );
@@ -1022,6 +1031,8 @@ namespace moris::fem
     void
     Set::create_dof_and_dv_type_maps()
     {
+        this->invalidate_assembly_dof_layouts();
+
         // get number of leader dof types
         uint tLeaderNumDofs = this->get_dof_type_list().size();
 
@@ -1549,103 +1560,42 @@ namespace moris::fem
 
     //------------------------------------------------------------------------------
 
+    Vector< Matrix< DDSMat > >
+    Set::create_assembly_dof_ranges( const MSI::Assembly_Dof_Layout& aLayout )
+    {
+        // Set indices identify field groups; offsets count their coefficients.
+        // Keep all leader fields before all follower fields, as MSI does.
+        const uint                 tNumGroups = mLeaderDofTypes.size() + mFollowerDofTypes.size();
+        Vector< Matrix< DDSMat > > tRanges( tNumGroups, Matrix< DDSMat >( 1, 2, -1 ) );
+        uint                       tOffset   = 0;
+        sint                       tMaxIndex = -1;
+
+        for ( uint iSide = 0; iSide < 2; ++iSide )
+        {
+            const auto tSide    = iSide == 0 ? mtk::Leader_Follower::LEADER : mtk::Leader_Follower::FOLLOWER;
+            auto*      tManager = iSide == 0 ? mLeaderFIManager : mFollowerFIManager;
+
+            for ( MSI::Dof_Type tField : aLayout.mFields( iSide ) )
+            {
+                const sint tIndex           = this->get_dof_index_for_type( tField, tSide );
+                const uint tNumCoefficients = tManager->get_field_interpolators_for_type( tField )->get_number_of_space_time_coefficients();
+                tRanges( tIndex )( 0 )      = tOffset;
+                tRanges( tIndex )( 1 )      = tOffset + tNumCoefficients - 1;
+                tOffset += tNumCoefficients;
+                tMaxIndex = std::max( tMaxIndex, tIndex );
+            }
+        }
+
+        tRanges.resize( tMaxIndex + 1 );
+        return tRanges;
+    }
+
+    //------------------------------------------------------------------------------
+
     void
     Set::create_residual_dof_assembly_map()
     {
-        // get the list of requested dof types by the solver
-        const Vector< enum MSI::Dof_Type >& tRequestedDofTypes =
-                this->get_requested_dof_types();
-
-        // init the max index for dof types
-        sint tMaxDofIndex = -1;
-
-        // loop over the requested dof types
-        for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
-        {
-            // get the set index for the requested leader dof type
-            sint tDofIndex = this->get_dof_index_for_type(
-                    tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::LEADER );
-
-            // if the index was set (and is different from -1)
-            if ( tDofIndex != -1 )
-            {
-                // update the max index for dof type
-                tMaxDofIndex = std::max( tMaxDofIndex, tDofIndex );
-            }
-
-            // get the set index for the requested follower dof type
-            tDofIndex = this->get_dof_index_for_type(
-                    tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::FOLLOWER );
-
-            // if the index was set (and is different -1)
-            if ( tDofIndex != -1 )
-            {
-                // update the max index for dof type
-                tMaxDofIndex = std::max( tMaxDofIndex, tDofIndex );
-            }
-        }
-
-        // add +1 to the max index for dof type (since 0 based)
-        tMaxDofIndex++;
-
-        // set size for the residual assembly map
-        mResDofAssemblyMap.resize( tMaxDofIndex );
-
-        // init the residual assembly map
-        for ( uint Ik = 0; Ik < mResDofAssemblyMap.size(); Ik++ )
-        {
-            mResDofAssemblyMap( Ik ).set_size( 1, 2, -1 );
-        }
-
-        // initialize dof coefficients counter
-        uint tCounter = 0;
-
-        // loop over the requested dof types
-        for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
-        {
-            // get the set index for the requested leader dof type
-            sint tDofIndex = this->get_dof_index_for_type(
-                    tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::LEADER );
-
-            // if the index was set (and is different from -1)
-            if ( tDofIndex != -1 )
-            {
-                // get the number of coefficients related to the leader dof type
-                uint tNumCoeff = mLeaderFIManager->get_field_interpolators_for_type( tRequestedDofTypes( Ik ) )->get_number_of_space_time_coefficients();
-
-                // fill the residual assembly map with starting and ending indices for the leader dof type
-                mResDofAssemblyMap( tDofIndex )( 0 ) = tCounter;
-                mResDofAssemblyMap( tDofIndex )( 1 ) = tCounter + tNumCoeff - 1;
-
-                // update the dof coefficient counter
-                tCounter += tNumCoeff;
-            }
-        }
-
-        // loop over the requested dof types
-        for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
-        {
-            // get the set index for the requested follower dof type
-            sint tDofIndex = this->get_dof_index_for_type( tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::FOLLOWER );
-
-            // if the dof type was set (its set index is different from -1)
-            if ( tDofIndex != -1 )
-            {
-                // get the number of coefficients for the follower dof type
-                uint tNumCoeff = mFollowerFIManager->get_field_interpolators_for_type( tRequestedDofTypes( Ik ) )->get_number_of_space_time_coefficients();
-
-                // fill the residual assembly map with starting and ending indices for the follower dof type
-                mResDofAssemblyMap( tDofIndex )( 0 ) = tCounter;
-                mResDofAssemblyMap( tDofIndex )( 1 ) = tCounter + tNumCoeff - 1;
-
-                // update the dof coefficient counter
-                tCounter += tNumCoeff;
-            }
-        }
+        mResDofAssemblyMap = this->create_assembly_dof_ranges( this->get_assembly_dof_layout() );
     }
 
     //------------------------------------------------------------------------------
@@ -1653,308 +1603,22 @@ namespace moris::fem
     void
     Set::create_dof_assembly_map( const bool aIsStaggered )
     {
-        if ( aIsStaggered )
+        // Staggered coupling differentiates requested residual rows with
+        // respect to secondary fields. Monolithic assembly uses one layout.
+        const auto tColumnRanges = this->create_assembly_dof_ranges( this->get_assembly_dof_layout( aIsStaggered ) );
+        mJacDofAssemblyMap.resize( mResDofAssemblyMap.size() );
+
+        for ( uint iRow = 0; iRow < mResDofAssemblyMap.size(); ++iRow )
         {
-            this->create_staggered_jacobian_dof_assembly_map();
-        }
-        else
-        {
-            this->create_jacobian_dof_assembly_map();
-        }
-    }
+            auto& tMap = mJacDofAssemblyMap( iRow );
+            tMap.set_size( tColumnRanges.size(), 2, -1 );
 
-    //------------------------------------------------------------------------------
-
-    void
-    Set::create_jacobian_dof_assembly_map()
-    {
-        // get list of requested dof types (by the solver)
-        const Vector< enum MSI::Dof_Type >& tRequestedDofTypes =
-                this->get_requested_dof_types();
-
-        sint tMaxDofIndex = -1;
-
-        // leader
-        for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
-        {
-            sint tDofIndex = this->get_dof_index_for_type(
-                    tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::LEADER );
-
-            if ( tDofIndex != -1 )
+            if ( mResDofAssemblyMap( iRow )( 0 ) != -1 )
             {
-                tMaxDofIndex = std::max( tMaxDofIndex, tDofIndex );
-            }
-
-            tDofIndex = this->get_dof_index_for_type(
-                    tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::FOLLOWER );
-
-            if ( tDofIndex != -1 )
-            {
-                tMaxDofIndex = std::max( tMaxDofIndex, tDofIndex );
-            }
-        }
-
-        tMaxDofIndex++;
-
-        mJacDofAssemblyMap.resize( tMaxDofIndex );
-
-        for ( uint Ik = 0; Ik < mResDofAssemblyMap.size(); Ik++ )
-        {
-            mJacDofAssemblyMap( Ik ).set_size( tMaxDofIndex, 2, -1 );
-        }
-
-        for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
-        {
-            sint tDofIndex = this->get_dof_index_for_type(
-                    tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::LEADER );
-
-            if ( tDofIndex != -1 )
-            {
-                uint tCounter_2 = 0;
-
-                for ( uint Ii = 0; Ii < tRequestedDofTypes.size(); Ii++ )
+                for ( uint iColumn = 0; iColumn < tColumnRanges.size(); ++iColumn )
                 {
-                    sint tDofIndex_2 = this->get_dof_index_for_type(
-                            tRequestedDofTypes( Ii ),
-                            mtk::Leader_Follower::LEADER );
-
-                    if ( tDofIndex_2 != -1 )
-                    {
-                        uint tNumCoeff_2 = mLeaderFIManager->get_field_interpolators_for_type( tRequestedDofTypes( Ii ) )->get_number_of_space_time_coefficients();
-
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 0 ) = tCounter_2;
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 1 ) = tCounter_2 + tNumCoeff_2 - 1;
-
-                        tCounter_2 += tNumCoeff_2;
-                    }
-                }
-
-                // follower
-                for ( uint Ii = 0; Ii < tRequestedDofTypes.size(); Ii++ )
-                {
-                    sint tDofIndex_2 = this->get_dof_index_for_type(
-                            tRequestedDofTypes( Ii ),
-                            mtk::Leader_Follower::FOLLOWER );
-
-                    if ( tDofIndex_2 != -1 )
-                    {
-                        uint tNumCoeff_2 = mFollowerFIManager->get_field_interpolators_for_type( tRequestedDofTypes( Ii ) )->get_number_of_space_time_coefficients();
-
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 0 ) = tCounter_2;
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 1 ) = tCounter_2 + tNumCoeff_2 - 1;
-
-                        tCounter_2 += tNumCoeff_2;
-                    }
-                }
-            }
-        }
-
-        for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
-        {
-            sint tDofIndex = this->get_dof_index_for_type(
-                    tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::FOLLOWER );
-
-            if ( tDofIndex != -1 )
-            {
-                uint tCounter_2 = 0;
-
-                for ( uint Ii = 0; Ii < tRequestedDofTypes.size(); Ii++ )
-                {
-                    sint tDofIndex_2 = this->get_dof_index_for_type(
-                            tRequestedDofTypes( Ii ),
-                            mtk::Leader_Follower::LEADER );
-
-                    if ( tDofIndex_2 != -1 )
-                    {
-                        uint tNumCoeff_2 = mLeaderFIManager->get_field_interpolators_for_type( tRequestedDofTypes( Ii ) )->get_number_of_space_time_coefficients();
-
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 0 ) = tCounter_2;
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 1 ) = tCounter_2 + tNumCoeff_2 - 1;
-
-                        tCounter_2 += tNumCoeff_2;
-                    }
-                }
-
-                for ( uint Ii = 0; Ii < tRequestedDofTypes.size(); Ii++ )
-                {
-                    sint tDofIndex_2 = this->get_dof_index_for_type(
-                            tRequestedDofTypes( Ii ),
-                            mtk::Leader_Follower::FOLLOWER );
-
-                    if ( tDofIndex_2 != -1 )
-                    {
-                        uint tNumCoeff_2 = mFollowerFIManager->get_field_interpolators_for_type( tRequestedDofTypes( Ii ) )->get_number_of_space_time_coefficients();
-
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 0 ) = tCounter_2;
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 1 ) = tCounter_2 + tNumCoeff_2 - 1;
-
-                        tCounter_2 += tNumCoeff_2;
-                    }
-                }
-            }
-        }
-    }
-
-    //------------------------------------------------------------------------------
-
-    void
-    Set::create_staggered_jacobian_dof_assembly_map()
-    {
-        // get list of requested dof types
-        const Vector< enum MSI::Dof_Type >& tRequestedDofTypes =
-                this->get_requested_dof_types();
-
-        const Vector< enum MSI::Dof_Type >& tSecondaryDofTypes =
-                this->get_secondary_dof_types();
-
-        sint tMaxDofIndex = -1;
-
-        for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
-        {
-            sint tDofIndex = this->get_dof_index_for_type(
-                    tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::LEADER );
-
-            if ( tDofIndex != -1 )
-            {
-                tMaxDofIndex = std::max( tMaxDofIndex, tDofIndex );
-            }
-
-            tDofIndex = this->get_dof_index_for_type(
-                    tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::FOLLOWER );
-
-            if ( tDofIndex != -1 )
-            {
-                tMaxDofIndex = std::max( tMaxDofIndex, tDofIndex );
-            }
-        }
-        tMaxDofIndex++;
-
-        sint tMaxDofIndexSec = -1;
-
-        for ( uint Ik = 0; Ik < tSecondaryDofTypes.size(); Ik++ )
-        {
-            sint tDofIndex = this->get_dof_index_for_type(
-                    tSecondaryDofTypes( Ik ),
-                    mtk::Leader_Follower::LEADER );
-
-            if ( tDofIndex != -1 )
-            {
-                tMaxDofIndexSec = std::max( tMaxDofIndexSec, tDofIndex );
-            }
-
-            tDofIndex = this->get_dof_index_for_type(
-                    tSecondaryDofTypes( Ik ),
-                    mtk::Leader_Follower::FOLLOWER );
-
-            if ( tDofIndex != -1 )
-            {
-                tMaxDofIndexSec = std::max( tMaxDofIndexSec, tDofIndex );
-            }
-        }
-        tMaxDofIndexSec++;
-
-        mJacDofAssemblyMap.resize( tMaxDofIndex );
-
-        for ( uint Ik = 0; Ik < mResDofAssemblyMap.size(); Ik++ )
-        {
-            mJacDofAssemblyMap( Ik ).set_size( tMaxDofIndexSec, 2, -1 );
-        }
-
-        for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
-        {
-            sint tDofIndex = this->get_dof_index_for_type(
-                    tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::LEADER );
-
-            if ( tDofIndex != -1 )
-            {
-                uint tCounter_2 = 0;
-
-                for ( uint Ii = 0; Ii < tSecondaryDofTypes.size(); Ii++ )
-                {
-                    sint tDofIndex_2 = this->get_dof_index_for_type(
-                            tSecondaryDofTypes( Ii ),
-                            mtk::Leader_Follower::LEADER );
-
-                    if ( tDofIndex_2 != -1 )
-                    {
-                        uint tNumCoeff_2 = mLeaderFIManager->get_field_interpolators_for_type( tSecondaryDofTypes( Ii ) )->get_number_of_space_time_coefficients();
-
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 0 ) = tCounter_2;
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 1 ) = tCounter_2 + tNumCoeff_2 - 1;
-
-                        tCounter_2 += tNumCoeff_2;
-                    }
-                }
-
-                for ( uint Ii = 0; Ii < tSecondaryDofTypes.size(); Ii++ )
-                {
-                    sint tDofIndex_2 = this->get_dof_index_for_type(
-                            tSecondaryDofTypes( Ii ),
-                            mtk::Leader_Follower::FOLLOWER );
-
-                    if ( tDofIndex_2 != -1 )
-                    {
-                        uint tNumCoeff_2 = mFollowerFIManager->get_field_interpolators_for_type( tSecondaryDofTypes( Ii ) )->get_number_of_space_time_coefficients();
-
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 0 ) = tCounter_2;
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 1 ) = tCounter_2 + tNumCoeff_2 - 1;
-
-                        tCounter_2 += tNumCoeff_2;
-                    }
-                }
-            }
-        }
-
-        for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
-        {
-            sint tDofIndex = this->get_dof_index_for_type(
-                    tRequestedDofTypes( Ik ),
-                    mtk::Leader_Follower::FOLLOWER );
-
-            if ( tDofIndex != -1 )
-            {
-                uint tCounter_2 = 0;
-
-                for ( uint Ii = 0; Ii < tSecondaryDofTypes.size(); Ii++ )
-                {
-                    sint tDofIndex_2 = this->get_dof_index_for_type(
-                            tSecondaryDofTypes( Ii ),
-                            mtk::Leader_Follower::LEADER );
-
-                    if ( tDofIndex_2 != -1 )
-                    {
-                        uint tNumCoeff_2 = mLeaderFIManager->get_field_interpolators_for_type( tSecondaryDofTypes( Ii ) )
-                                                   ->get_number_of_space_time_coefficients();
-
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 0 ) = tCounter_2;
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 1 ) = tCounter_2 + tNumCoeff_2 - 1;
-
-                        tCounter_2 += tNumCoeff_2;
-                    }
-                }
-
-                for ( uint Ii = 0; Ii < tSecondaryDofTypes.size(); Ii++ )
-                {
-                    sint tDofIndex_2 = this->get_dof_index_for_type(
-                            tSecondaryDofTypes( Ii ),
-                            mtk::Leader_Follower::FOLLOWER );
-
-                    if ( tDofIndex_2 != -1 )
-                    {
-                        uint tNumCoeff_2 = mFollowerFIManager->get_field_interpolators_for_type( tSecondaryDofTypes( Ii ) )->get_number_of_space_time_coefficients();
-
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 0 ) = tCounter_2;
-                        mJacDofAssemblyMap( tDofIndex )( tDofIndex_2, 1 ) = tCounter_2 + tNumCoeff_2 - 1;
-
-                        tCounter_2 += tNumCoeff_2;
-                    }
+                    tMap( iColumn, 0 ) = tColumnRanges( iColumn )( 0 );
+                    tMap( iColumn, 1 ) = tColumnRanges( iColumn )( 1 );
                 }
             }
         }
@@ -2475,108 +2139,40 @@ namespace moris::fem
 
     //------------------------------------------------------------------------------
 
+    uint
+    Set::get_assembly_coefficient_count( const MSI::Assembly_Dof_Layout& aLayout )
+    {
+        uint tCount = 0;
+
+        for ( uint iSide = 0; iSide < 2; ++iSide )
+        {
+            auto* tManager = iSide == 0 ? mLeaderFIManager : mFollowerFIManager;
+            for ( MSI::Dof_Type tField : aLayout.mFields( iSide ) )
+            {
+                tCount += tManager->get_field_interpolators_for_type( tField )->get_number_of_space_time_coefficients();
+            }
+        }
+
+        return tCount;
+    }
+
+    //------------------------------------------------------------------------------
+
     void
     Set::initialize_mJacobian()
     {
-        // if residual not initialized before
         if ( !mJacobianExist )
         {
-            // get the dof types requested by the solver
-            const Vector< enum MSI::Dof_Type >& tRequestedDofTypes =
-                    this->get_requested_dof_types();
+            const uint tNumRows = this->get_assembly_coefficient_count( this->get_assembly_dof_layout() );
+            const uint tNumCols = mIsStaggered
+                                        ? this->get_assembly_coefficient_count( this->get_assembly_dof_layout( true ) )
+                                        : tNumRows;
 
-            // init dof coefficient counter
-            uint tNumCols = 0;
-
-            // loop over the requested dof types
-            for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
-            {
-                // get the set index for the leader dof type
-                sint tDofIndex = this->get_dof_index_for_type(
-                        tRequestedDofTypes( Ik ),
-                        mtk::Leader_Follower::LEADER );
-
-                // if this leader dof is active
-                if ( tDofIndex != -1 )
-                {
-                    // update number of dof coefficients
-                    tNumCols += mLeaderFIManager
-                                        ->get_field_interpolators_for_type( tRequestedDofTypes( Ik ) )
-                                        ->get_number_of_space_time_coefficients();
-                }
-
-                // get the set index for the follower dof type
-                tDofIndex = this->get_dof_index_for_type(
-                        tRequestedDofTypes( Ik ),
-                        mtk::Leader_Follower::FOLLOWER );
-
-                // if this follower dof is active
-                if ( tDofIndex != -1 )
-                {
-                    // update number of dof coefficients
-                    tNumCols += mFollowerFIManager
-                                        ->get_field_interpolators_for_type( tRequestedDofTypes( Ik ) )
-                                        ->get_number_of_space_time_coefficients();
-                }
-            }
-
-            // if for residual evaluation
-            if ( !mIsStaggered )
-            {
-                // set size for the jacobian matrix
-                mJacobian.set_size( tNumCols, tNumCols, 0.0 );
-            }
-            // if for Jacobian evaluation
-            else
-            {
-                // get the secondary dof types from the solver
-                Vector< enum MSI::Dof_Type > tSecDofTypes =
-                        this->get_secondary_dof_types();
-
-                // init dof coefficient counter for rows
-                uint tNumRows = 0;
-
-                // loop over the groups of secondary dof types
-                for ( auto tSecDofTypesI : tSecDofTypes )
-                {
-                    // get the set index for the leader dof type
-                    sint tDofIndex = this->get_dof_index_for_type(
-                            tSecDofTypesI,
-                            mtk::Leader_Follower::LEADER );
-
-                    // if this leader dof is active
-                    if ( tDofIndex != -1 )
-                    {
-                        // update number of dof coefficients
-                        tNumRows += mLeaderFIManager
-                                            ->get_field_interpolators_for_type( tSecDofTypesI )
-                                            ->get_number_of_space_time_coefficients();
-                    }
-
-                    // get the set index for the follower dof type
-                    tDofIndex = this->get_dof_index_for_type(
-                            tSecDofTypesI,
-                            mtk::Leader_Follower::FOLLOWER );
-
-                    // if this follower dof is active
-                    if ( tDofIndex != -1 )
-                    {
-                        // update number of dof coefficients
-                        tNumRows += mFollowerFIManager
-                                            ->get_field_interpolators_for_type( tSecDofTypesI )
-                                            ->get_number_of_space_time_coefficients();
-                    }
-                }
-
-                // set size for the jacobian matrix
-                mJacobian.set_size( tNumCols, tNumRows, 0.0 );
-            }
-            // set the jacobian initialization flag to true
+            mJacobian.set_size( tNumRows, tNumCols, 0.0 );
             mJacobianExist = true;
         }
         else
         {
-            // fill the jacobian matrix with zeros
             mJacobian.fill( 0.0 );
         }
     }
@@ -2586,77 +2182,24 @@ namespace moris::fem
     void
     Set::initialize_mResidual()
     {
-        // if residual not initialized before
         if ( !mResidualExist )
         {
-            Vector< enum MSI::Dof_Type > tRequestedDofTypes;
+            // A staggered adjoint product is projected onto secondary fields.
+            const uint tNumCoefficients = this->get_assembly_coefficient_count( this->get_assembly_dof_layout( mIsStaggered ) );
+            mResidual.resize( mEquationModel->get_num_rhs() );
 
-            if ( !mIsStaggered )
+            for ( auto& tResidual : mResidual )
             {
-                // get the dof types requested by the solver
-                tRequestedDofTypes = this->get_requested_dof_types();
-            }
-            else
-            {
-                // get the dof types. sec and requested dof types are flipped
-                tRequestedDofTypes = this->get_secondary_dof_types();
+                tResidual.set_size( tNumCoefficients, 1, 0.0 );
             }
 
-            // init dof coefficient counter
-            uint tNumCoeff = 0;
-
-            // loop over the requested dof types
-            for ( uint Ik = 0; Ik < tRequestedDofTypes.size(); Ik++ )
-            {
-                // get the set index for the leader dof type
-                sint tDofIndex = this->get_dof_index_for_type(
-                        tRequestedDofTypes( Ik ),
-                        mtk::Leader_Follower::LEADER );
-
-                // if this leader dof is active
-                if ( tDofIndex != -1 )
-                {
-                    // update number of dof coefficients
-                    tNumCoeff += mLeaderFIManager->get_field_interpolators_for_type( tRequestedDofTypes( Ik ) )->get_number_of_space_time_coefficients();
-                }
-
-                // get the set index for the follower dof type
-                tDofIndex = this->get_dof_index_for_type(
-                        tRequestedDofTypes( Ik ),
-                        mtk::Leader_Follower::FOLLOWER );
-
-                // if this follower dof is active
-                if ( tDofIndex != -1 )
-                {
-                    // update number of dof coefficients
-                    tNumCoeff += mFollowerFIManager->get_field_interpolators_for_type( tRequestedDofTypes( Ik ) )->get_number_of_space_time_coefficients();
-                }
-
-                // get the number of rhs
-                uint tNumRHS = mEquationModel->get_num_rhs();
-
-                // set size for the list of dQIdu vectors
-                mResidual.resize( tNumRHS );
-
-                // loop over the dQIdu vectors
-                for ( auto& tRes : mResidual )
-                {
-                    // set size for the dQIdu vector
-                    tRes.set_size( tNumCoeff, 1, 0.0 );
-                }
-            }
-
-            // set the residual initialization flag to true
             mResidualExist = true;
         }
-        // if residual initialized before
         else
         {
-            // loop over the residual vectors
-            for ( auto& tRes : mResidual )
+            for ( auto& tResidual : mResidual )
             {
-                // fill the residual vector with zeros
-                tRes.fill( 0.0 );
+                tResidual.fill( 0.0 );
             }
         }
     }

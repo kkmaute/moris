@@ -49,7 +49,35 @@ namespace moris
 
         //------------------------------------------------------------------------------
         /**
-         * \brief Equation Set class
+         * @brief Shared field/component ordering for FEM assembly and MSI projection.
+         *
+         * Each outer Vector has exactly two entries: leader at index 0 and
+         * follower at index 1. An absent side has empty inner vectors. A vector
+         * field such as {UX, UY} appears once as UX in mFields and as UX, UY in
+         * mComponents. Fields follow solver-request order; their components
+         * follow the set's interpolation-group order.
+         *
+         * Resolution intersects a solver request with each side's set groups.
+         * Extra fields available on shared nodes are excluded. FEM uses mFields
+         * to construct coefficient ranges; MSI uses mComponents to construct
+         * projection blocks and algebraic assembly IDs in matching order.
+         * This applies to monolithic, staggered and temporal-carry assembly.
+         *
+         * @see Equation_Set::resolve_assembly_dof_layout
+         * @see Equation_Set::get_assembly_dof_layout
+         * @see msi_assembly_dof_layout
+         */
+        struct Assembly_Dof_Layout
+        {
+            /** @brief Field-group representatives per side, used for FEM coefficient ranges. */
+            Vector< Vector< Dof_Type > > mFields = Vector< Vector< Dof_Type > >( 2 );
+
+            /** @brief Expanded scalar components per side, used for MSI projection and IDs. */
+            Vector< Vector< Dof_Type > > mComponents = Vector< Vector< Dof_Type > >( 2 );
+        };
+
+        /**
+         * @brief Equation set and its local assembly metadata.
          */
         class Equation_Set
         {
@@ -75,6 +103,27 @@ namespace moris
             // map of leader and follower dof types for assembly
             Vector< moris::Matrix< DDSMat > > mResDofAssemblyMap;
             Vector< moris::Matrix< DDSMat > > mJacDofAssemblyMap;
+
+            /**
+             * @brief Cached local layouts: slot 0 requested, slot 1 secondary.
+             *
+             * A cache slot contains separate leader/follower field and component
+             * lists. Monolithic projection uses slot 0. Staggered adjoint products
+             * project onto slot 1, while their Jacobian rows still use slot 0.
+             */
+            Vector< Assembly_Dof_Layout > mAssemblyDofLayouts = Vector< Assembly_Dof_Layout >( 2 );
+
+            /** @brief Solver-request snapshots used to detect subsystem switches on access. */
+            Vector< Vector< Dof_Type > > mAssemblyDofRequests = Vector< Vector< Dof_Type > >( 2 );
+
+            /**
+             * @brief Cache validity per request slot; zero means rebuild on access.
+             *
+             * Graph construction may precede initialize_set(), so resolution is
+             * also available lazily. Set initialization and DOF-map reconstruction
+             * invalidate both slots. Containers retain their two-entry size.
+             */
+            Vector< uint > mAssemblyDofLayoutValid = { 0, 0 };
 
             // lists of leader and follower groups of dv types
             Vector< Vector< enum gen::PDV_Type > > mLeaderDvTypes;
@@ -212,6 +261,45 @@ namespace moris
 
             //------------------------------------------------------------------------------
             /**
+             * @brief Resolve requested fields against this set's leader/follower groups.
+             * Resolve each side independently and preserve requested field order.
+             * Each selected group is expanded in its interpolation order. This
+             * operation constructs a value and does not update the layout cache.
+             *
+             * @param[in] aDofTypes Solver request, including every component of a selected field.
+             * @return Ordered local field representatives and scalar components.
+             * @pre Every selected field is requested with all of its components.
+             * @see Assembly_Dof_Layout
+             */
+            Assembly_Dof_Layout resolve_assembly_dof_layout( const Vector< Dof_Type >& aDofTypes ) const;
+
+            //------------------------------------------------------------------------------
+            /**
+             * @brief Get a local layout, refreshing it when solver requests change.
+             * Compare the active solver request with its cached snapshot, then
+             * resolve on a change or explicit invalidation. This supports graph
+             * construction before set initialization and later subsystem switches.
+             *
+             * @param[in] aSecondary Select slot 1 (secondary) if true, slot 0 (requested) otherwise.
+             * @return Borrowed layout; do not retain it across refreshes or invalidation.
+             * @pre The model-solver interface and its solver interface are attached.
+             * @see invalidate_assembly_dof_layouts
+             */
+            const Assembly_Dof_Layout& get_assembly_dof_layout( bool aSecondary = false );
+
+            //------------------------------------------------------------------------------
+            /**
+             * @brief Mark both request slots for reconstruction on their next access.
+             *
+             * Call when set field groups/maps change, including edits through a
+             * mutable DOF-list accessor. Solver-request changes are detected by
+             * get_assembly_dof_layout() without explicit invalidation. FEM set
+             * initialization also invalidates both slots for a new assembly.
+             */
+            void invalidate_assembly_dof_layouts();
+
+            //------------------------------------------------------------------------------
+            /**
              * get dof type map
              * @param[ in ] aIsLeader enum for leader or follower
              */
@@ -225,7 +313,7 @@ namespace moris
              * i.e. index for follower starts at max index for leader)
              * @param[ in ] aDofType  enum for dof type
              * @param[ in ] aIsLeader enum for leader or follower
-             * @param[ out ] sint     consecutive index for dof type
+             * @return consecutive index for dof type
              */
             sint get_dof_index_for_type(
                     enum MSI::Dof_Type   aDofType,
@@ -238,7 +326,7 @@ namespace moris
              *  i.e. index for follower restarts at 0)
              * @param[ in ]  aDofType  enum for dof type
              * @param[ in ]  aIsLeader enum for leader or follower
-             * @param[ out ] sint      non-consecutive index for dof type
+             * @return non-consecutive index for dof type
              */
             sint get_dof_index_for_type_1(
                     enum MSI::Dof_Type   aDofType,
@@ -267,7 +355,7 @@ namespace moris
              * i.e. index for follower starts at max index for leader)
              * @param[ in ] aDvType   enum for dv type
              * @param[ in ] aIsLeader enum for leader or follower
-             * @param[ out ] sint     consecutive index for dv type
+             * @return consecutive index for dv type
              */
             sint get_dv_index_for_type(
                     enum gen::PDV_Type   aDvType,
@@ -280,7 +368,7 @@ namespace moris
              *  i.e. index for follower restarts at 0)
              * @param[ in ]  aDvType   enum for dv type
              * @param[ in ]  aIsLeader enum for leader or follower
-             * @param[ out ] sint      non-consecutive index for dv type
+             * @return non-consecutive index for dv type
              */
             sint get_dv_index_for_type_1(
                     enum gen::PDV_Type   aDvType,
@@ -309,7 +397,7 @@ namespace moris
              *  i.e. index for follower restarts at 0)
              * @param[ in ]  aFieldType   enum for field type
              * @param[ in ]  aIsLeader enum for leader or follower
-             * @param[ out ] sint      non-consecutive index for field type
+             * @return non-consecutive index for field type
              */
             sint get_field_index_for_type_1(
                     mtk::Field_Type      aFieldType,
@@ -561,7 +649,7 @@ namespace moris
             //-----------------------------------------------------------------------------------------
             /**
              * get number of requested IQI for SA on set
-             * @param[ out ] uint number of requested IQI for SA on set
+             * @return number of requested IQI for SA on set
              */
             virtual uint
             get_number_of_requested_IQIs()
@@ -594,7 +682,7 @@ namespace moris
             //------------------------------------------------------------------------------
             /**
              * get model solver interface
-             * @param[ out ] aModelSolverInterface a model solver interface pointer
+             * @return a model solver interface pointer
              */
             Model_Solver_Interface*
             get_model_solver_interface()
@@ -625,7 +713,7 @@ namespace moris
             //------------------------------------------------------------------------------
             /**
              * get unique dof type list
-             * @param[ out ] mUniqueDofTypeList a unique list of dof type
+             * @return a unique list of dof type
              */
             const Vector< enum MSI::Dof_Type >&
             get_unique_dof_type_list()
@@ -636,7 +724,7 @@ namespace moris
             //------------------------------------------------------------------------------
             /**
              * get unique dof type list
-             * @param[ out ] mUniqueDofTypeList a unique list of dof type
+             * @return a unique list of dof type
              */
             const Vector< Vector< enum MSI::Dof_Type > >&
             get_unique_leader_follower_dof_type_list()
@@ -657,7 +745,7 @@ namespace moris
             //------------------------------------------------------------------------------
             /**
              * get unique dv type list
-             * @param[ out ] mUniqueDvTypeList a unique list of dv type
+             * @return a unique list of dv type
              */
             const Vector< enum gen::PDV_Type >&
             get_unique_dv_type_list()
@@ -678,7 +766,7 @@ namespace moris
             //------------------------------------------------------------------------------
             /**
              * get unique field type list
-             * @param[ out ] mUniqueFieldTypeList a unique list of field type
+             * @return a unique list of field type
              */
             const Vector< mtk::Field_Type >&
             get_unique_field_type_list()

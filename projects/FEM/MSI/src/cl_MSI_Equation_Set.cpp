@@ -20,8 +20,72 @@
 
 #include "cl_SOL_Dist_Vector.hpp"
 
+#include <algorithm>
+
 namespace moris::MSI
 {
+    //------------------------------------------------------------------------------
+
+    Assembly_Dof_Layout
+    Equation_Set::resolve_assembly_dof_layout( const Vector< Dof_Type > &aDofTypes ) const
+    {
+        Assembly_Dof_Layout tLayout;
+
+        for ( uint iSide = 0; iSide < 2; ++iSide )
+        {
+            const auto &tGroups = iSide == 0 ? mLeaderDofTypes : mFollowerDofTypes;
+
+            // The group representative defines FEM field ordering. Expand the
+            // same groups for MSI instead of taking every field on shared nodes.
+            for ( Dof_Type tRequestedType : aDofTypes )
+            {
+                for ( const auto &tGroup : tGroups )
+                {
+                    if ( tGroup.size() > 0 && tGroup( 0 ) == tRequestedType )
+                    {
+                        tLayout.mFields( iSide ).push_back( tRequestedType );
+                        for ( Dof_Type tComponent : tGroup )
+                        {
+                            MORIS_ERROR( std::find( aDofTypes.begin(), aDofTypes.end(), tComponent ) != aDofTypes.end(),
+                                    "Assembly DOF requests must include every component of a selected field." );
+                            tLayout.mComponents( iSide ).push_back( tComponent );
+                        }
+                    }
+                }
+            }
+        }
+
+        return tLayout;
+    }
+
+    //------------------------------------------------------------------------------
+
+    const Assembly_Dof_Layout &
+    Equation_Set::get_assembly_dof_layout( bool aSecondary )
+    {
+        const uint  tSlot    = aSecondary ? 1 : 0;
+        const auto &tRequest = aSecondary ? this->get_secondary_dof_types() : this->get_requested_dof_types();
+
+        // Graph construction precedes initialize_set(). Compare requests here
+        // as well, since staggered solvers switch fields between assemblies.
+        if ( !mAssemblyDofLayoutValid( tSlot ) || mAssemblyDofRequests( tSlot ).data() != tRequest.data() )
+        {
+            mAssemblyDofLayouts( tSlot )     = this->resolve_assembly_dof_layout( tRequest );
+            mAssemblyDofRequests( tSlot )    = tRequest;
+            mAssemblyDofLayoutValid( tSlot ) = 1;
+        }
+
+        return mAssemblyDofLayouts( tSlot );
+    }
+
+    //------------------------------------------------------------------------------
+
+    void
+    Equation_Set::invalidate_assembly_dof_layouts()
+    {
+        mAssemblyDofLayoutValid = { 0, 0 };
+    }
+
     //------------------------------------------------------------------------------
 
     Vector< Vector< MSI::Dof_Type > > &Equation_Set::get_dof_type_list(

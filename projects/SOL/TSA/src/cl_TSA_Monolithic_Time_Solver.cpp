@@ -189,7 +189,7 @@ void Monolithic_Time_Solver::solve_implicit_DqDs(
             Tracer tCarryTracer( "TimeSolverAlgorithm", "Monolithic", "AssembleAdjointTimeCoupling" );
 
             aAdjointTimeCoupling.vec_put_scalar( 0.0 );
-            mSolverInterface->assemble_additional_DqDs_RHS_contribution( &aAdjointTimeCoupling, false );
+            mSolverInterface->assemble_additional_DqDs_RHS_contribution( &aAdjointTimeCoupling );
         }
 
         aFullAdjointVector( 1 )->vec_plus_vec( 1.0, *( aFullAdjointVector( 0 ) ), 0.0 );

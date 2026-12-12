@@ -212,8 +212,7 @@ void Solver_Interface::assemble_staggered_RHS_contribution( moris::sol::Dist_Vec
 //---------------------------------------------------------------------------------------------------------
 
 void Solver_Interface::assemble_additional_DqDs_RHS_contribution(
-        moris::sol::Dist_Vector* aVectorRHS,
-        bool                     aUsePrevAdjoint )
+        moris::sol::Dist_Vector* aVectorRHS )
 {
     // Get local number of elements
     moris::uint tNumSets = this->get_num_sets();
@@ -241,7 +240,7 @@ void Solver_Interface::assemble_additional_DqDs_RHS_contribution(
             {
                 this->get_element_topology( Ii, Ik, tElementTopology );
 
-                this->get_equation_object_off_diag_rhs( Ii, Ik, tElementRHS, aUsePrevAdjoint );
+                this->get_equation_object_off_diag_rhs( Ii, Ik, tElementRHS );
 
                 // Fill element RHS in distributed RHS
                 if ( tElementRHS.size() > 0 )
@@ -413,6 +412,7 @@ void Solver_Interface::fill_matrix_and_RHS(
 
         this->free_block_memory( iSet );
     }
+
     if ( tWriteElementalResJac )
     {
         fprintf( tJACFile, "];\n" );

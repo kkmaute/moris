@@ -223,4 +223,17 @@ Check consistent tangents away from active-set switches and test transitions
 separately. Validate appropriate momentum, heat/work and energy/dissipation
 balances for each model. The existing conservative structural energy tests do
 not establish correctness for conduction, contact or friction.
+
+@section time_dg_assembly_layout Set-local assembly layout
+
+Completed-slab temporal carries use the same set-local DOF layout as ordinary
+monolithic and staggered assembly. Equation_Set resolves requested and secondary
+fields separately on the leader and follower. FEM coefficient ranges use field
+representatives; MSI projection and assembly IDs use the corresponding scalar
+components in the same order. Fields present only on shared nodes are excluded.
+
+Layouts are refreshed when solver requests change and invalidated when set DOF
+maps are rebuilt. Lazy resolution also supports graph construction before FEM
+set initialization. The previous-state differentiation mode selects temporal
+IWGs and their derivative; it does not change projection or topology selection.
 */

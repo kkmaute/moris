@@ -101,7 +101,7 @@ namespace moris
             //------------------------------------------------------------------------------
             /**
              * constructor
-             * @param[ in ] aElementBlock equation set pointer
+             * @param[in] aEquationSet Borrowed equation-set pointer.
              */
             Equation_Object( Equation_Set* aEquationSet )
                     : mEquationSet( aEquationSet ) {};
@@ -122,12 +122,48 @@ namespace moris
              */
             virtual ~Equation_Object() {};
 
+            //------------------------------------------------------------------------------
+            /**
+             * @brief Reset local history at the beginning of a solver trajectory.
+             *
+             * Called once for a new forward trajectory or reverse adjoint sweep,
+             * rather than during residual/Jacobian assembly. The default hook
+             * does nothing; history-owning equation objects override it.
+             *
+             * @param[in] aAdjointOnly Clear only reverse contributions if true,
+             *                        retaining accepted forward snapshots and trial
+             *                        states. If false, clear all history data.
+             */
             virtual void reset_time_history( bool aAdjointOnly ) {}
+
+            //------------------------------------------------------------------------------
+            /**
+             * @brief Accept local history after the nonlinear time-slab solve.
+             *
+             * History-owning implementations must reject unconverged states.
+             * The default hook does nothing for objects without local history.
+             *
+             * @param[in] aConverged Whether the nonlinear slab solve converged.
+             */
             virtual void commit_time_history( bool aConverged ) {}
+
+            //------------------------------------------------------------------------------
+            /**
+             * @brief Add delayed history contributions to the elemental adjoint RHS.
+             *
+             * Called once after the complete slab adjoint converges, before MSI
+             * projects the carry into algebraic DOFs. Implementations may consume
+             * reverse carries and stage contributions for earlier slabs. The
+             * default hook leaves the RHS unchanged.
+             *
+             * @param[in] aAdjoint Current-slab physical-coefficient adjoints, one
+             *                     column vector per objective, in residual-map order.
+             * @param[in,out] aRHS Previous-state physical-coefficient contributions,
+             *                     one column vector per objective, updated in place.
+             */
             virtual void add_adjoint_history(
                     const Vector< Matrix< DDRMat > >& aAdjoint,
                     Vector< Matrix< DDRMat > >&       aRHS ) {}
-
 
             //------------------------------------------------------------------------------
             /**
@@ -140,14 +176,14 @@ namespace moris
             //------------------------------------------------------------------------------
             /**
              * get time for equation object (from Equation model)
-             * @param[ in ] mTime matrix with time values
+             * @return Current time-slab bounds supplied by the equation model.
              */
             Matrix< DDRMat >& get_time();
 
             //------------------------------------------------------------------------------
             /**
              * get previous time for equation object (from Equation model)
-             * @param[ in ] mPreviousTime matrix with previous time values
+             * @return Preceding time-slab bounds supplied by the equation model.
              */
             Matrix< DDRMat >& get_previous_time();
 
@@ -233,10 +269,6 @@ namespace moris
             void build_PADofMap_list( Vector< Vector< Matrix< DDRMat > > >& aPADofMap );
 
             void build_PADofMap_1( Matrix< DDRMat >& aPADofMap );
-
-            // Time coupling requests every state field, while individual sets
-            // can contain only a subset. Projection and topology must agree.
-            bool is_dof_on_time_coupling_set( MSI::Dof_Type aDofType, uint aPdofSystem );
 
             //------------------------------------------------------------------------------
             /**
@@ -335,12 +367,17 @@ namespace moris
 
             //------------------------------------------------------------------------------
             /**
-             * get off-diagonal residual on equation object
-             * @param[ in ] aEqnObjRHS list of matrices to fill with off-diagonal RHS on equation object
+             * @brief Form the adjoint time-coupling RHS from the current slab.
+             *
+             * Uses the complete current-slab adjoint and advances local reverse
+             * history contributions before projecting the elemental RHS.
+             *
+             * @param[out] aEqnObjRHS Off-diagonal RHS matrices, one per objective.
+             * @note Call once after all current-slab adjoint subsystems finish,
+             *       not during Newton or linear residual evaluations.
              */
             void get_equation_obj_off_diagonal_residual(
-                    Vector< Matrix< DDRMat > >& aEqnObjRHS,
-                    bool                        aUsePrevAdjoint = true );
+                    Vector< Matrix< DDRMat > >& aEqnObjRHS );
 
             //-------------------------------------------------------------------------------------------------
             /**

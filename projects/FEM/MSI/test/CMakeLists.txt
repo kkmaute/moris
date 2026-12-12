@@ -10,6 +10,7 @@ set(TEST_SOURCES
     test_main.cpp
     cl_MSI_Dof_Manager_Test.cpp
     cl_MSI_Equation_Object_Test.cpp
+    UT_MSI_Assembly_Dof_Layout.cpp
     cl_MSI_Pdof_Host_Test.cpp
     cl_MSI_Model_Solver_Interface_Test.cpp
     cl_MSI_Multigrid.cpp
