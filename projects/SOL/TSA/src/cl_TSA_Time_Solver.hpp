@@ -90,6 +90,9 @@ namespace moris
 
             //--------------------------------------------------------------------------------------------------
 
+            /** @brief Recreate and zero the adjoint work vectors and temporal RHS carry. */
+            void initialize_sensitivity_vectors();
+
           protected:
 
           public:

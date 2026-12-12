@@ -458,55 +458,62 @@ void Time_Solver::solve()
 
 //--------------------------------------------------------------------------------------------------------------------------
 
+void Time_Solver::initialize_sensitivity_vectors()
+{
+    // Detach borrowed references before deleting work vectors from the last call.
+    mSolverInterface->set_adjoint_solution_vector( nullptr );
+    mSolverInterface->set_previous_adjoint_solution_vector( nullptr );
+    mSolverInterface->set_adjoint_time_coupling( nullptr );
+
+    for ( auto*& tVector : mFullVectorSensitivity )
+    {
+        delete tVector;
+        tVector = nullptr;
+    }
+
+    delete mAdjointTimeCoupling;
+    mAdjointTimeCoupling = nullptr;
+
+    // Store each allocation immediately so partial initialization stays owned.
+    sol::Matrix_Vector_Factory tFactory( mSolverWarehouse->get_tpl_type() );
+    const uint                 tNumRHS = mSolverInterface->get_num_rhs();
+    mFullVectorSensitivity.resize( 2, nullptr );
+
+    for ( auto*& tVector : mFullVectorSensitivity )
+    {
+        tVector = tFactory.create_vector( mSolverInterface, mFullMap, tNumRHS );
+        tVector->vec_put_scalar( 0.0 );
+    }
+
+    // Guard the new map until construction transfers ownership to the carry.
+    std::unique_ptr< sol::Dist_Map > tFreeMap( tFactory.create_map(
+            mSolverInterface->get_my_local_global_map(),
+            mSolverInterface->get_constrained_Ids() ) );
+
+    mAdjointTimeCoupling = tFactory.create_vector( mSolverInterface, tFreeMap.get(), tNumRHS, false, true );
+
+    tFreeMap.release();
+
+    // No coupling arrives from a slab beyond the terminal slab.
+    mAdjointTimeCoupling->vec_put_scalar( 0.0 );
+
+    mSolverInterface->set_adjoint_solution_vector( mFullVectorSensitivity( 0 ) );
+    mSolverInterface->set_previous_adjoint_solution_vector( mFullVectorSensitivity( 1 ) );
+    mSolverInterface->set_adjoint_time_coupling( mAdjointTimeCoupling );
+}
+
+//--------------------------------------------------------------------------------------------------------------------------
+
 void Time_Solver::solve_sensitivity()
 {
     Tracer tTracer( "TimeSolver", "Sensitivity Analysis", "Solve" );
 
     mIsForwardSolve = false;
 
-    // create map object
-    sol::Matrix_Vector_Factory tMatFactory( mSolverWarehouse->get_tpl_type() );
-
-    // set type of sensitivity analysis
+    // Select the sensitivity RHS count before allocating its work vectors.
     mSolverInterface->set_sensitivity_analysis_type( mSolverWarehouse->is_adjoint_sensitivity_analysis() );
 
-    // get number of RHS for sensitivity analysis
-    uint tNumRHMS = mSolverInterface->get_num_rhs();
-
-    // Prepare replacements before releasing vectors borrowed by the interface.
-    // Repeated sensitivity calls may use a different number of objectives.
-    std::unique_ptr< sol::Dist_Vector > tCurrent( tMatFactory.create_vector( mSolverInterface, mFullMap, tNumRHMS ) );
-    std::unique_ptr< sol::Dist_Vector > tPrevious( tMatFactory.create_vector( mSolverInterface, mFullMap, tNumRHMS ) );
-    std::unique_ptr< sol::Dist_Map >    tFreeMap( tMatFactory.create_map(
-            mSolverInterface->get_my_local_global_map(),
-            mSolverInterface->get_constrained_Ids() ) );
-
-    // The carry owns its map after successful construction. Keep the map guarded
-    // until then so a failed allocation cannot lose it.
-    std::unique_ptr< sol::Dist_Vector > tCarry( tMatFactory.create_vector( mSolverInterface, tFreeMap.get(), tNumRHMS, false, true ) );
-    tFreeMap.release();
-
-    tCurrent->vec_put_scalar( 0.0 );
-    tPrevious->vec_put_scalar( 0.0 );
-
-    // No contribution arrives from a time slab beyond the terminal slab.
-    tCarry->vec_put_scalar( 0.0 );
-
-    {
-        mFullVectorSensitivity.resize( 2, nullptr );
-        std::unique_ptr< sol::Dist_Vector > tOldCurrent( mFullVectorSensitivity( 0 ) );
-        std::unique_ptr< sol::Dist_Vector > tOldPrevious( mFullVectorSensitivity( 1 ) );
-        std::unique_ptr< sol::Dist_Vector > tOldCarry( mAdjointTimeCoupling );
-
-        mFullVectorSensitivity( 0 ) = tCurrent.release();
-        mFullVectorSensitivity( 1 ) = tPrevious.release();
-        mAdjointTimeCoupling        = tCarry.release();
-
-        // Rebind all borrowed pointers while the previous objects are still alive.
-        mSolverInterface->set_adjoint_solution_vector( mFullVectorSensitivity( 0 ) );
-        mSolverInterface->set_previous_adjoint_solution_vector( mFullVectorSensitivity( 1 ) );
-        mSolverInterface->set_adjoint_time_coupling( mAdjointTimeCoupling );
-    }
+    this->initialize_sensitivity_vectors();
 
     Vector< enum MSI::Dof_Type > tDofTypeUnion = this->get_dof_type_union();
 
