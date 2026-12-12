@@ -34,7 +34,8 @@
 //LINALG
 #include "op_equal_equal.hpp"
 #include "fn_norm.hpp"
-#include "fn_matrix_symmetry_bound.hpp"
+#include "fn_frobenius_norm.hpp"
+#include <cmath>
 
 using namespace moris;
 using namespace fem;
@@ -469,7 +470,15 @@ TEST_CASE( "IWG_Incompressible_NS_Velocity_Interface_Symmetric_Nitsche",
                 uint             tNumRowBlock = tJacobian.n_rows() / iSpaceDim;
                 Matrix< DDRMat > tBlock       = tJacobian( { 0, tNumRowBlock - 1 }, { 0, tNumRowBlock - 1 } );
 
-                REQUIRE( matrix_symmetry_bound( tBlock ) < 1e-12 );
+                // Relative Frobenius symmetry check without division, so an
+                // exactly zero operator also passes. Reject nonfinite norms first.
+                const real tRelativeTolerance = 1e-12;
+                const real tMatrixScale       = frobenius_norm( tBlock );
+                const real tSymmetryError     = frobenius_norm( Matrix< DDRMat >( tBlock - trans( tBlock ) ) );
+
+                REQUIRE( std::isfinite( tMatrixScale ) );
+                REQUIRE( std::isfinite( tSymmetryError ) );
+                REQUIRE( tSymmetryError <= tRelativeTolerance * tMatrixScale );
 
                 // print for debug
                 if( !tCheckJacobian )

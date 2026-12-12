@@ -36,7 +36,8 @@
 #include "cl_FEM_SP_Factory.hpp"
 #include "cl_FEM_IWG_Factory.hpp"
 #include "FEM_Test_Proxy/cl_FEM_Inputs_for_Elasticity_UT.cpp"
-#include "fn_matrix_difference_bound.hpp"
+#include "fn_frobenius_norm.hpp"
+#include <cmath>
 #include "fn_vectorize.hpp"
 
 using namespace moris;
@@ -365,6 +366,9 @@ void Test_IWG_L2_Damage_Bulk(
 
                 if ( iGP == 0 )
                 {
+                    // Check the optimized lumping against a dense reference;
+                    // finite differences alone could miss the same error in
+                    // both the residual and its Jacobian.
                     // Independent dense references retain the existing full
                     // space-time lumping, including both temporal bases. The
                     // L2 field follows displacement, strain, and history DOFs.
@@ -410,8 +414,21 @@ void Test_IWG_L2_Damage_Bulk(
                             tIWG->mSet->mJacobian.fill( 0.0 );
                             tIWG->compute_residual( 1.0 );
                             tIWG->compute_jacobian( 1.0 );
-                            CHECK( matrix_difference_bound( tIWG->mSet->mResidual( 0 ), tExpectedResidual ) < 1e-12 );
-                            CHECK( matrix_difference_bound( tIWG->mSet->mJacobian, tExpectedJacobian ) < 1e-12 );
+                            // Compare with the independent dense references using
+                            // explicit absolute and relative Frobenius tolerances.
+                            const real tAbsoluteTolerance = 1e-12;
+                            const real tRelativeTolerance = 1e-12;
+                            const real tResidualScale     = frobenius_norm( tExpectedResidual );
+                            const real tJacobianScale     = frobenius_norm( tExpectedJacobian );
+                            const real tResidualError     = frobenius_norm( Matrix< DDRMat >( tIWG->mSet->mResidual( 0 ) - tExpectedResidual ) );
+                            const real tJacobianError     = frobenius_norm( Matrix< DDRMat >( tIWG->mSet->mJacobian - tExpectedJacobian ) );
+
+                            REQUIRE( std::isfinite( tResidualScale ) );
+                            REQUIRE( std::isfinite( tJacobianScale ) );
+                            REQUIRE( std::isfinite( tResidualError ) );
+                            REQUIRE( std::isfinite( tJacobianError ) );
+                            CHECK( tResidualError <= tAbsoluteTolerance + tRelativeTolerance * tResidualScale );
+                            CHECK( tJacobianError <= tAbsoluteTolerance + tRelativeTolerance * tJacobianScale );
                         }
                     }
                     tPropWeight->set_parameters( { { { 1.0 } } } );

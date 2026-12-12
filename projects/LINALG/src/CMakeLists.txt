@@ -41,8 +41,6 @@ set(HEADERS
     fn_load_matrix_from_binary_file.hpp
     fn_mat_to_vec.hpp
     fn_lu.hpp
-    fn_matrix_difference_bound.hpp
-    fn_matrix_symmetry_bound.hpp
     fn_max.hpp
     fn_min.hpp
     fn_norm.hpp

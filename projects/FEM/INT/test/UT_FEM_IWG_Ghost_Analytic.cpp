@@ -30,7 +30,8 @@
 #include "FEM_Test_Proxy/cl_FEM_Inputs_for_Ghost_UT.cpp"
 #include "op_equal_equal.hpp"
 #include "fn_norm.hpp"
-#include "fn_matrix_difference_bound.hpp"
+#include "fn_frobenius_norm.hpp"
+#include <cmath>
 
 using namespace moris;
 using namespace fem;
@@ -72,7 +73,7 @@ TEST_CASE( "IWG_Diff_Ghost_Analytic", "[moris],[fem],[IWG_Diff_Ghost_Analytic]" 
 
     //------------------------------------------------------------------------------
     // initialize the IWG
-    
+
     // create a unit property for the unit stabilization parameter
     std::shared_ptr< fem::Property > tPropUnit = std::make_shared< fem::Property > ();
     tPropUnit->set_parameters( { {{ 1.0 }} } );
@@ -328,9 +329,23 @@ TEST_CASE( "IWG_Diff_Ghost_Analytic", "[moris],[fem],[IWG_Diff_Ghost_Analytic]" 
                     tIWG->compute_residual( tIntegWeight );
                     tIWG->compute_jacobian( tIntegWeight );
 
-                    CHECK( matrix_difference_bound( tIWG->mSet->mResidual( 0 ), tUnitResidual, tThickness ) < 1e-12 );
+                    // Check absolute and relative Frobenius errors against the
+                    // physically scaled reference, including zero thickness.
+                    const real             tAbsoluteTolerance = 1e-12;
+                    const real             tRelativeTolerance = 1e-12;
+                    const Matrix< DDRMat > tExpectedResidual  = tThickness * tUnitResidual;
+                    const Matrix< DDRMat > tExpectedJacobian  = tThickness * tUnitJacobian;
+                    const real             tResidualScale     = frobenius_norm( tExpectedResidual );
+                    const real             tJacobianScale     = frobenius_norm( tExpectedJacobian );
+                    const real             tResidualError     = frobenius_norm( Matrix< DDRMat >( tIWG->mSet->mResidual( 0 ) - tExpectedResidual ) );
+                    const real             tJacobianError     = frobenius_norm( Matrix< DDRMat >( tIWG->mSet->mJacobian - tExpectedJacobian ) );
 
-                    CHECK( matrix_difference_bound( tIWG->mSet->mJacobian, tUnitJacobian, tThickness ) < 1e-12 );
+                    REQUIRE( std::isfinite( tResidualScale ) );
+                    REQUIRE( std::isfinite( tJacobianScale ) );
+                    REQUIRE( std::isfinite( tResidualError ) );
+                    REQUIRE( std::isfinite( tJacobianError ) );
+                    CHECK( tResidualError <= tAbsoluteTolerance + tRelativeTolerance * tResidualScale );
+                    CHECK( tJacobianError <= tAbsoluteTolerance + tRelativeTolerance * tJacobianScale );
 
                     // A nonunit case also checks the Jacobian independently by
                     // perturbing leader and follower coefficients at one point.
