@@ -87,6 +87,10 @@ namespace moris::fem
          */
         void compute_QI() override;
 
+        // Global VIS quantities are spatial integrals at the outgoing endpoint;
+        // residual and sensitivity assembly retain incoming-endpoint semantics.
+        void compute_quantity_of_interest_global( uint aFemMeshIndex ) override;
+
         //------------------------------------------------------------------------------
         /**
          * compute dQIdu

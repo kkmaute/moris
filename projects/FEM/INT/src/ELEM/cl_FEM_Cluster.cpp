@@ -28,8 +28,9 @@
 
 namespace moris::fem
 {
-    void Cluster::add_adjoint_history( const Vector< Matrix< DDRMat > > &aAdjoint,
-            Vector< Matrix< DDRMat > >                                  &aRHS )
+    void Cluster::add_adjoint_history(
+            const Vector< Matrix< DDRMat > > &aAdjoint,
+            Vector< Matrix< DDRMat > >       &aRHS )
     {
         this->reset_cluster_measure();
         for ( uint i = 0; i < mElements.size(); ++i )

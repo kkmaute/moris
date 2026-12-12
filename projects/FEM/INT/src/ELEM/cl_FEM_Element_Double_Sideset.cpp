@@ -385,9 +385,6 @@ namespace moris::fem
             // loop over the IWGs
             for ( uint iIWG = 0; iIWG < tNumIWGs; iIWG++ )
             {
-                // increment integration point counter for ISVs
-                mCluster->get_cluster_ISV_data().increment_point_index();
-
                 // get requested IWG
                 const std::shared_ptr< IWG >& tReqIWG = mSet->get_requested_IWGs()( iIWG );
 

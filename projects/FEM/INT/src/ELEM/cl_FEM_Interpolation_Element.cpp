@@ -32,39 +32,60 @@
 
 namespace moris::fem
 {
-    void Interpolation_Element::reset_time_history( bool aAdjointOnly )
+    void
+    Interpolation_Element::reset_time_history( bool aAdjointOnly )
     {
+        // Cluster 0 owns the simulation history; higher indices identify VIS
+        // clusters. The time solver controls this lifecycle, not assembly resets.
         if ( aAdjointOnly )
         {
-            mFemCluster( 0 )->get_cluster_ISV_data().mTimeHistory.clear_adjoint();
+            // A new reverse sweep needs fresh carries but the same accepted
+            // forward trajectory for its residual and sensitivity evaluations.
+            mFemCluster( 0 )->get_time_history().clear_adjoint();
         }
         else
         {
-            mFemCluster( 0 )->get_cluster_ISV_data().mTimeHistory.clear();
+            // A new forward trajectory must not reuse accepted states or trial
+            // updates from an earlier workflow or design-variable evaluation.
+            mFemCluster( 0 )->get_time_history().clear();
         }
     }
 
     //------------------------------------------------------------------------------
 
-    void Interpolation_Element::commit_time_history( bool aConverged )
+    void
+    Interpolation_Element::commit_time_history( bool aConverged )
     {
+        // Sets without history-owning IWGs need neither coefficient extraction
+        // nor a convergence check for accepting local states.
         bool tHasHistory = false;
+
         for ( const auto& tIWG : mSet->get_IWGs() )
         {
             tHasHistory = tHasHistory || tIWG->has_time_history();
         }
+
         if ( !tHasHistory )
         {
             return;
         }
+
+        // Never turn the last unconverged Newton iterate into accepted history
+        // for the next slab or the later adjoint sweep.
         MORIS_ERROR( aConverged,
                 "Cannot commit DG velocity history: nonlinear slab solve did not converge." );
 
+        // Refresh current and preceding slab coefficients from the solver
+        // vectors; cached assembly values may belong to an earlier evaluation.
         this->compute_my_pdof_values();
         this->compute_previous_pdof_values();
         this->set_field_interpolators_coefficients();
+
+        // Bind each IWG to this element's field managers and simulation cluster
+        // before it reconstructs and commits its own named history variables.
         mSet->set_IWG_field_interpolator_managers();
         mSet->set_IWG_cluster_for_stabilization_parameters( mFemCluster( 0 ).get() );
+
         for ( const auto& tIWG : mSet->get_IWGs() )
         {
             tIWG->commit_time_history();
@@ -77,6 +98,8 @@ namespace moris::fem
             const Vector< Matrix< DDRMat > >& aAdjoint,
             Vector< Matrix< DDRMat > >&       aRHS )
     {
+        // The complete slab adjoint is available here. Add the delayed history
+        // terms to the elemental RHS before its projection into global DOFs.
         mFemCluster( 0 )->add_adjoint_history( aAdjoint, aRHS );
     }
 
@@ -645,9 +668,6 @@ namespace moris::fem
         // set cluster for stabilization parameter
         mSet->set_IWG_cluster_for_stabilization_parameters( mFemCluster( 0 ).get() );
 
-        // reset the cluster ISV data
-        mFemCluster( 0 )->get_cluster_ISV_data().reset();
-
         // ask cluster to compute jacobian
         mFemCluster( 0 )->compute_jacobian();
     }
@@ -690,9 +710,6 @@ namespace moris::fem
 
             // set cluster for stabilization parameter
             mSet->set_IWG_cluster_for_stabilization_parameters( mFemCluster( 0 ).get() );
-
-            // reset the cluster ISV data
-            mFemCluster( 0 )->get_cluster_ISV_data().reset();
 
             // ask cluster to compute residual
             mFemCluster( 0 )->compute_residual();
@@ -785,11 +802,6 @@ namespace moris::fem
                 mSet->initialize_mdRdpMat();
                 mSet->initialize_mdRdpGeo( mFemCluster( 0 ) );
             }
-        }
-        else
-        {
-            // reset the cluster ISV data
-            mFemCluster( 0 )->get_cluster_ISV_data().reset();
         }
 
         // ask cluster to compute Jacobian and residual

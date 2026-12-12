@@ -92,11 +92,11 @@ namespace moris
             mtk::Interpolation_Order mIGTimeInterpolationOrder = mtk::Interpolation_Order::UNDEFINED;
 
             // field interpolator manager pointers
-            Field_Interpolator_Manager* mLeaderFIManager         = nullptr;
-            Field_Interpolator_Manager* mFollowerFIManager       = nullptr;
-            Field_Interpolator_Manager* mLeaderPreviousFIManager = nullptr;
+            Field_Interpolator_Manager* mLeaderFIManager           = nullptr;
+            Field_Interpolator_Manager* mFollowerFIManager         = nullptr;
+            Field_Interpolator_Manager* mLeaderPreviousFIManager   = nullptr;
             Field_Interpolator_Manager* mFollowerPreviousFIManager = nullptr;
-            Field_Interpolator_Manager* mLeaderEigenFIManager    = nullptr;
+            Field_Interpolator_Manager* mLeaderEigenFIManager      = nullptr;
 
             // number of eigen vectors
             uint mNumEigenVectors = 0;
@@ -602,6 +602,14 @@ namespace moris
              * building an IQI name to set local index map
              */
             void create_IQI_map();
+
+            // Query output availability without creating visualization clusters
+            // for time-history sets whose IQIs were not requested.
+            bool
+            has_IQI( const std::string& aName ) const
+            {
+                return mIQINameToIndexMap.key_exists( aName );
+            }
 
             //------------------------------------------------------------------------------
 

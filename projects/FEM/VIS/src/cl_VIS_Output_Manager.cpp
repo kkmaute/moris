@@ -256,6 +256,12 @@ namespace moris::vis
     {
         Tracer tTracer( "VIS", "Output Manager", "Create Sets" );
 
+        Vector< Vector< std::string > > tIQINames;
+        Vector< Vector< std::string > > tFieldNames;
+        Vector< uint >                  tNumIQIsForFieldType;
+
+        this->get_IQI_and_field_names( aVisMeshIndex, tIQINames, tFieldNames, tNumIQIsForFieldType );
+
         // get number of requested sets
         uint tNumRequestedSets = mOutputData( aVisMeshIndex ).mSetNames.size();
 
@@ -303,6 +309,34 @@ namespace moris::vis
                         "as it does not exist in the list of FEM-sets",
                         tMeshSetNames( iSet ).c_str(),
                         aVisMeshIndex );
+            }
+
+            // History-dependent global IQIs need the time-continuity set as
+            // well as the ordinary spatial fields on this visualization mesh.
+            const auto tHistoryKey = std::make_tuple( tFemSetIndex, true, false );
+
+            if ( tMeshSetToFemSetMap.key_exists( tHistoryKey ) )
+            {
+                auto* tHistorySet = dynamic_cast< fem::Set* >(
+                        tEquationSets( tMeshSetToFemSetMap.find( tHistoryKey ) ) );
+
+                if ( tHistorySet != nullptr && tHistorySet->get_element_type() == fem::Element_Type::TIME_SIDESET )
+                {
+                    // Ordinary inertia sets carry no requested output IQIs;
+                    // avoid allocating a second VIS cluster hierarchy for them.
+                    bool tRequested = false;
+                    for ( const auto& tName : tIQINames( (uint)Field_Type::GLOBAL ) )
+                    {
+                        tRequested = tRequested || tHistorySet->has_IQI( tName );
+                    }
+
+                    if ( tRequested )
+                    {
+                        tHistorySet->set_visualization_set( aVisMeshIndex,
+                                mVisMesh( aVisMeshIndex )->get_set_by_name( tSetName ),
+                                mOnlyPrimary );
+                    }
+                }
             }
 
             // Final-time IQIs share the spatial VIS mesh with the bulk set.
@@ -737,6 +771,22 @@ namespace moris::vis
 
             // get mesh set index from name
             moris_index tFemSetIndex = tIntegrationMesh->get_set_index_by_name( tSetName );
+
+            // Time-continuity IQIs report outgoing-endpoint spatial integrals
+            // while retaining access to the preceding slab's coefficients.
+            const auto tHistoryKey = std::make_tuple( tFemSetIndex, true, false );
+            if ( tNumGlobalIQIs > 0 && tMeshSetToFemSetMap.key_exists( tHistoryKey ) )
+            {
+                auto* tHistorySet = dynamic_cast< fem::Set* >(
+                        tEquationSets( tMeshSetToFemSetMap.find( tHistoryKey ) ) );
+                if ( tHistorySet != nullptr && tHistorySet->get_element_type() == fem::Element_Type::TIME_SIDESET
+                        && tHistorySet->get_num_equation_objects() > 0 )
+                {
+                    tHistorySet->compute_quantity_of_interest_global( aVisMeshIndex,
+                            &tGlobalValues,
+                            tIQINames( (uint)Field_Type::GLOBAL ) );
+                }
+            }
 
             // Endpoint IQIs contribute global spatial integrals only at their
             // requested final time; ordinary bulk fields are handled below.

@@ -1514,6 +1514,13 @@ namespace moris::fem
     void
     Set::set_IQI_field_interpolator_managers()
     {
+        // Time-history property callbacks need the preceding slab's coefficients
+        // through the same manager interface used by time-continuity IWGs.
+        if ( mTimeContinuity )
+        {
+            mLeaderFIManager->set_field_interpolator_manager_previous( mLeaderPreviousFIManager );
+        }
+
         // loop over the IQIs
         for ( const std::shared_ptr< IQI >& tIQI : mIQIs )
         {

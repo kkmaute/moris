@@ -117,6 +117,7 @@ set(TEST_SOURCES
     UT_FEM_IWG_Spalart_Allmaras_Turbulence_Dirichlet.cpp
     UT_FEM_IWG_Spalart_Allmaras_Turbulence_Interface.cpp
     UT_FEM_IWG_Material_History.cpp
+    UT_FEM_Cluster_Time_History.cpp
     UT_FEM_Time_DG.cpp
     UT_FEM_IWG_Time_Continuity_Dof.cpp
     UT_FEM_IQI_Dof.cpp

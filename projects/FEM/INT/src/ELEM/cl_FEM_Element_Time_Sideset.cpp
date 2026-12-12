@@ -19,22 +19,38 @@
 
 namespace moris::fem
 {
-    void Element_Time_Sideset::add_adjoint_history(
+
+    //------------------------------------------------------------------------------
+
+    void
+    Element_Time_Sideset::add_adjoint_history(
             const Vector< Matrix< DDRMat > > &aAdjoint,
             Vector< Matrix< DDRMat > >       &aRHS )
     {
+        // Evaluate the reverse history terms on the incoming face of this slab
+        // and the outgoing face of the preceding slab, as in residual assembly.
         this->init_ig_geometry_interpolator();
+
         for ( uint iGP = 0; iGP < mSet->get_number_of_integration_points(); ++iGP )
         {
+            // Both field managers must refer to the same spatial location when
+            // their current and previous displacement coefficients are used.
             const Matrix< DDRMat > &tPoint = mSet->get_integration_points().get_column( iGP );
+
             mSet->get_field_interpolator_manager()->set_space_time_from_local_IG_point( tPoint );
             mSet->get_field_interpolator_manager_previous_time()->set_space_time_from_local_IG_point( tPoint );
+
             const real tDetJ = mSet->get_field_interpolator_manager()->get_IG_geometry_interpolator()->det_J();
+
             if ( tDetJ < Geometry_Interpolator::sDetJInvJacLowerLimit )
             {
                 continue;
             }
+
+            // The IWG applies the spatial weight when assembling a consumed
+            // reverse contribution; the stored history carry remains unweighted.
             const real tWeight = mSet->get_integration_weights()( iGP ) * tDetJ;
+
             for ( const auto &tIWG : mSet->get_requested_IWGs() )
             {
                 tIWG->reset_eval_flags();
@@ -42,7 +58,6 @@ namespace moris::fem
             }
         }
     }
-
 
     //------------------------------------------------------------------------------
 
@@ -684,5 +699,66 @@ namespace moris::fem
     }
 
     //------------------------------------------------------------------------------
+
+    void
+    Element_Time_Sideset::compute_quantity_of_interest_global( const uint /* aFemMeshIndex */ )
+    {
+        // A time-continuity set can supply inertia without any requested output.
+        // Avoid changing its interpolation state when no global IQI is needed.
+        const uint tNumIQIs = mSet->get_number_of_requested_global_IQIs_for_visualization();
+
+        if ( tNumIQIs == 0 )
+        {
+            return;
+        }
+
+        // Assembly uses the incoming face. VIS instead samples the outgoing
+        // trace while the previous manager retains the preceding outgoing face.
+        this->init_ig_geometry_interpolator();
+
+        auto *tManager  = mSet->get_field_interpolator_manager();
+        auto *tGeometry = tManager->get_IG_geometry_interpolator();
+
+        // Physical time is the slab end; +1 is its outgoing IP time coordinate.
+        // A point in time keeps these quantities as spatial integrals rather
+        // than integrating energy or momentum over the duration of the slab.
+        tGeometry->set_time_coeff( Matrix< DDRMat >( 1, 1, mCluster->mInterpolationElement->get_time()( 1 ) ) );
+        tGeometry->set_time_param_coeff( Matrix< DDRMat >( 1, 1, 1.0 ) );
+
+        for ( uint tPointIndex = 0; tPointIndex < mSet->get_number_of_integration_points(); ++tPointIndex )
+        {
+            // Update both managers at this spatial quadrature point so history
+            // callbacks can combine current and preceding slab coefficients.
+            const Matrix< DDRMat > tPoint = mSet->get_integration_points().get_column( tPointIndex );
+            tManager->set_space_time_from_local_IG_point( tPoint );
+            mSet->get_field_interpolator_manager_previous_time()->set_space_time_from_local_IG_point( tPoint );
+
+            // Use the same spatial Jacobian threshold as the other FEM elements.
+            const real tDetJ = tGeometry->det_J();
+            if ( tDetJ < Geometry_Interpolator::sDetJInvJacLowerLimit )
+            {
+                continue;
+            }
+
+            const real tWeight = mSet->get_integration_weights()( tPointIndex ) * tDetJ;
+
+            for ( uint tIQIIndex = 0; tIQIIndex < tNumIQIs; ++tIQIIndex )
+            {
+                const auto       &tIQI         = mSet->get_requested_global_IQIs_for_visualization()( tIQIIndex );
+                const moris_index tGlobalIndex = mSet->get_requested_global_IQIs_global_indices_for_visualization()( tIQIIndex );
+
+                // Properties and constitutive responses must be evaluated at
+                // this point, even when another IQI shares the same objects.
+                tIQI->reset_eval_flags();
+
+                Matrix< DDRMat > tValue( 1, 1, 0.0 );
+                tIQI->compute_QI( tValue );
+
+                // Accumulate this element's contribution. VIS performs the
+                // parallel sum after the local sets have supplied their values.
+                ( *mSet->mSetGlobalValues )( tGlobalIndex ) += tWeight * tValue( 0 );
+            }
+        }
+    }
 
 }    // namespace moris::fem

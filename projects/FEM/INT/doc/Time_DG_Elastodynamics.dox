@@ -56,8 +56,9 @@ The coupled slab matrix is nonsymmetric and needs a compatible solver.
 
 @section time_dg_isv ISV lifecycle and geometry derivatives
 
-Cluster_ISV_Data contains a separate persistent Cluster_Time_History bank.
-Legacy reset() clears assembly scratch only. Named velocity snapshots are
+Each Cluster owns a persistent Cluster_Time_History bank exposed through
+get_time_history(). The unused ISV arrays, assembly resets and implicit point
+counter have been removed. Named velocity snapshots are
 staged/committed once, after nonlinear solve completion, using freshly
 extracted converged coefficients. Failed/aborted solves do not reach commit.
 Starting a new forward trajectory clears the bank; starting an adjoint sweep
@@ -79,6 +80,54 @@ those nodes need not lie in the current IG subcell. The supplied examples use
 fixed reference initial fields independent of the ADVs. Design-dependent
 prescribed initial fields require their own initial-state derivative terms.
 
+@section time_history_representations Coefficients and integration-point states
+
+A named variable has one fixed representation within a trajectory:
+- Matrix<DDRMat>: spatial coefficients, with basis functions as rows and field
+  components as columns. The DG mass IWG retains its existing stage()/values()
+  interface and re-interpolates these coefficients during assembly.
+- Cluster_Time_History::Integration_Point_Values: a map from (local integration
+  element index, local quadrature-point index) to a matrix of constitutive state.
+  Each point can store a tensor or a vector of state variables. These values are
+  attached to that point; they are not interpreted as interpolation coefficients.
+
+initialize(name,time,values) optionally records an accepted initial state,
+including at t=0. During each Newton trial, compute the state from the preceding
+accepted snapshot and stage(name,start,end,values). For point data, pass the
+complete map on every trial evaluation. A new trial replaces the entire staged
+snapshot. rollback(name) discards it, and commit(name) accepts it only after
+solver convergence. Reads always return committed, const data. Both overloads
+own copies, so modifying a caller's matrix/map cannot alter saved history.
+
+For example, an integration-point caller can use:
+@code
+Cluster_Time_History::Integration_Point_Values tInitial;
+tInitial.emplace( Cluster_Time_History::Point{ 0, 0 }, Matrix< DDRMat >( 3, 1, 0.0 ) );
+tHistory.initialize( "Plasticity/PlasticStrain", 0.0, tInitial );
+
+// Build the entire new trial from the accepted state, not a prior Newton trial.
+auto tTrial = tHistory.integration_point_values( "Plasticity/PlasticStrain", tStart );
+// The constitutive update modifies each point's matrix in tTrial here.
+tHistory.stage( "Plasticity/PlasticStrain", tStart, tEnd, tTrial );
+// After convergence: tHistory.commit( "Plasticity/PlasticStrain" );
+// If the step is rejected: tHistory.rollback( "Plasticity/PlasticStrain" );
+@endcode
+
+Use values(name,end,point) for one committed point, or integration_point_values()
+for the complete snapshot. Names, matrix shapes, point identities and storage
+representation must remain unchanged until clear(). Times must be finite and
+slabs contiguous, using the exact time values supplied by the time solver.
+Changes to mesh/quadrature require an explicit transfer outside this class.
+All accepted snapshots are retained; no checkpointing or history pruning is
+implied. clear_adjoint() preserves both representations and outstanding trials;
+clear() removes the whole trajectory, trials and reverse carries.
+
+The store provides constitutive-history storage, not a plasticity algorithm or
+automatic constitutive commit scheduling. An adopting model/IWG must connect its
+updates to the converged-step hooks. The existing DG mass IWG already does so.
+UT_FEM_Cluster_Time_History.cpp tests both representations, accepted initial
+states, trial replacement, rollback, layout/time validation and adjoint resets.
+
 @section time_dg_adjoint Exact displacement adjoint and local history carry
 
 For DG(1), with Q_n=(Q_n0,Q_n1), the outgoing velocity is
@@ -93,7 +142,7 @@ Thickness multiplies both expressions when specified.
 
 MORIS's backward solve receives B_(n+1)^T lambda_(n+1) plus
 C_(n+2)^T lambda_(n+2). The latter is a named local quadrature covector carried
-through cluster ISV data. add_adjoint_history is called once after the full
+through cluster time history. add_adjoint_history is called once after the full
 slab adjoint is available, including all subsystem solves. It adds the delayed
 term before projection through the equation object's interpolation map.
 The carry stores all objective RHS columns and uses explicit element/point
@@ -130,4 +179,48 @@ or exact angular-momentum conservation is claimed. Contact, changing active
 spaces, rate-dependent/stateful constitutive laws and state-dependent mass
 require additional history and derivative treatment. Boundary/stabilization
 energy must be included when assessing the energy of a weakly clamped model.
+
+@section time_dg_deferred_extensions Deferred contact and thermoelastic extensions
+
+Decision recorded on 2026-12-10: retain the current structural implementation
+and its factory restrictions. Generalization to contact and thermoelasticity is
+deferred. The following is a future development outline, not supported behavior
+or authorization to broaden the current implementation.
+
+The spatial wrapper provides reusable temporal row transformations, including
+leader/follower rows already exercised by ghost terms. Extending the factory
+whitelist alone would not establish support for additional formulations.
+Future generalization should identify explicit IWG capabilities and temporal
+roles, distinguishing spatial forces, first-order storage, second-order inertia
+and history-dependent interface terms.
+
+For thermoelasticity, couple second-order mechanical dynamics to a first-order
+thermal time discretization on common slabs; do not apply TIME_DG_MASS directly
+to temperature. Start with constant density/thickness, conduction and thermal
+expansion, and verify the mechanical/thermal off-diagonal Jacobian blocks.
+Temperature-dependent mass and full two-way thermomechanical coupling need
+additional derivation and validation of storage, rate and heat-source terms.
+The current mechanical mass contract excludes solution-dependent mass.
+
+For contact, evaluate geometry remapping and opening/closing consistently at
+temporal quadrature points and endpoints. Include contact caches and active
+state in evaluation-state management. The current wrapper does not forward
+previous-time field managers, has no previous-slab Jacobian contribution and
+rejects wrapped IWGs that declare time history. These restrictions must be
+addressed where a contact law requires them. Friction additionally needs a
+DG-consistent slip evolution, trial/commit lifecycle, previous-slab derivatives
+and reverse history contributions. Cluster_Time_History supplies storage for
+these states but does not implement their constitutive evolution.
+
+Recommended sequence when this work resumes:
+- Constant-mass thermoelasticity, with transient references and coupled tangent
+  checks; distinguish prescribed/one-way thermal loading from two-way coupling.
+- Frictionless contact on a fixed interface, followed by nonconformal remapping
+  and opening/closing tests.
+- Frictional contact with slip-history, dissipation and adjoint checks.
+
+Check consistent tangents away from active-set switches and test transitions
+separately. Validate appropriate momentum, heat/work and energy/dissipation
+balances for each model. The existing conservative structural energy tests do
+not establish correctness for conduction, contact or friction.
 */

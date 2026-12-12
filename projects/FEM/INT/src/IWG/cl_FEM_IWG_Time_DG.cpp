@@ -95,7 +95,7 @@ namespace moris::fem
         {
             return initial_coefficients( INITIAL_VELOCITY );
         }
-        return mCluster->get_cluster_ISV_data().mTimeHistory.values( history_name(), start_time() );
+        return mCluster->get_time_history().values( history_name(), start_time() );
     }
 
     Matrix< DDRMat > IWG_Time_DG_Mass::spatial_shape()
@@ -121,7 +121,7 @@ namespace moris::fem
         }
         tVelocity = tVelocity / duration();
 
-        auto&      tHistory = mCluster->get_cluster_ISV_data().mTimeHistory;
+        auto&      tHistory = mCluster->get_time_history();
         const real tEnd     = mSet->get_equation_model()->get_time()( 1 );
         tHistory.stage( history_name(), start_time(), tEnd, tVelocity );
         tHistory.commit( history_name() );
@@ -198,7 +198,7 @@ namespace moris::fem
                 return;
             }
             const uint tColumnStart = mSet->get_jac_dof_assembly_map()( tIndex )( tIndex, 0 );
-            const real tPreviousDt  = aPrevious ? start_time() - mCluster->get_cluster_ISV_data().mTimeHistory.start( history_name(), start_time() ) : tDt;
+            const real tPreviousDt  = aPrevious ? start_time() - mCluster->get_time_history().start( history_name(), start_time() ) : tDt;
             for ( uint a = 0; a < 2; ++a )
             {
                 for ( uint b = 0; b < 2; ++b )
@@ -241,7 +241,7 @@ namespace moris::fem
         const uint             tIndex    = mSet->get_dof_index_for_type( mResidualDofType( 0 )( 0 ) );
         const uint             tStart    = mSet->get_res_dof_assembly_map()( tIndex )( 0 );
         const Matrix< DDRMat > tN        = spatial_shape();
-        auto&                  tHistory  = mCluster->get_cluster_ISV_data().mTimeHistory;
+        auto&                  tHistory  = mCluster->get_time_history();
         Matrix< DDRMat >       tIncoming = tHistory.take_adjoint( history_name(), start_time(), { aElement, aPoint } );
         Matrix< DDRMat >       tNext( tFields, aAdjoint.size(), 0.0 );
         const auto&            tOp            = Time_DG_Operators::get();

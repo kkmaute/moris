@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <vector>
+#include <variant>
 #include "cl_FEM_Time_DG_Operators.hpp"
 #include "fn_norm.hpp"
 #include "fn_trans.hpp"
@@ -361,8 +362,11 @@ TEST_CASE( "Time DG mass IWG current Jacobian and committed history", "[FEM][Tim
     }
     f.current.set_coeff( coeff );
     f.iwg->commit_time_history();
-    f.cluster.get_cluster_ISV_data().reset();
-    const auto& v = f.cluster.get_cluster_ISV_data().mTimeHistory.values( "TimeDG/mass/Velocity", 0.2 );
+
+    // Re-evaluating a Newton residual must not replace the accepted history.
+    f.iwg->reset_eval_flags();
+    f.iwg->compute_residual( 0.63 );
+    const auto& v = f.cluster.get_time_history().values( "TimeDG/mass/Velocity", 0.2 );
     for ( uint c = 0; c < 2; ++c )
     {
         for ( uint i = 0; i < 4; ++i )
@@ -796,7 +800,7 @@ TEST_CASE( "Time DG history IWG previous tangent and delayed adjoint multiple RH
 {
     Mass_Fixture           f;
     const Matrix< DDRMat > coeff   = f.previous.get_coeff();
-    auto&                  history = f.cluster.get_cluster_ISV_data().mTimeHistory;
+    auto&                  history = f.cluster.get_time_history();
 
     // Reconstruct the incoming velocity on two unequal committed slabs, using
     // four spatial coefficients per temporal block and one column per component.

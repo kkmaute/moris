@@ -91,10 +91,62 @@ namespace moris::fem
          */
         ~Interpolation_Element() override {};
 
+        //------------------------------------------------------------------------------
+        /**
+         * @brief Reset the simulation cluster's history for a new solver sweep.
+         *
+         * The time solver calls this hook at the start of a forward trajectory
+         * or adjoint sweep. Ordinary residual and Jacobian assembly preserve
+         * accepted history. Cluster index 0 owns the simulation states; VIS
+         * clusters are not reset by this hook.
+         *
+         * @param[in] aAdjointOnly If true, clear only reverse contributions,
+         *                        preserving committed snapshots and trial states.
+         *                        If false, clear committed, trial and adjoint data.
+         *
+         * @see Cluster_Time_History
+         */
         void reset_time_history( bool aAdjointOnly ) override;
+
+        //------------------------------------------------------------------------------
+        /**
+         * @brief Accept IWG-owned history after a converged nonlinear time slab.
+         *
+         * Refresh current and preceding slab coefficients from the solver
+         * vectors, bind the IWG field managers and simulation cluster, then
+         * dispatch each IWG's commit hook. Sets without history-owning IWGs
+         * return without extracting coefficients or checking convergence.
+         *
+         * @param[in] aConverged Whether the nonlinear slab solve converged.
+         *                      A false value reports an error when the set owns
+         *                      history; unconverged states must not be accepted.
+         *
+         * @see IWG::commit_time_history
+         */
         void commit_time_history( bool aConverged ) override;
-        void add_adjoint_history( const Vector< Matrix< DDRMat > >& aAdjoint,
-                Vector< Matrix< DDRMat > >&                         aRHS ) override;
+
+        //------------------------------------------------------------------------------
+        /**
+         * @brief Add delayed time-history terms to the elemental adjoint RHS.
+         *
+         * Delegate reverse history assembly to the simulation cluster. This
+         * consumes applicable carries and stages contributions for earlier
+         * slabs, while retaining the committed forward trajectory.
+         *
+         * @param[in]     aAdjoint Complete current-slab adjoint coefficients in
+         *                         elemental residual DOF ordering, one matrix
+         *                         for each objective right-hand side.
+         * @param[in,out] aRHS     Matching elemental right-hand sides to which
+         *                         the history contributions are added.
+         *
+         * @pre All subsystem adjoints for the current slab are available.
+         * @note Call once per completed slab adjoint, before projecting the
+         *       elemental RHS through the DOF interpolation map. Do not advance
+         *       reverse history during Newton or linear residual evaluations.
+         */
+        void add_adjoint_history(
+                const Vector< Matrix< DDRMat > >& aAdjoint,
+                Vector< Matrix< DDRMat > >&       aRHS ) override;
 
         //------------------------------------------------------------------------------
         /**
