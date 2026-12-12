@@ -417,17 +417,13 @@ namespace moris::fem
 
         //----------------------------------------------------------------------------
 
-        static void compute_outward_normal_at_gp_for_linear_deformed_geometry(
-                Field_Interpolator*    aLeaderFieldInterpolatorManager,
-                Geometry_Interpolator* aLeaderIGGI,
-                Matrix< DDRMat >&      aLeaderNormal,
-                Matrix< DDRMat >&      aLeaderRefNormal,
-                Matrix< DDRMat >&      aLeaderdNormaldU,
-                Matrix< DDRMat >&      aLeaderNormal2dU2,
-                const bool             aEvaluateLinearization = true );
-
-        //----------------------------------------------------------------------------
-
+        /**
+         * @brief Evaluate the reference and deformed normals of a 2D contact side.
+         *
+         * First displacement derivatives are evaluated only when linearization
+         * is requested; Hessians additionally require aEvaluateSecondDerivatives.
+         * The caller supplies derivative storage in node-major DOF ordering.
+         */
         static void compute_outward_normal_at_gp_for_consistent_deformed_geometry(
                 Field_Interpolator*    aLeaderFieldInterpolatorManager,
                 Geometry_Interpolator* aLeaderIGGI,
@@ -437,10 +433,6 @@ namespace moris::fem
                 Matrix< DDRMat >&      aLeaderNormal2dU2,
                 const bool             aEvaluateLinearization     = true,
                 const bool             aEvaluateSecondDerivatives = true );
-
-        //----------------------------------------------------------------------------
-
-        static Matrix< DDRMat > compute_tangential_plane_projector( const Matrix< DDRMat >& aNormal );
     };
 }    // namespace moris::fem
 

@@ -35,11 +35,8 @@ namespace moris::fem
         {
             WEIGHT_CURRENT,
             WEIGHT_PREVIOUS,
-            VELOCITY_WEIGHT_CURRENT,
-            VELOCITY_WEIGHT_PREVIOUS,
             WEIGHT_RESIDUAL,
             INITIAL_CONDITION,
-            INITIAL_VELOCITY,
             THICKNESS,
             LUMP,
             MAX_ENUM

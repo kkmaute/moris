@@ -106,7 +106,6 @@ namespace moris
     mtk::Integration_Order tNonconformalIntegrationOrder = mtk::Integration_Order::BAR_4;
 
     /* ------------------------------------------- Contact ------------------------------------------ */
-    // std::string tContactType = "mlika_frieder";
     std::string tContactType          = "mlika";
     std::string tContactBias          = "neutral";
     bool        tUseAnalyticalJacbian = true;

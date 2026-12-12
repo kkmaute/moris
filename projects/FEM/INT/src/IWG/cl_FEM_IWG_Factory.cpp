@@ -97,7 +97,6 @@
 #include "cl_FEM_IWG_Isotropic_Struc_Linear_Contact_Gap_Nitsche_Unbiased.hpp"
 #include "cl_FEM_IWG_Isotropic_Struc_Linear_Contact_Normal_Nitsche_Unbiased.hpp"
 #include "cl_FEM_IWG_Isotropic_Struc_Nonlinear_Contact_Mlika.hpp"
-#include "cl_FEM_IWG_Isotropic_Struc_Nonlinear_Contact_Mlika_Frieder_Org.hpp"
 #include "cl_FEM_IWG_Isotropic_Struc_Nonlinear_Contact_Seitz.hpp"
 // Ghost
 #include "cl_FEM_IWG_Ghost_Normal_Field.hpp"
@@ -366,17 +365,6 @@ namespace moris::fem
 
             case IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_LINEAR_UNBIASED_NEUTRAL:
                 return std::make_shared< IWG_Isotropic_Struc_Nonlinear_Contact_Mlika >( 0, CM_Function_Type::DEFAULT );
-
-                // xxxxxxxxxxxxxxxxxxxxx
-            case IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_SYMMETRIC_FRIEDER_ORG:
-                return std::make_shared< IWG_Isotropic_Struc_Nonlinear_Contact_Mlika_Frieder_Org >( -1 );
-
-            case IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_UNSYMMETRIC_FRIEDER_ORG:
-                return std::make_shared< IWG_Isotropic_Struc_Nonlinear_Contact_Mlika_Frieder_Org >( 1 );
-
-            case IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_NEUTRAL_FRIEDER_ORG:
-                return std::make_shared< IWG_Isotropic_Struc_Nonlinear_Contact_Mlika_Frieder_Org >( 0 );
-                // xxxxxxxxxxxxxxxxxxxxx
 
             case IWG_Type::STRUC_NONLINEAR_CONTACT_SEITZ_UNBIASED_SYMMETRIC:
                 return std::make_shared< IWG_Isotropic_Struc_Nonlinear_Contact_Seitz >( 1 );
