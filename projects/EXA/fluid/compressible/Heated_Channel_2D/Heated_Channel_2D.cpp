@@ -431,7 +431,6 @@ namespace moris
         //------------------------------------------------------------------------------
         // fill the material model part of the parameter list
 
-        // init CM counter
         // create fluid constitutive model
         aParameterLists( FEM::MATERIAL_MODELS ).add_parameter_list();
         aParameterLists.set( "material_name", "MMFluid" );
