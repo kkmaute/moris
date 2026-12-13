@@ -2395,8 +2395,11 @@ namespace moris::mtk
 
                 // increment the counter by 1
                 iCounter++;
-            }
-        }
+
+            } // end for: loop over clusters in side set
+
+        } // end for: loop over side sets
+
 
         return tOutput;
     }

@@ -100,6 +100,7 @@ namespace moris::xtk
 
         // Perform enrichment over basis clusters
 
+
 // debug print - for testing the THEB basis
 bool tUseTHEB = true; // mXTKModelPtr->get_parameter_list().get< bool >( "construct_THEB_basis" );
 if ( tUseTHEB )
@@ -107,6 +108,7 @@ if ( tUseTHEB )
     this->perform_enrichment_and_construct_THEB_basis();
     return;
 }
+
         // else:
         this->perform_basis_cluster_enrichment();
     }
@@ -2961,10 +2963,6 @@ if ( tUseTHEB )
         // initialize subphase index to UIPC index map, for the SP based enrichment this map is trivial
         uint tNumSPs = mCutIgMesh->get_num_subphases();
         mSubphaseIndexToEnrIpCellIndex.resize( tNumSPs );
-        for ( uint iSP = 0; iSP < tNumSPs; iSP++ )
-        {
-            mSubphaseIndexToEnrIpCellIndex( iSP ) = iSP;
-        }
     }
 
     //-------------------------------------------------------------------------------------
@@ -3892,6 +3890,9 @@ if ( tUseTHEB )
                                         tUIPCIndex,
                                         tOwner,
                                         tEnrInterpMesh->mCellInfo );
+
+                        // store the relationship between UIPC and SP indices
+                        mSubphaseIndexToEnrIpCellIndex( tSpIndex ) = tUIPCIndex;
 
                         // add enriched interpolation cell to base cell to enriched cell data
                         tEnrInterpMesh->mBaseCellToEnrichedCell( tParentCell->get_index() ).push_back(    //
@@ -5021,8 +5022,8 @@ if ( tUseTHEB )
             moris_index const &             aEnrichmentDataIndex,
             mtk::Vertex_Interpolation*      aBaseVertexInterp,
             Vector< moris_index > const &   aHebBfIndices,
-            Vector< moris_index > const &   aCandidateBfOwners,
-            Vector< moris_index > const &   aCandidateBfIDs,
+            Vector< moris_index > const &   aBfOwners,
+            Vector< moris_index > const &   aHebBfIDs,
             Matrix< DDRMat > const &        aTMatrixWeights,
             Vertex_Enrichment&              aVertexEnrichment )
     {
