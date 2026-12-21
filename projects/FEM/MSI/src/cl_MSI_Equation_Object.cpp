@@ -810,7 +810,7 @@ namespace moris::MSI
 
         MORIS_ERROR(
                 tTMatrix.n_rows() == tJacobian.n_cols() && tTMatrix.n_cols() == tJacobian.n_rows(),
-                "Equation_Object::get_egn_obj_jacobian_and_residual - incompatible T-matrix/Jacobian dimensions on set %s: T-matrix=%ux%u, Jacobian=%ux%u.",
+                "Equation_Object::get_egn_obj_jacobian_and_residual - incompatible T-matrix/Jacobian dimensions on set %s: T-matrix=%zux%zu, Jacobian=%zux%zu.",
                 mEquationSet->get_set_name().c_str(),
                 tTMatrix.n_rows(),
                 tTMatrix.n_cols(),
