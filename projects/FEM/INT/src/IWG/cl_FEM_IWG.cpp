@@ -6115,7 +6115,8 @@ namespace moris::fem
             aLeaderRefNormal = 1.0 / tRefNorm * aLeaderRefNormal;
 
             tNtildeSquared = dot( tLeaderNormalTilde, tLeaderNormalTilde );
-            MORIS_ERROR( tNtildeSquared > MORIS_REAL_EPS,
+            // Apply the magnitude tolerance to the squared magnitude consistently.
+            MORIS_ERROR( tNtildeSquared > MORIS_REAL_EPS * MORIS_REAL_EPS,
                 "GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry - deformed normal has zero magnitude." );
             tNtildeOm12    = 1.0 / std::sqrt( tNtildeSquared );
 
@@ -6164,8 +6165,9 @@ namespace moris::fem
         Matrix< DDRMat > dngpt( tSpaceDim, tNumDofs, 0.0 );
         const real       tGamma = dot( tLeaderNormalTilde, tLeaderNormalTilde );
         const real       tNormN = std::sqrt( tGamma );
+        const real       tGammaMin = 1.0e-12;
         Matrix< DDRMat > Pn;
-        if ( aEvaluateLinearization )
+        if ( aEvaluateLinearization && tGamma > tGammaMin )
         {
             if ( tSpaceDim == 2 )
             {
@@ -6216,10 +6218,12 @@ namespace moris::fem
         }
 
         // --- First derivative: dNormal/dU with projector based on n_tilde (MATLAB-consistent) ---
-        aLeaderdNormaldU = Pn * dngpt;
+        if ( tGamma > tGammaMin )
+        {
+            aLeaderdNormaldU = Pn * dngpt;
+        }
 
         // --- Second derivative:
-        const real tGammaMin = 1.0e-6;
 
         if ( tGamma > tGammaMin )
         {

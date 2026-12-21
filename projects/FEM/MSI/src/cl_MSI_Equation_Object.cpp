@@ -806,11 +806,22 @@ namespace moris::MSI
         Matrix< DDRMat > tTMatrix;
         this->build_PADofMap_1( tTMatrix );
 
+        Matrix< DDRMat >& tJacobian = mEquationSet->get_jacobian();
+
+        MORIS_ERROR(
+                tTMatrix.n_rows() == tJacobian.n_cols() && tTMatrix.n_cols() == tJacobian.n_rows(),
+                "Equation_Object::get_egn_obj_jacobian_and_residual - incompatible T-matrix/Jacobian dimensions on set %s: T-matrix=%ux%u, Jacobian=%ux%u.",
+                mEquationSet->get_set_name().c_str(),
+                tTMatrix.n_rows(),
+                tTMatrix.n_cols(),
+                tJacobian.n_rows(),
+                tJacobian.n_cols() );
+
         // get the transpose of the T-matrix (compute once use twice)
         Matrix< DDRMat > tTMatrixTrans = trans( tTMatrix );
 
         // project pdof residual to adof residual
-        aEqnObjMatrix = tTMatrixTrans * mEquationSet->get_jacobian() * tTMatrix;
+        aEqnObjMatrix = tTMatrixTrans * tJacobian * tTMatrix;
 
         // transpose for adjoint sensitivity analysis
         if ( !mEquationSet->mEquationModel->is_forward_analysis() &&    //

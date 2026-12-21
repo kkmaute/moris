@@ -104,7 +104,7 @@ Nonlinear_Problem::Nonlinear_Problem(
             "Nonlinear_Problem - an external solution vector is required." );
 
     if ( mMapType == sol::MapType::Epetra
-            && !mMapFull->get_epetra_map()->PointSameAs( *mFullVector->get_map()->get_epetra_map() ) )
+            && !mMapFull->get_epetra_map()->SameAs( *mFullVector->get_map()->get_epetra_map() ) )
     {
         sol::Dist_Vector* tWorkingVector = tMatFactory.create_vector(
                 mSolverInterface,

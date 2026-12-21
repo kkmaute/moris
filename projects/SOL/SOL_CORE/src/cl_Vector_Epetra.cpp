@@ -344,7 +344,7 @@ Vector_Epetra::import_local_to_global( sol::Dist_Vector& aSourceVec )
     // check if both vectors have the same map
     const Epetra_BlockMap* tMap = aSourceVec.get_map()->get_epetra_map();
 
-    if ( mMap->get_epetra_map()->PointSameAs( *tMap ) )
+    if ( mMap->get_epetra_map()->SameAs( *tMap ) )
     {
         mEpetraVector->Update( 1.0, *dynamic_cast< Vector_Epetra& >( aSourceVec ).get_epetra_vector(), 0.0 );
         // MORIS_ERROR( false, "Both vectors have the same map. Use vec_plus_vec() instead" );
@@ -352,10 +352,11 @@ Vector_Epetra::import_local_to_global( sol::Dist_Vector& aSourceVec )
     else
     {
         // Remapping can change a source layout while this destination survives.
+        // Compare IDs and their ordering; equal point counts do not identify a map.
         // Reuse the importer only while both of its maps still match.
         if ( mImporter == nullptr
-                || !mImporter->SourceMap().PointSameAs( *tMap )
-                || !mImporter->TargetMap().PointSameAs( *mMap->get_epetra_map() ) )
+                || !mImporter->SourceMap().SameAs( *tMap )
+                || !mImporter->TargetMap().SameAs( *mMap->get_epetra_map() ) )
         {
             Epetra_Import* tNewImporter = new Epetra_Import(
                     *mMap->get_epetra_map(),

@@ -1196,4 +1196,51 @@ TEST_CASE( "GapData_second_order_storage_layout", "[moris],[fem],[GapData_second
     REQUIRE( tGapData.mdGapvec2duv( 0, 1 ) == Approx( 71.0 ) );
 }
 
+TEST_CASE( "GapData accepts small nonzero segment normals", "[GapData_small_segment_normal]" )
+{
+    mtk::Interpolation_Rule tIPRule( mtk::Geometry_Type::QUAD,
+            mtk::Interpolation_Type::LAGRANGE,
+            mtk::Interpolation_Order::LINEAR,
+            mtk::Interpolation_Type::CONSTANT,
+            mtk::Interpolation_Order::CONSTANT );
+    mtk::Interpolation_Rule tIGRule( mtk::Geometry_Type::LINE,
+            mtk::Interpolation_Type::LAGRANGE,
+            mtk::Interpolation_Order::LINEAR,
+            mtk::Interpolation_Type::CONSTANT,
+            mtk::Interpolation_Order::CONSTANT );
+    Geometry_Interpolator   tIPGeometry( tIPRule );
+    Geometry_Interpolator   tIGGeometry( tIGRule, mtk::CellShape::GENERAL, true );
+    Matrix< DDRMat >        tIPNodes = { { -1.0, -1.0 }, { 1.0, -1.0 }, { 1.0, 1.0 }, { -1.0, 1.0 } };
+    Matrix< DDRMat >        tTime    = { { 0.0 } };
+    tIPGeometry.set_coeff( tIPNodes, tTime );
+    tIPGeometry.set_space_time( { { 0.0 }, { 0.0 }, { 0.0 } } );
+    Field_Interpolator tDisplacement( 2, tIPRule, &tIPGeometry, { MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
+    Matrix< DDRMat >   tCoefficients( 4, 2, 0.0 );
+    tDisplacement.set_coeff( tCoefficients );
+    tDisplacement.set_space_time( { { 0.0 }, { 0.0 }, { 0.0 } } );
+
+    Matrix< DDRMat > tNormal;
+    Matrix< DDRMat > tReferenceNormal;
+    Matrix< DDRMat > tNormalDerivative( 2, 8, 0.0 );
+    Matrix< DDRMat > tNormalHessian( 2, 64, 0.0 );
+    for ( real tHalfLength : { 1.0, 1.0e-9, 1.0e-12 } )
+    {
+        Matrix< DDRMat > tSideNodes = { { -tHalfLength, 0.0 }, { tHalfLength, 0.0 } };
+        tIGGeometry.set_coeff( tSideNodes, tTime );
+        tIGGeometry.set_space_param_coeff( tSideNodes );
+        tIGGeometry.set_space_time( { { 0.0 }, { 0.0 } } );
+        GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry(
+                &tDisplacement, &tIGGeometry, tNormal, tReferenceNormal, tNormalDerivative, tNormalHessian );
+        CHECK( norm( tNormal ) == Approx( 1.0 ) );
+        CHECK( tNormal( 0 ) == Approx( 0.0 ).margin( 1.0e-12 ) );
+        CHECK( tNormal( 1 ) == Approx( -1.0 ) );
+        CHECK( norm( tNormal - tReferenceNormal ) < 1.0e-12 );
+    }
+
+    // The deformation u = -X still collapses the segment and must be rejected.
+    tDisplacement.set_coeff( -tIPNodes );
+    CHECK_THROWS( GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry(
+            &tDisplacement, &tIGGeometry, tNormal, tReferenceNormal, tNormalDerivative, tNormalHessian ) );
+}
+
 /* END_TEST_CASE */
