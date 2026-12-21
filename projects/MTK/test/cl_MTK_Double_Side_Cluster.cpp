@@ -240,6 +240,17 @@ namespace moris::mtk
 
             CHECK( tGhostDoubleSide.size() == 1 );
 
+            Double_Side_Cluster tNestedDoubleSide( tGhostDoubleSide( 0 ), tGhostDoubleSide( 0 ), {} );
+            Matrix< IndexMat >  tExpectedSideVertices = tGhostDoubleSide( 0 )->get_vertex_indices_in_cluster( mtk::Leader_Follower::LEADER );
+            Matrix< IndexMat >  tNestedVertexIndices  = tNestedDoubleSide.get_vertex_indices_in_cluster( mtk::Leader_Follower::UNDEFINED );
+
+            REQUIRE( tNestedVertexIndices.numel() == 2 * tExpectedSideVertices.numel() );
+            for ( uint iVertex = 0; iVertex < tExpectedSideVertices.numel(); iVertex++ )
+            {
+                CHECK( tNestedVertexIndices( iVertex ) == tExpectedSideVertices( iVertex ) );
+                CHECK( tNestedVertexIndices( tExpectedSideVertices.numel() + iVertex ) == tExpectedSideVertices( iVertex ) );
+            }
+
             //        Side_Cluster const & tLeaderCluster = tGhostDoubleSide(0).get_leader_side_cluster();
 
             CHECK( tGhostDoubleSide( 0 )->is_trivial( mtk::Leader_Follower::LEADER ) );

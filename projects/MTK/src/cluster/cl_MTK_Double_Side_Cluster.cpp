@@ -391,25 +391,20 @@ namespace moris::mtk
             // use "UNDEFINED" to return a list of all vertices on the side cluster
             case mtk::Leader_Follower::UNDEFINED:
             {
-                // number of cells in cluster
-                uint tLeaderNumVertices   = mLeaderSideCluster->get_num_vertices_in_cluster();
-                uint tFollowerNumVertices = mFollowerSideCluster->get_num_vertices_in_cluster();
-
-                // access the vertices in a side cluster
                 Vector< moris::mtk::Vertex const * > const &tLeaderVertices   = mLeaderSideCluster->get_vertices_in_cluster();
                 Vector< moris::mtk::Vertex const * > const &tFollowerVertices = mFollowerSideCluster->get_vertices_in_cluster();
 
                 // initialize output
-                Matrix< IndexMat > tVertexIndices( 1, tLeaderNumVertices + tFollowerNumVertices );
+                Matrix< IndexMat > tVertexIndices( 1, tLeaderVertices.size() + tFollowerVertices.size() );
 
                 // get cell indices and store
-                for ( uint iLeaderVertex = 0; iLeaderVertex < tLeaderNumVertices; iLeaderVertex++ )
+                for ( uint iLeaderVertex = 0; iLeaderVertex < tLeaderVertices.size(); iLeaderVertex++ )
                 {
                     tVertexIndices( iLeaderVertex ) = tLeaderVertices( iLeaderVertex )->get_index();
                 }
-                for ( uint iFollowerVertex = 0; iFollowerVertex < tFollowerNumVertices; iFollowerVertex++ )
+                for ( uint iFollowerVertex = 0; iFollowerVertex < tFollowerVertices.size(); iFollowerVertex++ )
                 {
-                    tVertexIndices( tLeaderNumVertices + iFollowerVertex ) = tFollowerVertices( iFollowerVertex )->get_index();
+                    tVertexIndices( tLeaderVertices.size() + iFollowerVertex ) = tFollowerVertices( iFollowerVertex )->get_index();
                 }
 
                 // return the concatenated list
