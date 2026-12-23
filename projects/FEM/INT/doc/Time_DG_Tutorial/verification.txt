@@ -1,0 +1,12 @@
+Lagrange kinematic row identities and affine/nonlinear force checks: exact PASS
+Momentum row algebra and cubic-force example: exact PASS
+Conventional/corrected nonlinear energy identity max defects: 3.040e-16, 5.829e-16
+Detailed energy derivation: intermediate kinetic/potential and row equalities PASS
+Incoming-test moments and nonlinear counterexample: exact PASS
+One-slab rational residuals and quadratic energy identity: exact PASS
+Quartic-potential energy defects (unloaded, time-varying load): 3.125e-16, -2.429e-17
+Oscillator endpoint error at T=2*pi; ||(q-1,v)||_2
+N= 32 error=6.584558417e-04 order=-
+N= 64 error=8.251116551e-05 order=2.99643
+N=128 error=1.031990617e-05 order=2.99916
+N=256 error=1.290170076e-06 order=2.99980

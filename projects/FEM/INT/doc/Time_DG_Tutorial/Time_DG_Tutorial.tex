@@ -1,0 +1,972 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,amssymb,bm,booktabs,longtable,array,graphicx}
+\usepackage{enumitem,listings}
+\usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue]{hyperref}
+\hypersetup{pdftitle={DG in Time: Theory and MORIS Implementation},pdfauthor={MORIS technical tutorial}}
+\setlength{\emergencystretch}{3em}
+\setlength{\parskip}{4pt}
+\setlist{leftmargin=*}
+\Urlmuskip=0mu plus 1mu
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,keepspaces=true}
+\newcommand{\q}{\bm q}\newcommand{\vel}{\bm v}\newcommand{\Q}{\bm Q}\newcommand{\V}{\bm V}
+\newcommand{\M}{\bm M}\newcommand{\K}{\bm K}\newcommand{\f}{\bm f}
+\newcommand{\T}{^{\mathsf T}}\newcommand{\dd}{\,\mathrm d}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\learn}[1]{\begin{quote}\textbf{Main idea.} #1\end{quote}}
+\title{Discontinuous Galerkin in Time for Structural Dynamics\\[3mm]\large A self-contained tutorial and guide to the MORIS implementation}
+\author{MORIS technical tutorial}
+\date{16 December 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+A transient structural calculation must approximate both deformation in space and evolution in time. This tutorial develops the energy-corrected, degree-one discontinuous Galerkin time method currently implemented in MORIS. Starting with a mass--spring oscillator, it derives the spatial finite element equations, the temporal jump equations, exact elimination of velocity coefficients, the Newton tangent, and the discrete energy balance. An exact rational-number example makes every unknown and residual visible. The second half connects these equations to MORIS input parameters, assembly classes, persistent history, parallel execution, and verification examples. Readers need elementary calculus, matrix algebra, and basic mechanics; no prior DG knowledge is assumed.
+
+The baseline is DG(1), correction parameter $\alpha=4$, fixed spatial approximation, and constant reference mass. Only displacement coefficients are global solution unknowns. Contact, thermomechanical coupling, changing meshes, global multiplier DOFs, and general constitutive-history integration are extensions, not capabilities established by this tutorial.
+\end{abstract}
+\begin{center}
+\fbox{\parbox{0.88\linewidth}{\textbf{Two points to remember}\par
+Each time slab has an incoming and an outgoing displacement trace. Neither continuity of the incoming trace nor equality of reconstructed velocity and displacement derivative is imposed pointwise. The jump equations supply their consistent relationship.}}
+\end{center}
+\vfill
+\noindent Implementation inspected on 16 December 2026 in the \code{cmake-refactor} working tree (base commit \code{6418043ad}). The shallow-arch example discussed here is a pending working-tree addition. This document describes the inspected code; it is not a claim that every branch or backend supports the same options.
+\clearpage
+\setcounter{tocdepth}{1}
+\tableofcontents
+\clearpage
+
+\section{Learning path and notation}
+Read Sections~\ref{sec:mechanics}--\ref{sec:example} first to understand the method. Then read the energy and accuracy sections before interpreting a simulation. Sections~\ref{sec:map}--\ref{sec:verification} connect the mathematics to the code. The final sections introduce sensitivities and provide exercises with answers.
+
+\begin{longtable}{@{}p{0.22\linewidth}p{0.73\linewidth}@{}}
+\toprule Symbol & Meaning \\ \midrule
+$\bm X,\bm u$ & Reference position and displacement of a material point. \\
+$\q,\vel\in\mathbb R^m$ & Spatial FE displacement and velocity coefficient vectors; $m$ is the number of independent spatial DOFs. \\
+$\M,\f$ & Constant consistent mass matrix and net resisting force, $\f=\f_{\rm int}-\f_{\rm ext}$. \\
+$\K_t$ & Tangent $\partial\f/\partial\q$, which can depend on displacement and time. \\
+$I_n=[t_n,t_{n+1}],h$ & Current time slab and its duration $h=t_{n+1}-t_n>0$. \\
+$\xi,\tau$ & $\xi=(t-t_n)/h\in[0,1]$ in this tutorial; MORIS uses $\tau=2\xi-1\in[-1,1]$. \\
+$\q^-,\vel^-$ & Known accepted state arriving from the previous slab; the minus sign is a trace label, not negation. \\
+$\Q_0,\Q_1$ & Unknown incoming and outgoing displacement coefficients on the current slab. \\
+$\V_0,\V_1$ & Reconstructed incoming and outgoing velocity coefficients on the current slab. \\
+$\bm j_q,\bm j_v$ & Incoming jumps $\Q_0-\q^-$ and $\V_0-\vel^-$. \\
+$U(\q),E$ & Discrete potential energy and total energy $E=\frac12\vel\T\M\vel+U(\q)$. \\
+$\otimes$ & Kronecker product: $H\otimes\M$ replaces each entry $H_{ab}$ by the block $H_{ab}\M$. \\
+IWG, IQI & Integrand weak form (residual/tangent contribution) and integrand quantity of interest (output/objective). \\
+FI, IP, IG & Field interpolator, interpolation geometry, and integration geometry. Cut integration subcells can differ from interpolation cells. \\
+\bottomrule
+\end{longtable}
+
+\learn{Spatial coefficients are vectors even though most derivations look like scalar oscillator formulas. Each temporal coefficient below stands for a complete spatial displacement vector.}
+\paragraph{Units.} $\q$ has units of length, $\vel$ length/time, $\M\vel$ momentum, and $h\f$ force times time. Both assembled DG residual rows have units of momentum. They are not ordinary static force residuals.
+
+\clearpage
+\section{Start with a mass and a spring}\label{sec:mechanics}
+For a mass $m>0$, spring stiffness $k>0$, and applied force $p(t)$, Newton's law is
+\begin{equation}
+ m\ddot q+kq=p(t),\qquad q(0)=q_{\rm init},\quad \dot q(0)=v_{\rm init}.
+\end{equation}
+Introduce $v$ as a separate mathematical field:
+\begin{equation}\label{eq:firstorder}
+ \dot q=v,\qquad m\dot v+f(q,t)=0,\qquad f(q,t)=kq-p(t).
+\end{equation}
+There are two initial conditions because the original equation contains two time derivatives. The exact solution satisfies $v=\dot q$ at every time. A weak numerical approximation can satisfy that relationship through weighted equations rather than pointwise.
+
+Without loading, define $\omega=\sqrt{k/m}$, the angular frequency. For $q_{\rm init}=1$, $v_{\rm init}=0$,
+\begin{equation}
+ q(t)=\cos(\omega t),\qquad v(t)=-\omega\sin(\omega t),\qquad E=\tfrac12mv^2+\tfrac12kq^2.
+\end{equation}
+Differentiate the energy and use Newton's law:
+\begin{equation}
+ \dot E=v(m\dot v+kq)=vp(t).
+\end{equation}
+Thus an unloaded exact oscillator preserves energy. Numerical energy loss is an algorithmic effect unless physical damping has been added. Energy growth in a loaded system can be entirely physical: the load performs work.
+
+\paragraph{Why use an oscillator?} A linear elastic FE model can be decomposed into vibration modes when its mass and stiffness have the usual symmetry and definiteness properties. Each mode behaves like an oscillator. The oscillator therefore reveals temporal damping and phase error without hiding them behind a mesh, constitutive law, or nonlinear iteration.
+
+\paragraph{Three different errors.} Spatial error comes from the FE approximation; temporal error comes from finite time slabs; algebraic error comes from incomplete linear or nonlinear solves. Refine these independently. A small Newton residual does not establish that a time step resolves the motion.
+
+\learn{An implicit method can be stable for a large step and still miss the oscillation. Accuracy depends on the dimensionless frequency $\omega h$, not on time-step size alone.}
+\clearpage
+
+\section{From a deforming solid to the FE equations}
+Let $\Omega_0$ be the undeformed body and let $\rho_0$ denote reference density. The deformation gradient is $\bm F=\bm I+\nabla_X\bm u$. Reference balance of momentum is
+\begin{equation}
+ \rho_0\ddot{\bm u}-\operatorname{Div}_X\bm P=\rho_0\bm b\quad\text{in }\Omega_0,
+ \qquad \bm P\bm N=\bar{\bm t}\quad\text{on }\Gamma_N,
+\end{equation}
+where $\bm P$ is first Piola stress, $\bm b$ is body acceleration, and $\bar{\bm t}$ is nominal traction per reference area. Prescribe displacement on the remaining boundary $\Gamma_D$.
+
+Multiply by a virtual displacement $\bm w$, integrate, and integrate the stress divergence by parts:
+\begin{equation}
+ \int_{\Omega_0}\rho_0\bm w\cdot\ddot{\bm u}\dd\Omega
+ +\int_{\Omega_0}\nabla_X\bm w:\bm P\dd\Omega
+ -\int_{\Omega_0}\rho_0\bm w\cdot\bm b\dd\Omega
+ -\int_{\Gamma_N}\bm w\cdot\bar{\bm t}\dd\Gamma=0.
+\end{equation}
+The colon is a componentwise tensor inner product. In a conventional strong displacement treatment, $\bm w=0$ on $\Gamma_D$. MORIS examples may instead impose displacement weakly with Nitsche contributions; these are additional spatial residual terms.
+
+Set $\bm u_h(\bm X,t)=\bm N(\bm X)\q(t)$ and use the same spatial basis for the tests. Assembly gives
+\begin{equation}\label{eq:fe}
+ \M\ddot\q+\f(\q,t)=\bm0,\qquad
+ \M=\sum_e\int_{\Omega_{0e}}\rho_0\bm N\T\bm N\dd\Omega.
+\end{equation}
+For a 2D model, include the out-of-plane thickness consistently in inertia, internal force, and external force. The consistent mass retains couplings between overlapping basis functions; it has not been replaced by a diagonal lumped approximation.
+
+For conservative internal forces, $\f_{\rm int}=\nabla U$. Using the same spatial quadrature for $U$ and its derivative is essential for discrete energy consistency. A boundary penalty or ghost stabilization can contribute additional force and energy. Plotting only bulk strain energy does not necessarily measure the energy of the assembled model.
+
+\paragraph{What cut cells change.} A level set describes a boundary inside a background mesh. XTK creates integration subcells conforming to that boundary, while the displacement is still represented in its interpolation space. Temporal DG acts on the resulting FE equations. It does not itself create or update the immersed geometry.
+
+\learn{The time integrator sees a mass operator and spatial force contributions. Reusing the existing spatial IWGs keeps material, boundary, and stabilization physics in their established implementations.}
+\clearpage
+
+\section{A discontinuous approximation on each time slab}
+Split $[0,T]$ into consecutive intervals. On the current slab use linear temporal basis functions
+\begin{equation}
+ N_0(\xi)=1-\xi,\quad N_1(\xi)=\xi,\qquad
+ \q_h=N_0\Q_0+N_1\Q_1,\quad \vel_h=N_0\V_0+N_1\V_1.
+\end{equation}
+The label DG(1) means degree one in time. It does not mean one global coefficient per field, and it does not by itself specify the method's endpoint convergence order.
+
+At $t_n$ the preceding slab supplies $\q^-,\vel^-$. The new slab is allowed to begin at different values $\Q_0,\V_0$. These differences are the incoming jumps
+\begin{equation}
+ \bm j_q=\Q_0-\q^-,\qquad \bm j_v=\V_0-\vel^-.
+\end{equation}
+They are controlled by the slab equations. Setting them to zero in addition would generally overconstrain the system.
+
+\begin{center}
+\setlength{\unitlength}{1mm}
+\begin{picture}(140,39)
+\put(4,5){\vector(1,0){128}}
+\put(14,11){\line(3,1){39}}
+\put(53,24){\circle*{1.7}}
+\put(53,31){\circle{2}}
+\put(54,31){\line(3,-1){51}}
+\put(105,14){\circle*{1.7}}
+\put(53,5){\line(0,1){15}}
+\put(105,5){\line(0,1){6}}
+\put(46,0){$t_n$}\put(96,0){$t_{n+1}$}\put(133,4){$t$}
+\put(28,23){$\q^-$}\put(56,33){$\Q_0$}\put(107,15){$\Q_1$}
+\put(72,22){current slab}\put(8,35){schematic trace}
+\end{picture}
+\end{center}
+The open point denotes the new incoming trace, not a prescribed value. The sketch shows one displacement coordinate; the actual unknowns are vectors.
+
+\paragraph{Causality.} The previous accepted state is known when solving the current slab. Future slabs are not global unknowns in this forward solve. DG in time therefore permits marching, although the two temporal coefficients within one slab are solved together.
+
+\paragraph{The first slab.} Use prescribed $\q_{\rm init},\vel_{\rm init}$ in place of previous traces. A zero displacement initial condition does not imply zero initial velocity. The manufactured cantilever deliberately uses a nonzero initial velocity.
+
+\learn{There are four mathematical coefficient vectors $(\Q_0,\Q_1,\V_0,\V_1)$ initially. Exact temporal elimination will leave only the two displacement vectors in the global solve.}
+\clearpage
+
+\section{Derive the four slab equations}\label{sec:weak}
+The energy-corrected formulation follows the reduced weak-test and incoming-collocation construction of de Miranda, Mancuso, and Ubertini~\cite{miranda}. Before deriving its rows, count the current-slab coefficients and the equations needed to determine them.
+
+\subsection{Count coefficients before choosing equations}
+Assume there are $m$ independent spatial displacement DOFs after spatial constraints. The two temporal displacement coefficients $\Q_0,\Q_1$ contain $2m$ scalar unknowns. The two velocity coefficients $\V_0,\V_1$ contain another $2m$. Thus the mathematical formulation initially needs four vector equations, or $4m$ scalar equations. The accepted traces $\q^-,\vel^-$ are known data and contribute no additional unknowns. They are not extra equations fixing $\Q_0$ and $\V_0$: DG allows jumps between these traces.
+
+There are two first-order differential equations, but a temporal approximation needs a rule for converting each into algebraic equations. Conventional DG(1) tests each ODE with two independent temporal functions, for example the Lagrange functions $N_0=1-\xi$ and $N_1=\xi$. Each test supplies one vector equation with $m$ scalar components. Hence two tests times two ODEs give the required $4m$ equations. The incoming jump is a term within each weak equation, not a separate equation. If only the constant tests were retained, there would be $2m$ equations for $4m$ unknowns.
+
+The energy-corrected method retains those two constant-test equations and supplies one incoming endpoint condition per ODE, giving another $2m$ equations. It therefore still has $4m$ equations for $4m$ unknowns. These endpoint conditions replace the omitted test rows; they are not appended to all conventional DG rows. As shown below, the kinematic endpoint condition is equivalent to a conventional linear-test combination, whereas the momentum endpoint condition generally changes the nonlinear force treatment. Extra endpoint rows would thus include redundant kinematic information and generally distinct momentum conditions.
+
+Finally, the two kinematic vector equations can be solved algebraically for $\V_0,\V_1$. Substituting into momentum leaves $2m$ scalar momentum equations for the $2m$ displacement unknowns $\Q_0,\Q_1$. This is elimination, not a loss of physical equations. The following derivation first establishes the causal jump weak form, then tests with the linear Lagrange functions, combines their rows, and finally explains the nonlinear momentum replacement.
+
+\subsection{Derive the jump term from a causal numerical trace}
+Start with $\dot\q=\vel$. Multiply by a scalar temporal test $w(t)$ and integrate by parts on one slab. For a smooth exact solution this gives
+\begin{equation}
+ -\int_{I_n}\dot w\,\q\dd t-\int_{I_n}w\vel\dd t
+ +w_{n+1}\q(t_{n+1})-w_n\q(t_n)=\bm0,
+\end{equation}
+where $w_n=w(t_n^+)$ and $w_{n+1}=w(t_{n+1}^-)$. A discontinuous trial field has two traces at an interface, so the discrete boundary terms need a specified numerical trace $\widehat\q$:
+\begin{equation}
+ -\int_{I_n}\dot w\,\q_h\dd t-\int_{I_n}w\vel_h\dd t
+ +w_{n+1}\widehat\q_{n+1}-w_n\widehat\q_n=\bm0.
+\end{equation}
+Choose the past, or upwind, interface state: $\widehat\q_n=\q^-$ at the incoming endpoint and $\widehat\q_{n+1}=\Q_1$ at the outgoing endpoint. This choice supplies causality. Integrating the first term back inside the slab gives
+\begin{equation}
+ -\int_{I_n}\dot w\,\q_h\dd t
+ =\int_{I_n}w\dot\q_h\dd t-w_{n+1}\Q_1+w_n\Q_0.
+\end{equation}
+The outgoing boundary terms cancel. The incoming terms leave the jump:
+\begin{equation}\label{eq:upwindkin}
+ \boxed{\int_{I_n}w(\dot\q_h-\vel_h)\dd t+w_n(\Q_0-\q^-)=\bm0.}
+\end{equation}
+Thus the jump follows from integration by parts and the chosen causal interface trace. Different numerical traces would define different temporal methods. It is not an arbitrary extra term in the continuous differential equation.
+
+\subsection{Test directly with linear Lagrange functions}
+Use the same temporal basis for tests and trial fields:
+\begin{equation}
+ N_0(\xi)=1-\xi,\qquad N_1(\xi)=\xi,\qquad
+ \q_h=N_0\Q_0+N_1\Q_1,\quad\vel_h=N_0\V_0+N_1\V_1.
+\end{equation}
+The subscripts $0$ and $1$ name these two particular functions. In expressions such as $N_a$ and $N_b$, the letters $a,b\in\{0,1\}$ are independent indices selecting from that same pair; they do not define additional basis functions. We use $a$ for the test-function index (equation row) and $b$ for the trial-function index (coefficient column). Thus $w=N_a$ means that we form one equation with $w=N_0$ and another with $w=N_1$, while $\vel_h=\sum_{b=0}^1N_b\V_b$ explicitly sums both trial contributions. There is no implicit summation over a free index. In $N_a(0)$, the argument $0$ specifies the incoming temporal coordinate $\xi=0$; it is distinct from the subscript selecting the function.
+
+Define $\Delta\Q=\Q_1-\Q_0$, so that $\dot\q_h=\Delta\Q/h$. Substituting $w=N_a$ and $\dd t=h\dd\xi$ into Equation~\eqref{eq:upwindkin} gives
+\begin{equation}
+ \bm C_a=h\int_0^1N_a\big(\Delta\Q/h-N_0\V_0-N_1\V_1\big)\dd\xi
+ +N_a(0)\bm j_q=\bm0,\qquad a=0,1.
+\end{equation}
+The coefficients follow from
+\begin{equation}
+ \int_0^1N_a\dd\xi=\tfrac12,\qquad
+ \left[\int_0^1N_aN_b\dd\xi\right]_{a,b=0}^1
+ =\begin{bmatrix}1/3&1/6\\1/6&1/3\end{bmatrix},\qquad
+ (N_0(0),N_1(0))=(1,0).
+\end{equation}
+The matrix row order is $a=0,1$ and its column order is $b=0,1$. Written without generic indices, its four entries are
+\begin{equation}
+ \begin{bmatrix}
+ \int_0^1N_0N_0\dd\xi&\int_0^1N_0N_1\dd\xi\\
+ \int_0^1N_1N_0\dd\xi&\int_0^1N_1N_1\dd\xi
+ \end{bmatrix}
+ =\begin{bmatrix}1/3&1/6\\1/6&1/3\end{bmatrix}.
+\end{equation}
+For instance, row $a=0$, column $b=1$ is $\int_0^1(1-\xi)\xi\dd\xi=1/6$; the indices can differ and need not be equal.
+
+Thus the two Lagrange-test vector equations are
+\begin{align}
+ \bm C_0&=\tfrac12\Delta\Q-h\big(\tfrac13\V_0+\tfrac16\V_1\big)+\bm j_q=\bm0,\\
+ \bm C_1&=\tfrac12\Delta\Q-h\big(\tfrac16\V_0+\tfrac13\V_1\big)=\bm0.
+\end{align}
+Only the first equation has an incoming jump term, because $N_1$ vanishes at that endpoint. The off-diagonal $1/6$ terms arise from the overlap of the temporal basis functions, exactly as in a consistent spatial mass matrix.
+
+\clearpage
+\subsection{Recover the integrated and incoming equations by row combinations}
+First add the two rows:
+\begin{align}
+ \bm C_0+\bm C_1&=\Delta\Q+\bm j_q-\tfrac h2(\V_0+\V_1)=\bm0,\\
+ \Q_1-\q^- -\tfrac h2(\V_0+\V_1)&=\bm0.\label{eq:kinweak}
+\end{align}
+This is the constant-test equation, because $N_0+N_1=1$. The accepted increment includes the jump; the polynomial increment alone is $\Delta\Q$.
+
+Now take four times the first row minus twice the second:
+\begin{align}
+ 4\bm C_0-2\bm C_1&=\Delta\Q+4\bm j_q-h\V_0=\bm0,\\
+ 3\Q_0+\Q_1-4\q^- -h\V_0&=\bm0.\label{eq:kincoll}
+\end{align}
+The coefficient of $\V_1$ cancels: $4(1/6)-2(1/3)=0$. The coefficient of $\V_0$ becomes one: $4(1/3)-2(1/6)=1$. Dividing by $h$ therefore gives
+\begin{equation}
+ \dot\q_h(t_n^+)-\V_0+\frac4h(\Q_0-\q^-)=\bm0.
+\end{equation}
+The factor four has been obtained entirely from the Lagrange-test equations. The transformation of the two rows has matrix $[[1,1],[4,-2]]$ and determinant $-6$, so it adds or discards no information. This is a change of equation basis, not an additional endpoint constraint.
+
+\clearpage
+\subsection{Derive the two momentum rows and their combination}
+Let $\Delta\V=\V_1-\V_0$, $\bm j_v=\V_0-\vel^-$, and define the dimensionless-time force moments
+\begin{equation}
+ \bm F_a=\int_0^1N_a(\xi)\f(\q_h,t_n+h\xi)\dd\xi,\qquad a=0,1.
+\end{equation}
+Conventional DG(1) tests momentum with the same Lagrange functions:
+\begin{equation}
+ h\int_0^1N_a\big(\M\Delta\V/h+\f\big)\dd\xi+N_a(0)\M\bm j_v=\bm0.
+\end{equation}
+Because $\Delta\V$ and $\M$ are constant on the slab and $\int_0^1N_a\dd\xi=1/2$, either test gives an inertial integral $\M\Delta\V/2$. Only the incoming test has a jump term. Thus
+\begin{align}
+ \bm D_0&=\tfrac12\M\Delta\V+h\bm F_0+\M\bm j_v=\bm0,\label{eq:momentum-lagrange-D0}\\
+ \bm D_1&=\tfrac12\M\Delta\V+h\bm F_1=\bm0.\label{eq:momentum-lagrange-D1}
+\end{align}
+Multiply each row before combining it:
+\begin{align}
+ 4\bm D_0&=2\M\Delta\V+4h\bm F_0+4\M\bm j_v,\\
+ 2\bm D_1&=\M\Delta\V+2h\bm F_1.
+\end{align}
+Subtracting the second line from the first leaves
+\begin{equation}\label{eq:dg-momentum-combined}
+ 4\bm D_0-2\bm D_1
+ =\M\Delta\V+4\M\bm j_v+h(4\bm F_0-2\bm F_1)=\bm0.
+\end{equation}
+The inertial coefficient is $2-1=1$; the jump coefficient is $4-0=4$. Expanding $\Delta\V+4\bm j_v$ gives $3\V_0+\V_1-4\vel^-$. No correction has yet been made: together with the sum $\bm D_0+\bm D_1$, this row is exactly equivalent to the conventional Lagrange equations. Add Equations~\eqref{eq:momentum-lagrange-D0} and~\eqref{eq:momentum-lagrange-D1}, and use $\Delta\V+\bm j_v=\V_1-\vel^-$:
+\begin{align}
+ \bm D_0+\bm D_1&=(\tfrac12+\tfrac12)\M\Delta\V+h(\bm F_0+\bm F_1)+\M\bm j_v=\bm0,\\
+ \M(\V_1-\vel^-)+h(\bm F_0+\bm F_1)&=\bm0.\label{eq:dg-momentum-sum}
+\end{align}
+Since $N_0+N_1=1$, $h(\bm F_0+\bm F_1)=\int_{I_n}\f\dd t$.
+
+\subsection{Distinguish a weighted force from the actual incoming force}
+Define
+\begin{equation}
+ \f_\star=4\bm F_0-2\bm F_1,\qquad
+ \f_{\rm in}=\f(\Q_0,t_n),\qquad \delta\f=\f_{\rm in}-\f_\star.
+\end{equation}
+If the actual force history is linear, write it in the same Lagrange basis,
+\begin{equation}
+ \f(\xi)=N_0(\xi)\f_{\rm in}+N_1(\xi)\f_{\rm out},\qquad
+ \f_{\rm out}=\f(\Q_1,t_{n+1}).
+\end{equation}
+The force moments then follow directly from the temporal mass integrals:
+\begin{equation}
+ \bm F_0=\tfrac13\f_{\rm in}+\tfrac16\f_{\rm out},\qquad
+ \bm F_1=\tfrac16\f_{\rm in}+\tfrac13\f_{\rm out}.
+\end{equation}
+Substituting these moments explicitly shows that
+\begin{equation}
+ 4\bm F_0-2\bm F_1
+ =\left(\tfrac43-\tfrac26\right)\f_{\rm in}
+ +\left(\tfrac46-\tfrac23\right)\f_{\rm out}
+ =\f_{\rm in}.
+\end{equation}
+Thus the combined force is exactly the actual incoming force when the force history itself is linear. A linear displacement path does not in general make a nonlinear constitutive force linear in time.
+
+For an arbitrary force history there is also a precise projected-force interpretation. Define a linear polynomial $\widehat\f=N_0\widehat\f_{\rm in}+N_1\widehat\f_{\rm out}$ by matching both force moments, $\int_0^1N_a\widehat\f\dd\xi=\bm F_a$ for $a=0,1$. This is the temporal $L^2$ projection onto linear polynomials. Its coefficients satisfy
+\begin{equation}
+ \begin{bmatrix}1/3&1/6\\1/6&1/3\end{bmatrix}
+ \begin{bmatrix}\widehat\f_{\rm in}\\\widehat\f_{\rm out}\end{bmatrix}
+ =\begin{bmatrix}\bm F_0\\\bm F_1\end{bmatrix}
+ \quad\Longrightarrow\quad
+ \begin{bmatrix}\widehat\f_{\rm in}\\\widehat\f_{\rm out}\end{bmatrix}
+ =\begin{bmatrix}4&-2\\-2&4\end{bmatrix}
+ \begin{bmatrix}\bm F_0\\\bm F_1\end{bmatrix}.
+\end{equation}
+Consequently $\f_\star=\widehat\f_{\rm in}$ always: the combination is the incoming value of the linear projected force. Projection preserves these integrals, not the actual endpoint value. Only when the force history belongs to the linear space (or happens to have matching incoming values) can this projected value be identified with $\f_{\rm in}$.
+
+For a concrete nonlinear conservative force, take $f(q)=q^3$ and a trial path $q_h=1+\xi$. Then
+\begin{equation}
+ F_0=\int_0^1(1-\xi)(1+\xi)^3\dd\xi=\frac{13}{10},\qquad
+ F_1=\int_0^1\xi(1+\xi)^3\dd\xi=\frac{49}{20}.
+\end{equation}
+Hence $f_\star=3/10$, whereas $f_{\rm in}=1$ and $\delta f=7/10$. This is a force-evaluation illustration along a prescribed trial path, not a solved slab. Exact quadrature still produces the discrepancy: the weighted force combination and the incoming force are different functionals of a nonlinear time history. Replacing one by the other is a formulation change, not simply a more accurate integration rule.
+
+\paragraph{Equivalent test interpretation (optional).} The row combinations correspond to tests $N_0+N_1=1$ and $4N_0-2N_1=4-6\xi$. The latter polynomial extracts the incoming value of a linear function under integration. A nonlinear force history need not be linear even though the displacement trial is linear.
+
+\clearpage
+\subsection{Why correct the nonlinear momentum row?}
+For the energy argument assume no applied external loading: $\f_{\rm ext}=\bm0$. This does not remove internal elastic forces. The net resisting force therefore becomes
+\begin{equation}
+ \f=\f_{\rm int}=\nabla_{\q}U,\qquad
+ (\nabla_{\q}U)_i=\frac{\partial U}{\partial q_i}.
+\end{equation}
+Here $U(\q)$ is the discrete elastic potential and $\nabla_{\q}$ is its gradient with respect to the spatial displacement coefficient vector. It produces a force vector. The sign agrees with $\M\dot\vel+\f=\bm0$: the elastic force appears on the resisting-force side of the equation.
+
+Also assume constant symmetric positive-definite mass, consistent potential/forces, exact temporal integration, and converged equations. The known incoming state and current outgoing state have energies
+\begin{align}
+ E^-&=\tfrac12(\vel^-)\T\M\vel^-+U(\q^-),\\
+ E_1&=\tfrac12\V_1\T\M\V_1+U(\Q_1).
+\end{align}
+The superscript minus labels the accepted trace arriving from the preceding slab (or prescribed initial state), not a negative energy. The subscript one refers to the current slab's outgoing trace. Neither energy is evaluated at the new incoming trial state $(\Q_0,\V_0)$, which can differ from the accepted incoming state because of DG jumps. Recall the jumps $\bm j_q=\Q_0-\q^-$ and $\bm j_v=\V_0-\vel^-$. They compare the current incoming polynomial traces with the known accepted state; they are not the within-slab increments $\Delta\Q=\Q_1-\Q_0$ and $\Delta\V=\V_1-\V_0$. Define the jump-energy term
+\begin{equation}
+ E_J=\tfrac12\bm j_v\T\M\bm j_v
+       +U(\q^-)-U(\Q_0)+\f_{\rm in}\T\bm j_q.
+\end{equation}
+For a convex potential along the displacement jump, $E_J\geq0$. The conventional DG(1) equations yield
+\begin{equation}\label{eq:conventional-energy-defect}
+ \boxed{E_1-E^-=-E_J+\delta\f\T\bm j_q.}
+\end{equation}
+The extra product has no guaranteed sign. It can offset the jump dissipation, so the usual nonnegative-jump argument does not establish energy decay for a general nonlinear force. This does not imply that every conventional DG trajectory grows in energy, or that a correction is required merely to obtain a solvable equation count.
+
+\paragraph{Step 1: collect the slab equations.} Write $\bar\f=\bm F_0+\bm F_1=\int_0^1\f(\q_h)\dd\xi$. The kinematic equations give
+\begin{equation}
+ \Delta\Q+\bm j_q=\tfrac h2(\V_0+\V_1),\qquad
+ \Delta\Q+4\bm j_q=h\V_0.
+\end{equation}
+Subtract the first from the second to obtain $3\bm j_q=-h\Delta\V/2$, or $\bm j_q=-h\Delta\V/6$. Integrated momentum gives $\M(\V_1-\vel^-)=\M(\Delta\V+\bm j_v)=-h\bar\f$.
+
+\paragraph{Step 2: evaluate kinetic and potential changes.} Mass symmetry and integrated momentum yield
+\begin{equation}
+ T_1-T^-=\tfrac12(\V_1+\vel^-)\T\M(\V_1-\vel^-)
+ =-\tfrac h2(\V_1+\vel^-)\T\bar\f.
+\end{equation}
+The conservative-force chain rule along the linear displacement path gives
+\begin{equation}
+ U(\Q_1)-U(\Q_0)=\int_{I_n}\f(\q_h)\T\dot\q_h\dd t
+ =\bar\f\T\Delta\Q.
+\end{equation}
+The full potential change must also include $\Delta U_{\rm jump}=U(\Q_0)-U(\q^-)$, because the accepted incoming displacement is $\q^-$, not $\Q_0$.
+
+\paragraph{Step 3: combine the changes.} Adding kinetic and potential changes gives
+\begin{align}
+ E_1-E^-&=\bar\f\T\big[\Delta\Q-\tfrac h2(\V_1+\vel^-)\big]+\Delta U_{\rm jump}\\
+ &=\tfrac h2\bm j_v\T\bar\f-\bm j_q\T\bar\f+\Delta U_{\rm jump}.
+\end{align}
+For the second line, substitute $\Delta\Q=h(\V_0+\V_1)/2-\bm j_q$ and use $\V_0-\vel^-=\bm j_v$.
+
+\paragraph{Step 4: expose the force mismatch.} In the definition of $E_J$, the potential part is $-\Delta U_{\rm jump}+\f_{\rm in}\T\bm j_q$. Adding $E_J$ cancels $\Delta U_{\rm jump}$ and gives
+\begin{align}
+ E_1-E^-+E_J
+ &=\tfrac h2\bm j_v\T\bar\f+\tfrac12\bm j_v\T\M\bm j_v
+       +\bm j_q\T(\f_{\rm in}-\bar\f)\\
+ &=-\tfrac12\bm j_v\T\M\Delta\V+\bm j_q\T(\f_{\rm in}-\bar\f)\\
+ &=\bm j_q\T\left[\f_{\rm in}+\frac1h\M(\Delta\V+4\bm j_v)\right]\\
+ &=\bm j_q\T(\f_{\rm in}-\f_\star)=\delta\f\T\bm j_q.
+\end{align}
+The second line uses $h\bar\f=-\M(\Delta\V+\bm j_v)$. For the third line, replace $\Delta\V$ in the first term by $-6\bm j_q/h$, use mass symmetry, and replace $-\bar\f$ in the second term by $\M(\Delta\V+\bm j_v)/h$. The resulting $3\bm M\bm j_v/h$ and $\bm M\bm j_v/h$ combine into $4\bm M\bm j_v/h$. The last line uses the conventional combined momentum row~\eqref{eq:dg-momentum-combined}. Rearranging proves Equation~\eqref{eq:conventional-energy-defect}.
+
+\paragraph{Interpret the balance.} The term $\tfrac12\bm j_v\T\M\bm j_v$ is nonnegative for positive mass. Convexity implies
+\begin{equation}
+ U(\q^-)\geq U(\Q_0)+\f_{\rm in}\T(\q^--\Q_0),
+\end{equation}
+so the potential jump remainder is also nonnegative and $-E_J$ dissipates energy. The product $\delta\f\T\bm j_q$ has energy units and no fixed sign: it can add to or offset that dissipation. Its vanishing for an affine force history ($\delta\f=\bm0$), or for zero displacement jump, does not justify neglecting it in a general nonlinear slab. Nonconvex potential jumps can invalidate the sign of $E_J$, and applied work or numerical integration/solve errors remain outside this exact unloaded identity.
+
+\clearpage
+\subsection{Apply the correction and show its cancellation}
+Retain the integrated row~\eqref{eq:dg-momentum-sum} and change only the combined incoming row:
+\begin{align}
+ \bm R_{\rm in}^{\rm DG}&=\M\Delta\V+4\M\bm j_v+h\f_\star,\\
+ \bm R_{\rm in}^{\rm corr}
+ &=\bm R_{\rm in}^{\rm DG}+h\delta\f
+ =\M\Delta\V+4\M\bm j_v+h\f_{\rm in}=\bm0.
+\end{align}
+The modified residual and its consistent tangent are solved together; the method does not rescale energy after accepting a conventional DG solution. The two kinematic rows, number of unknowns, and number of momentum rows are unchanged. When the force is affine in time, $\delta\f=\bm0$ and the correction vanishes.
+
+An equivalent cancellation follows from the energy residual
+\begin{equation}
+ E_R=[\M\dot\vel_h+\f_{\rm in}]\T\bm j_q
+       +[\M(\V_0-\dot\q_h)]\T\bm j_v.
+\end{equation}
+Incoming kinematics gives $\M(\V_0-\dot\q_h)=4\M\bm j_q/h$. Conventional incoming momentum gives $\M\dot\vel_h+\f_{\rm in}=-4\M\bm j_v/h+\delta\f$, so the mass cross terms cancel and $E_R=\delta\f\T\bm j_q$. Corrected incoming momentum removes the $\delta\f$ term, giving $E_R=0$ and
+\begin{equation}
+ \boxed{E_1-E^-=-E_J.}
+\end{equation}
+This is the purpose of the correction: remove the nonlinear force-mismatch defect while retaining the intended jump dissipation. It does not enforce exact conservation. Nonconvex jump potentials, applied work, omitted support/stabilization energy, finite quadrature, and incomplete solves remain subject to the qualifications in Section~\ref{sec:energy}.
+
+\subsection{The two momentum equations}
+Apply the same constant-test and collocation construction to $\M\dot\vel_h+\f(\q_h,t)=\bm0$:
+\begin{align}
+ \M(\V_1-\vel^-)+\int_{t_n}^{t_{n+1}}\f(\q_h(t),t)\dd t&=\bm0,\label{eq:momweak}\\
+ \M(3\V_0+\V_1-4\vel^-)+h\f(\Q_0,t_n)&=\bm0.\label{eq:momcoll}
+\end{align}
+The second equation contains an endpoint force, not a second integral of the force over the slab. For discontinuous prescribed loading, the callback at $t_n$ must represent the intended incoming-side load.
+
+There are four vector equations for four vector unknowns. Constant tests express net balance over the interval. Incoming collocation supplies the extra information needed to determine the two traces while controlling the jumps.
+\clearpage
+
+\section{Temporal matrices and exact velocity elimination}\label{sec:elimination}
+Stack the coefficients as $\Q=[\Q_0\T,\Q_1\T]\T$ and similarly for $\V$. Equations~\eqref{eq:kinweak} and~\eqref{eq:kincoll} are
+\begin{equation}\label{eq:matrixkin}
+ (G\otimes I)\Q-h(H\otimes I)\V=(e\otimes I)\q^-,
+\end{equation}
+with dimensionless temporal matrices
+\begin{equation}
+ H=\begin{bmatrix}1/2&1/2\\1&0\end{bmatrix},\quad
+ G=\begin{bmatrix}0&1\\3&1\end{bmatrix},\quad
+ e=\begin{bmatrix}1\\4\end{bmatrix}.
+\end{equation}
+Rows label test equations (constant weak test, incoming collocation); columns label trial traces (incoming, outgoing). Row 1 is not an outgoing-endpoint test. For example, the first row of $G\Q$ is $\Q_1$ and the first row of $hH\V$ is $h(\V_0+\V_1)/2$. This recovers the constant weak kinematic balance.
+
+Because $\det H=-1/2$, invert this small temporal matrix:
+\begin{equation}
+ A=H^{-1}G=\begin{bmatrix}3&1\\-3&1\end{bmatrix},\quad
+ b=H^{-1}e=\begin{bmatrix}4\\-2\end{bmatrix},\qquad
+ \V=\frac1h\big[(A\otimes I)\Q-(b\otimes I)\q^-\big].
+\end{equation}
+Therefore
+\begin{equation}\label{eq:velocity}
+ \boxed{\V_0=\frac{3\Q_0+\Q_1-4\q^-}{h},\qquad
+ \V_1=\frac{-3\Q_0+\Q_1+2\q^-}{h}.}
+\end{equation}
+The original kinematic weak equation may be written with a common mass matrix on every term. Its nonsingularity lets that common operator cancel algebraically. \textbf{No spatial mass inverse is computed.} The only inverse in this derivation is $2\times2$.
+
+\subsection{Why velocity differs from the displacement derivative}
+The derivative of the linear displacement is constant:
+\begin{equation}
+ \dot\q_h=\frac{\Q_1-\Q_0}{h}.
+\end{equation}
+The reconstructed velocity is linear and its endpoint values are given by~\eqref{eq:velocity}. In fact,
+\begin{equation}
+ \V_0-\dot\q_h=\frac4h(\Q_0-\q^-).
+\end{equation}
+Equality holds at the incoming endpoint only if the incoming displacement jump vanishes. An ordinary FI \code{gradt()} remains the derivative of the displacement polynomial; it does not silently become DG velocity. Use the reconstructed velocity in kinetic energy and momentum diagnostics.
+
+\learn{Elimination reduces global unknowns without freezing velocity. Velocity still depends on both current displacement traces and the known incoming displacement.}
+\clearpage
+
+\section{Displacement residual and the Newton tangent}\label{sec:newton}
+Insert~\eqref{eq:velocity} into the two momentum equations. The global slab solve has residual
+\begin{equation}\label{eq:residual}
+ \boxed{\begin{aligned}
+ \bm R_0(\Q)&=\M(\V_1-\vel^-)+\int_{t_n}^{t_{n+1}}\f(\q_h,t)\dd t,\\
+ \bm R_1(\Q)&=\M(3\V_0+\V_1-4\vel^-)+h\f(\Q_0,t_n).
+ \end{aligned}}
+\end{equation}
+This is the implemented baseline. It is often more useful for debugging than a general abstract DG statement.
+
+Let $\K_t(\q,t)=\partial\f/\partial\q$. With constant mass and fixed incoming history, the $2\times2$ block Newton matrix is
+\begin{equation}\label{eq:tangent}
+ \bm J=\frac1h\begin{bmatrix}-3\M&\M\\6\M&4\M\end{bmatrix}
+ +\begin{bmatrix}
+ \int\K_t(\q_h,t)N_0\dd t&\int\K_t(\q_h,t)N_1\dd t\\
+ h\K_t(\Q_0,t_n)&0
+ \end{bmatrix}.
+\end{equation}
+The integrals run over the current slab. The spatial tangent includes material and geometric terms when appropriate. A displacement-dependent external force would also require its derivative in $\K_t$; only qualified reference-configuration spatial IWGs are currently wrapped.
+
+For linear elasticity $\f=\K\q-\bm p(t)$, this simplifies to
+\begin{equation}\label{eq:linearJ}
+ \bm J=\begin{bmatrix}
+ -3\M/h+h\K/2&\M/h+h\K/2\\
+ 6\M/h+h\K&4\M/h
+ \end{bmatrix}.
+\end{equation}
+Even if $\M$ and $\K$ are symmetric, this slab matrix is generally nonsymmetric. A solver requiring a symmetric positive-definite (SPD) matrix is therefore inappropriate merely because the elastic material is conservative.
+
+\paragraph{Newton's method.} Given a guess $\Q^{(k)}$, solve $\bm J\,\delta\Q=-\bm R$ and update $\Q^{(k+1)}=\Q^{(k)}+\delta\Q$, with the configured globalization if used. Check convergence before accepting the slab. Reconstruct and commit the outgoing velocity only from the converged coefficients. A failed Newton iterate must never become the next slab's history.
+
+\paragraph{Size and cost.} There are $2m$ displacement unknowns per slab before spatial constraints/projection. A hypothetical mixed solve would have $4m$ displacement/velocity unknowns. Elimination avoids that enlargement, but does not make the method explicit or guarantee a speed advantage over other implicit integrators.
+\clearpage
+
+\section{A complete one-slab oscillator calculation}\label{sec:example}
+Take $m=k=1$, $p=0$, incoming $q^-=1$, $v^-=0$, and $h=1/2$. Equations~\eqref{eq:linearJ} and~\eqref{eq:residual} give
+\begin{equation}
+ \begin{bmatrix}-23/4&9/4\\25/2&8\end{bmatrix}
+ \begin{bmatrix}Q_0\\Q_1\end{bmatrix}
+ =\begin{bmatrix}-4\\20\end{bmatrix}.
+\end{equation}
+Solve this ordinary two-equation linear system:
+\begin{equation}
+ Q_0=\frac{616}{593}=1.03878583\ldots,\qquad
+ Q_1=\frac{520}{593}=0.87689713\ldots.
+\end{equation}
+The incoming trace exceeds the initial displacement. This is an allowed DG jump, not a prescribed change in initial data. Reconstruction gives
+\begin{equation}
+ V_0=-\frac8{593}=-0.01349073\ldots,\qquad
+ V_1=-\frac{284}{593}=-0.47892074\ldots.
+\end{equation}
+Directly check the two momentum rows:
+\begin{align}
+ R_0&=-\frac{284}{593}+\frac12\frac{616+520}{2\cdot593}=0,\\
+ R_1&=3\frac{-8}{593}+\frac{-284}{593}+\frac12\frac{616}{593}=0.
+\end{align}
+The displacement derivative, however, is $\dot q_h=-192/593$, which differs from both endpoint velocities. The outgoing exact state is $(\cos(1/2),-\sin(1/2))\approx(0.87758256,-0.47942554)$.
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}\toprule
+Quantity & DG result & Meaning \\ \midrule
+$q^-,v^-$ & $1,0$ & Prescribed accepted incoming state \\
+$Q_0,V_0$ & $616/593,-8/593$ & New slab's incoming traces \\
+$Q_1,V_1$ & $520/593,-284/593$ & State passed to the next slab \\
+$E_{\rm out}/E_{\rm in}$ & $592/593$ & Slight numerical dissipation \\
+\bottomrule\end{tabular}
+\end{center}
+The initial energy is $1/2$. Its change is $-1/(2\cdot593)$. The energy-jump formula in the next section predicts exactly the same value from the jumps $j_q=23/593$ and $j_v=-8/593$.
+
+\learn{This entire calculation requires no FEM machinery. It is a compact independent reference for the temporal operators, signs, factors of $h$, trace ordering, and energy interpretation.}
+\clearpage
+
+\section{Energy: the identity and its limits}\label{sec:energy}
+Assume: (i) no applied external loading ($\f_{\rm ext}=\bm0$, with internal elastic forces retained), (ii) constant symmetric positive-definite mass, (iii) a differentiable potential with $\f=\nabla_{\q} U$ (the displacement-coefficient gradient), (iv) consistent spatial force/potential evaluation, (v) exact temporal force integration, and (vi) a converged slab solve. Define
+\begin{equation}
+ E^- =\tfrac12(\vel^-)\T\M\vel^-+U(\q^-),\qquad
+ E_1=\tfrac12\V_1\T\M\V_1+U(\Q_1).
+\end{equation}
+Then the implemented equations imply
+\begin{equation}\label{eq:energy}
+ \boxed{E_1-E^-=-\tfrac12\bm j_v\T\M\bm j_v
+ -\underbrace{\big[U(\q^-)-U(\Q_0)+\f(\Q_0)\T\bm j_q\big]}_{D_U(\q^-,\Q_0)}.}
+\end{equation}
+The bracket is a potential jump remainder: compare the actual potential change with its tangent-line approximation at $\Q_0$. It is nonnegative for a convex potential along the relevant segment. For $U(\q)=\frac12\q\T\K\q$,
+\begin{equation}\label{eq:quadraticenergy}
+ E_1-E^-=-\tfrac12\bm j_v\T\M\bm j_v-\tfrac12\bm j_q\T\K\bm j_q.
+\end{equation}
+Thus a positive-semidefinite linear elastic stiffness gives nonincreasing energy. Exact conservation generally does not hold.
+
+\subsection{A step-by-step proof for degree one}
+Write $\Delta\Q=\Q_1-\Q_0$, $\Delta\V=\V_1-\V_0$, and $\bar\f=h^{-1}\int\f(\q_h)\dd t$. The kinematic and dynamic rows imply
+\begin{align}
+ \Delta\Q+\bm j_q&=\tfrac h2(\V_0+\V_1), &
+ \bm j_q&=-\tfrac h6\Delta\V,\\
+ \M(\Delta\V+\bm j_v)&=-h\bar\f, &
+ 3\M\bm j_v&=h[\bar\f-\f(\Q_0)].
+\end{align}
+Because the displacement path is linear and $\f=\nabla U$,
+\begin{equation}
+ U(\Q_1)-U(\Q_0)=\bar\f\T\Delta\Q.
+\end{equation}
+Use this identity and the first dynamic row to obtain
+\begin{equation}
+ E_1-E^-=\tfrac h2\bm j_v\T\bar\f-\bm j_q\T\bar\f+U(\Q_0)-U(\q^-).
+\end{equation}
+Subtract the right side of~\eqref{eq:energy}. The difference is
+\begin{align}
+ D&=\tfrac h2\bm j_v\T\bar\f+\tfrac12\bm j_v\T\M\bm j_v
+       +\bm j_q\T[\f(\Q_0)-\bar\f]\\
+  &=\tfrac12\bm j_v\T\big[h\bar\f+\M\bm j_v+\M\Delta\V\big]=0.
+\end{align}
+Symmetry of $\M$ was used when interchanging the cross term. This proves the identity without appealing to a numerical experiment.
+\clearpage
+
+\subsection{What ``energy-corrected'' does and does not establish}
+The collocation conditions cancel a nonlinear energy residual. With $\dot\q_h=\Delta\Q/h$ and $\dot\vel_h=\Delta\V/h$, that residual is
+\begin{equation}
+ E_R=[\M\dot\vel_h+\f(\Q_0)]\T\bm j_q
+      +[\M(\V_0-\dot\q_h)]\T\bm j_v.
+\end{equation}
+Incoming collocation makes its two terms equal and opposite:
+$\M\dot\vel_h+\f(\Q_0)=-4\M\bm j_v/h$ and
+$\M(\V_0-\dot\q_h)=4\M\bm j_q/h$.
+This cancellation explains the correction. It does not change a nonconvex potential into a convex one.
+
+\begin{itemize}
+\item \textbf{Nonlinear geometry:} a finite-deformation potential can be nonconvex along a displacement jump. The remainder $D_U$ can then be negative. Equation~\eqref{eq:energy} remains an identity under its assumptions, but no unconditional decay follows.
+\item \textbf{Quadrature:} the implementation uses six temporal Gauss points for spatial forces. A six-point Gauss rule integrates polynomials up to degree eleven exactly. Arbitrary constitutive responses are not polynomials, so a quadrature defect can remain.
+\item \textbf{Loading:} account for the applied work using the same load integration and incoming value as the residual; see below. An arbitrary endpoint force times endpoint displacement increment does not generally reproduce the algorithm\textquotesingle s work balance.
+\item \textbf{Supports and stabilization:} bulk strain energy plus kinetic energy may omit the energy/work associated with Nitsche or ghost terms. Interpret such a plot as a diagnostic of those plotted quantities, not a closed energy theorem for the whole assembled system.
+\item \textbf{Algebraic error:} unconverged residuals introduce additional defects. A consistent tangent helps convergence; it does not replace a convergence check.
+\end{itemize}
+
+\clearpage
+\subsection{Applied work and an energy diagnostic} If $\f=\nabla U-\bm p(t)$, define $\bar{\bm p}=h^{-1}\int\bm p(t)\dd t$ and $\bm p_0=\bm p(t_n^+)$. Repeating the proof gives
+\begin{equation}
+ E_1-E^-+\tfrac12\bm j_v\T\M\bm j_v+D_U
+ =\underbrace{(\Q_1-\Q_0)\T\bar{\bm p}+\bm j_q\T\bm p_0}_{W_h}.
+\end{equation}
+Because $\dot\q_h$ is constant, $W_h=\int\bm p\T\dot\q_h\dd t+\bm p_0\T\bm j_q$: polynomial-path work plus incoming-jump work. For a constant dead load this reduces to $\bm p\T(\Q_1-\q^-)$. This formula assumes a prescribed displacement-independent load; follower loads need their own consistent work treatment.
+
+\begin{center}
+\includegraphics[width=0.94\linewidth]{figures/energy.pdf}
+\end{center}
+\noindent\textit{Independent oscillator calculation, not a MORIS runtime measurement.} Larger steps remove more energy even in this undamped physical problem. Symbols show accepted endpoints; connecting them is only a visualization.
+\clearpage
+
+\section{Accuracy, damping, and choosing a time step}\label{sec:accuracy}
+For the scalar diagnostic $\dot y=\lambda y$, set $z=h\lambda$. The same temporal rows give
+\begin{equation}
+ (G-zH)\begin{bmatrix}Y_0\\Y_1\end{bmatrix}=e\,y^-,\qquad
+ r(z)=\frac{Y_1}{y^-}=\frac{1+z/3}{1-2z/3+z^2/6}.
+\end{equation}
+Expanding about $z=0$ gives
+\begin{equation}
+ r(z)=1+z+\tfrac12z^2+\tfrac16z^3+O(z^4).
+\end{equation}
+This matches $e^z$ through cubic terms: the linear autonomous endpoint solution has third-order global accuracy under refinement. This is an endpoint result, not a claim that the linear polynomial is third-order accurate everywhere inside the slab, or that all nonlinear/nonsmooth coupled problems achieve that order.
+
+For a modal oscillator let $x=\omega h$. Then
+\begin{equation}\label{eq:amplification}
+ |r(ix)|^2=\frac{36+4x^2}{36+4x^2+x^4}\leq1.
+\end{equation}
+This is the energy retention factor of a unit-frequency oscillator in its mass/stiffness energy norm. As $x\to\infty$, amplitude tends to zero. The method suppresses unresolved high frequencies; it does not resolve them accurately.
+
+\begin{center}\includegraphics[width=0.86\linewidth]{figures/amplification.pdf}\end{center}
+
+\paragraph{Independent refinement calculation.} At $T=2\pi$, use $q(0)=1$, $v(0)=0$, $h=T/N$, and endpoint error $\sqrt{(q_N-1)^2+v_N^2}$:
+\begin{center}\begin{tabular}{@{}rrr@{}}\toprule
+Slabs $N$ & Endpoint error & Observed order \\ \midrule
+32 & $6.58456\,10^{-4}$ & --- \\
+64 & $8.25112\,10^{-5}$ & 2.99643 \\
+128 & $1.03199\,10^{-5}$ & 2.99916 \\
+256 & $1.29017\,10^{-6}$ & 2.99980 \\
+\bottomrule\end{tabular}\end{center}
+These values are reproduced by \code{make_figures.py}. They verify this temporal calculation, not spatial FE accuracy.
+\clearpage
+
+\begin{center}\includegraphics[width=\linewidth]{figures/oscillator.pdf}\end{center}
+\paragraph{A practical step-selection procedure.}
+\begin{enumerate}
+\item Identify the time scale of interest: oscillation period, load rise time, impact/contact event if supported, or duration of snap-through.
+\item Resolve that scale with several steps and align slab boundaries with known load discontinuities. This is a starting guess, not an accuracy guarantee.
+\item Halve $h$ with the same mesh, material, loads, and solver tolerances. Compare peak amplitude, peak time, phase, and relevant integral quantities.
+\item Refine the mesh independently. Spatial and temporal errors can cancel; a single apparently improved curve does not establish convergence.
+\item Tighten algebraic tolerances enough that solver errors are smaller than the observed refinement differences.
+\end{enumerate}
+
+\paragraph{What linear stability establishes.} For $\operatorname{Re}z\leq0$, the denominator has no zeros, and $|r(z)|\leq1$ (a direct proof is given in Exercise~\ref{ex:stability}). Also $r(z)\to0$ as $|z|\to\infty$. These are the usual A-stability and stiff-decay properties of this linear amplification function. They do not imply that Newton converges for arbitrary $h$, that cut-cell systems are well conditioned, or that finite-deformation energy always decreases.
+
+\paragraph{Performance interpretation.} Six temporal force points, a second endpoint force evaluation, two temporal displacement blocks, nonlinear corrections, and output all contribute cost. Count linear solves across all Newton iterations, and compare identical physical accuracy before judging an alternative integrator. A larger stable step can be a poor trade if it damps the motion of interest.
+
+\learn{For a dynamic snap-through calculation, inspect the time of inversion and the post-snap oscillations as well as the peak displacement. A similar peak can conceal a significant phase error.}
+\clearpage
+
+\section{Nonlinear structural mechanics in this formulation}
+Linear elasticity uses a constant stiffness. With large deformation, the force depends nonlinearly on the displacement and its tangent changes during Newton iterations. One supported example material is St.\ Venant--Kirchhoff (StVK):
+\begin{align}
+ \bm E_G&=\tfrac12(\bm F\T\bm F-\bm I),\\
+ \Psi(\bm F)&=\tfrac\lambda2\big(\operatorname{tr}\bm E_G\big)^2+\mu\bm E_G:\bm E_G,\\
+ \bm S&=\lambda\operatorname{tr}(\bm E_G)\bm I+2\mu\bm E_G,\qquad \bm P=\bm F\bm S.
+\end{align}
+Here $\bm E_G$ is Green--Lagrange strain, $\bm S$ second Piola stress, and $\lambda,\mu$ are Lam\'e moduli. They are unrelated to the time parameter $\alpha$. Plane stress requires the corresponding constitutive reduction; it must not be obtained by simply discarding stress components from a 3D formula without enforcing the constraint.
+
+The discrete potential is the spatial quadrature approximation of $\int_{\Omega_0}\Psi\dd\Omega$. Its derivative gives the internal force. Differentiating again gives material and geometric contributions to the tangent. A positive material modulus does not make this potential globally convex as a function of all displacement coefficients.
+
+\paragraph{Polynomial degree and quadrature.} At fixed reference geometry, $\bm F$ is linear in the displacement and therefore linear in time within a slab. For unreduced StVK, $\bm P$ is cubic in $\bm F$, so the bulk force along this path is at most cubic in time. This explains why modest Gauss rules can integrate that bulk force exactly under these assumptions. Constitutive reductions, property callbacks, stabilization, other materials, and time-varying loads must be assessed separately; the code uses six temporal points rather than assuming every contribution is cubic.
+
+\paragraph{Snap-through.} A shallow arch can pass through a limit point and rapidly invert under loading. Inertia allows a dynamic trajectory through a region where a static load-controlled iteration may fail. Numerical damping alters the subsequent oscillations. Time refinement is essential, especially near the inversion event.
+
+\paragraph{Orientation.} Monitor $\det\bm F>0$. A positive value at sampled nodes does not prove positivity everywhere within an element or integration subcell. StVK also has physical modeling limitations under severe distortion. Successful nonlinear convergence alone does not establish that a highly distorted state is physically meaningful.
+
+\learn{Temporal DG changes how the spatial force is tested over time. It does not replace the constitutive model, fix an inadmissible deformation, or automatically add contact.}
+\clearpage
+
+\section{Map the equations to MORIS}\label{sec:map}
+The paths below are relative to the repository root. The main implementation is in \path{projects/FEM/INT/}; solver and assembly infrastructure remains in SOL/MSI.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.47\linewidth}>{\raggedright\arraybackslash}p{0.48\linewidth}@{}}
+\toprule File / component & Responsibility \\ \midrule
+\path{src/IWG/cl_FEM_Time_DG_Operators.hpp} & Constructs $H,G,e,A,b,GA,Gb$. Only $H$ is inverted. \\
+\path{src/IWG/cl_FEM_IWG_Time_DG.hpp} and \path{.cpp} & \code{IWG_Time_DG_Mass} supplies condensed inertia and history. \code{IWG_Time_DG_Spatial} transforms spatial force/test rows. \\
+\path{src/IWG/cl_FEM_IWG_Factory.cpp} & Creates the spatial wrapper when \code{time_dg=true}; explicitly restricts eligible IWG types. \\
+\path{src/ELEM/cl_FEM_Element_Time_Sideset.cpp} & Evaluates time-side contributions, including current/previous-state assembly and local history reverse actions. \\
+\path{src/ELEM/cl_FEM_Interpolation_Element.cpp} & Refreshes converged coefficients before history commit and routes reset/adjoint-history operations. \\
+\path{src/ELEM/cl_FEM_Cluster_Time_History.hpp} & Owns named accepted snapshots, trials, and reverse-history carries. \\
+\path{src/CORE/cl_FEM_Set.cpp} & Supplies the temporal force integration setup, including the six-point time rule. \\
+\path{doc/Time_DG_Elastodynamics.dox} & Concise implementation contract, adjoint formulas, configuration, and limitations. \\
+\path{test/UT_FEM_Time_DG.cpp} & Temporal algebra, row transforms, Jacobians, multislab adjoints, and scalar energy checks. \\
+\path{test/UT_FEM_Cluster_Time_History.cpp} & Coefficient and integration-point history lifecycle tests. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Ordering.} Within a field, temporal basis precedes spatial basis: the incoming block contains all spatial coefficients, followed by the outgoing block. Field/component blocks follow the FI/assembly ordering. The mathematical stack $[\Q_0;\Q_1]$ suppresses this component bookkeeping. Do not infer interleaved node-by-node temporal ordering from the compact equations.
+
+\paragraph{Assembly vocabulary.} A Set groups contributions with compatible integration/assembly data. A Cluster connects an interpolation region to its integration entities. The FI evaluates displacement values and derivatives at a requested space--time point. An IWG computes local residual/Jacobian contributions; MSI maps these into the solver's DOFs. These abstractions matter because cut integration cells are not necessarily the owners of independent displacement coefficients.
+\clearpage
+
+\section{How the two IWG contributions assemble}
+\subsection{The spatial-force wrapper}
+An ordinary spatial IWG, using the usual temporal trial and test basis, has two temporal test-row blocks. For a fixed spatial test, their sum extracts the spatial row because $N_0+N_1=1$. The wrapper then builds the two required DG rows:
+\begin{enumerate}
+\item Evaluate the ordinary spatial residual at a space--time quadrature point. Sum its ordinary temporal test blocks and place the result in DG row 0. Integrating these contributions gives $\int\f(\q_h,t)\dd t$.
+\item Evaluate the spatial residual again at the incoming temporal endpoint. Sum its test blocks and place the result in DG row 1.
+\item Reuse the existing temporal quadrature weights for the endpoint evaluation. Their sum already supplies $h$, producing $h\f(\Q_0,t_n)$. Do not multiply this contribution by another $h$.
+\end{enumerate}
+The column/trial basis factors remain in the Jacobian. Consequently row 0 differentiates through both current traces, whereas the incoming force in row 1 depends on $\Q_0$ only. Leader and follower rows are both transformed for ghost contributions.
+
+The wrapper restores the original interpolation/integration points and resets relevant evaluation caches after temporarily moving to the incoming endpoint. Without this restoration, later IWGs or IQIs could unknowingly evaluate at the wrong point.
+
+\subsection{The inertia/history IWG}
+The \code{TIME_DG_MASS} contribution is integrated on the incoming time sideset with spatial quadrature. It forms the local equivalent of
+\begin{equation}
+ \frac1h(GA\otimes\M)\Q-\frac1h(Gb\otimes\M)\q^--(e\otimes\M)\vel^-,
+ \quad GA=\begin{bmatrix}-3&1\\6&4\end{bmatrix},\quad Gb=\begin{bmatrix}-2\\10\end{bmatrix}.
+\end{equation}
+At a spatial quadrature point, the mass kernel is proportional to $\rho_0\bm N_s\T\bm N_s$, with reference integration weight and optional thickness. Assembly therefore realizes the mass action without constructing and inverting a standalone global mass matrix.
+
+\paragraph{Why two IWGs?} Spatial constitutive, traction, support, and ghost terms retain their existing definitions behind the wrapper. The separate time-side IWG owns initial conditions and inter-slab inertia/history. Wrapping this inertia contribution again would apply the temporal transformation twice and change the method.
+
+\learn{Every participating spatial force needs the same DG treatment. Changing the bulk IWG alone while leaving its supports or ghost terms on their ordinary temporal tests gives a different, inconsistent slab residual.}
+\clearpage
+
+\section{Accepted history and parallel execution}\label{sec:history}
+\subsection{A slab's lifecycle}
+\begin{lstlisting}
+Start a new forward trajectory; clear old trajectory history.
+For each slab [t_n, t_(n+1)]:
+    Obtain accepted q_minus and v_minus (initial data first).
+    Keep that accepted history fixed during Newton iterations.
+    Assemble residual/tangent and solve for both displacement traces.
+    Require nonlinear convergence.
+    Refresh converged FI coefficients from solver vectors.
+    Reconstruct outgoing velocity coefficients and commit once.
+    Evaluate/store outputs at their intended temporal trace.
+\end{lstlisting}
+This is conceptual pseudocode, not a standalone C++ driver. The code's commit hook refuses an unconverged history acceptance. The generic history container also supports staged trials and rollback; that capability is not a claim that the current time solver automatically retries failed slabs adaptively.
+
+\subsection{Why coefficient history?}
+Velocity is saved as spatial interpolation coefficients and re-interpolated at the current evaluation point. Saving only sampled physical values would freeze the sampling location during geometry perturbations and omit part of the shape derivative. A cluster-owned snapshot outlives quadrature loops and Newton calls. It must not be cleared at each residual assembly.
+
+The history container also supports maps from integration-element/quadrature-point indices to constitutive state matrices. Such point data suit plasticity-type state variables; they are not interchangeable with coefficient fields. Providing storage alone does not implement a plasticity update, its tangent, or its converged-state scheduling. Current DG velocity uses the coefficient representation.
+
+\subsection{What changes in MPI?}
+Each rank assembles its assigned local integration contributions; the existing distributed FE maps communicate shared/off-rank rows and columns. DG adds temporal blocks to the displacement space rather than introducing a separate globally replicated velocity vector. Local histories belong to their simulation clusters. Each owned physical integration contribution must be counted once, just as in ordinary FE assembly.
+
+Keep the interpolation coefficient identities and mesh distribution fixed during a trajectory. Mesh adaptation or repartitioning would require explicit state/history transfer, which is outside the current implementation. One-/two-rank example agreement verifies those tested partitions; it is not a general scalability result.
+
+\paragraph{Memory.} All accepted snapshots are retained by the current history bank; no checkpointing or pruning is implied. History storage therefore grows with the number of accepted slabs and stored spatial states. This supports reverse sensitivities but can matter in long runs. Measure peak resident memory and retained-history size before extending a short regression into a very long simulation.
+\clearpage
+
+\section{Configure a MORIS example}\label{sec:config}
+Start from the complete forward cantilever input in
+\path{projects/EXA/structure/dynamics/Time_DG_Cantilever/Time_DG_Cantilever_Forward.cpp}.
+The fragments below show the DG-specific settings; they are not a complete input file. Properties, mesh sets, constitutive models, solver algorithms, and output lists must also be defined.
+
+\paragraph{Two displacement time bases and separate assembly.}
+\begin{lstlisting}[language=C++]
+// In the applicable TSA and NLA parameter-list blocks:
+aParameterLists.set( "TSA_time_level_per_type", "UX,2;UY,2" );
+aParameterLists.set( "NLA_combined_res_jac_assembly", false );
+\end{lstlisting}
+These settings live in different parameter-list blocks in the full input. In 3D include \code{UZ,2} and supply an otherwise supported 3D structural model; this tutorial does not establish a 3D EXA validation result.
+
+\paragraph{Every participating spatial IWG.}
+\begin{lstlisting}[language=C++]
+// Set within each qualified bulk, traction, Dirichlet, or ghost IWG.
+aParameterLists.set( "time_dg", true );
+\end{lstlisting}
+The factory explicitly permits selected structural bulk, reference traction, Nitsche Dirichlet, and ghost types. Setting this flag on an arbitrary contact or thermal IWG does not create the required formulation.
+
+\paragraph{Reference inertia on each active material volume.}
+\begin{lstlisting}[language=C++]
+aParameterLists( FEM::IWG ).add_parameter_list();
+aParameterLists.set( "IWG_name", "Inertia" );
+aParameterLists.set( "IWG_type", fem::IWG_Type::TIME_DG_MASS );
+aParameterLists.set( "dof_residual", "UX,UY" );
+aParameterLists.set( "leader_dof_dependencies", "UX,UY" );
+aParameterLists.set( "mesh_set_names", tBulkSetName );
+aParameterLists.set( "time_dg", false );
+aParameterLists.set( "time_continuity", true );
+aParameterLists.set( "leader_properties",
+        "Rho,Density;Zero,InitialDisplacement;InitialV,InitialVelocity" );
+\end{lstlisting}
+Here \code{Rho}, \code{Zero}, and \code{InitialV} are previously defined property names; the names after commas are the IWG's property roles. An optional thickness uses \code{Thickness}. \code{InitialTime} defaults to zero, and absent initial displacement/velocity properties default to zero.
+
+Density and optional thickness must be finite, positive, independent of solution DOFs, and independent of time; spatial/design dependence is allowed. Initial spatial callbacks must sample the IP geometry's \code{valx()}, not the current cut IG location. Do not add \code{TIME_CONTINUITY_DOF} to the same displacement field.
+\clearpage
+
+\section{Verification examples and what they establish}\label{sec:verification}
+\subsection{Manufactured cantilever: verify exact fields}
+The forward cantilever uses
+\begin{equation}
+ u_x=0,\qquad u_y=-a x^2t,\qquad v_y=-a x^2,\qquad a=0.025.
+\end{equation}
+On $[0,3]\times[0,0.43]$, the Q2 spatial basis and linear temporal basis represent this motion exactly. Manufactured body force and tractions enforce the selected linear or StVK material equations. The time acceleration is zero. This checks spatial/DG force assembly and nonzero initial velocity, but alone is a weak test of nonzero inertia.
+
+The checker reads Exodus output and compares analytical nodal displacement and global integrals, including volume $3h_c$ and $\int u_y\dd\Omega=-9aTh_c$, where $h_c=0.43$ is the cantilever height (not the time step). Serial and two-rank cases share the physical references.
+
+\subsection{Toss ruler: transient inertia and balance}
+The planar free-flight example is in
+\path{projects/EXA/structure/dynamics/Toss_Ruler/}.
+An asymmetric end-traction pulse excites translation, rotation, and deformation. With length $0.3$ m, height $0.06$ m, thickness $0.002$ m, and density $7800$ kg/m$^3$, mass is $0.2808$ kg. The pulse ends at $0.004$ s and imparts vertical impulse $0.08$ N\,s. After release,
+\begin{equation}
+ P_x=0,\quad P_y=0.08\ {
+m N\,s},\qquad
+ C_x=0.15\ {
+m m},\quad
+ C_y=\frac{0.08}{0.2808}(t-0.002)\ {
+m m}.
+\end{equation}
+These independent balance references are stronger than checking only that output is finite. Momentum and kinetic energy IQIs reconstruct DG velocity. The model is a planar adaptation of a shell benchmark, not a reproduction of published three-dimensional shell trajectories.
+
+\subsection{Shallow arch: nonlinear inversion}
+The pending example in
+\path{projects/EXA/structure/dynamics/Shallow_Arch_Snap_Through/}
+uses circular level sets, XTK cut integration, Q2 displacement, reference inertia, StVK plane stress, a Nitsche clamp, and symmetry at the crown. Scaled radius, density, and Young's modulus are one; rise is $0.04$, in-plane thickness $0.02$, and out-of-plane width $0.01$. A held inward nominal traction $q/E=2\,10^{-4}$ triggers snap-through. A ten-times smaller load gives a low-deflection control.
+\clearpage
+
+Use nondimensional time $\tau=t\sqrt{E/\rho_0}/R$; with the scaled parameters, $\tau$ has the same numerical value as the solver time. For the archived fine demonstration (32$\times$9 background mesh, $h=0.1$), the first crown drop is approximately $0.09924$, or $2.481$ times the initial rise, near nondimensional time $5.6$. The low-load maximum drop is approximately $0.003560$, or $0.0890$ times the rise. The 24$\times$8, $h=0.125$ study gives first drop $0.09912$ near $5.625$. These are prior computed observations, not calculations rerun for this tutorial, nor a formal convergence-order study. Resolution changes can alter post-snap phase even when first peaks agree.
+
+The arch is a dynamic continuum extension of a static clamped-arch benchmark. Published static results cannot validate its dynamic time history. A separate pinned dynamic continuum benchmark by Bathe, Ramm, and Wilson~\cite{bathe} uses different supports and observables. Implementing that case with the intended continuum boundary constraints remains separate work; global multiplier DOFs are currently a proposal.
+
+\subsection{A hierarchy of evidence}
+\begin{enumerate}
+\item Temporal algebra: reproduce the oscillator and exact elimination.
+\item Local differentiation: compare current/previous-state tangents to finite differences.
+\item Multislab history: verify persistence, reset, and the energy identity on unequal steps.
+\item Full FE problem: compare a manufactured exact field and its integrals.
+\item Physical balance: check impulse and center-of-mass motion in free flight.
+\item Nonlinear response: refine time and space independently for arch inversion.
+\item External validation: match a literature model's geometry, constraints, loading, normalization, material, and measured quantity before comparing curves.
+\end{enumerate}
+
+\paragraph{Existing test locations.} \code{UT_FEM_Time_DG.cpp} covers temporal algebra, force-row transformations, current and previous tangents, delayed reverse actions with multiple RHS columns, parameter adjoints on unequal slabs, and the conservative scalar energy identity. \path{UT_FEM_Cluster_Time_History.cpp} covers both storage representations and their lifecycle. The optimization cantilever separately checks shape/density adjoints against finite differences.
+
+\paragraph{Running a focused EXA check.}
+\begin{lstlisting}
+cmake --build build_dbg --target Main_Time_DG_Cantilever --parallel 4
+ctest --test-dir build_dbg \
+  -R '^Time_DG_Cantilever-Forward' --output-on-failure
+\end{lstlisting}
+These are usage instructions, not a statement that these C++ tests were rerun while producing this document. Only the tutorial's independent algebra/refinement checks and document builds were run for this task.
+\clearpage
+
+\section{An introduction to adjoints and the hidden history dependency}
+This section is optional on a first reading. Suppose a design parameter changes density, stiffness, or geometry and an objective measures the trajectory. An adjoint computes objective derivatives efficiently when there are many design parameters. It must differentiate the discrete equations actually solved, including eliminated history.
+
+Number slabs by $n$, with $\Q_n=(\Q_{n0},\Q_{n1})$. Since the incoming displacement is the preceding outgoing displacement,
+\begin{equation}
+ \q^-_n=\Q_{n-1,1},\qquad
+ \vel^-_n=\frac{-3\Q_{n-1,0}+\Q_{n-1,1}+2\Q_{n-2,1}}{h_{n-1}}.
+\end{equation}
+Thus after eliminating velocity,
+\begin{equation}
+ \bm R_n=\bm R_n(\Q_n,\Q_{n-1},\Q_{n-2},\bm a),
+\end{equation}
+where $\bm a$ denotes design parameters. There is a two-slab backward dependency even though the forward algorithm needs only the accepted physical state. The first slabs use prescribed initial data in place of fictitious earlier coefficients.
+
+Let $A_n=\partial\bm R_n/\partial\Q_n$, $B_n=\partial\bm R_n/\partial\Q_{n-1}$, and $C_n=\partial\bm R_n/\partial\Q_{n-2}$. To make signs explicit, use the Lagrangian $\mathcal L=J-\sum_n\bm\lambda_n\T\bm R_n$. The adjoint recurrence is
+\begin{equation}
+ A_n\T\bm\lambda_n=J_{\Q_n}-B_{n+1}\T\bm\lambda_{n+1}-C_{n+2}\T\bm\lambda_{n+2}.
+\end{equation}
+Other software sign conventions can move signs into the adjoint variables/RHS; the derivative dependency is the same. Omitting the $C$ term differentiates a different algorithm.
+
+MORIS uses the previous-state Jacobian path for the direct previous-slab term and a local history carry for the delayed term. The carry is added after the complete slab adjoint is available, including all subsystem solves. Multiple objective RHS columns are retained. Committed forward history stays immutable during the reverse sweep.
+
+\paragraph{Geometry and initial data.} Coefficient-based velocity history permits re-interpolation when cut-cell geometry changes in a finite-difference partial. Design-dependent prescribed initial fields also require their own initial-state derivative terms. A velocity-dependent objective needs an IQI differentiating reconstruction/history; ordinary displacement \code{gradt()} is insufficient.
+
+\learn{Eliminating a variable from the forward global solve does not eliminate its chain-rule dependencies from a sensitivity calculation.}
+\clearpage
+
+\section{Common mistakes and a practical debugging sequence}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.39\linewidth}>{\raggedright\arraybackslash}p{0.56\linewidth}@{}}
+\toprule Symptom / assumption & Check \\ \midrule
+Incoming trace differs from prescribed initial state & This can be valid. Evaluate the jump equations rather than overwriting $\Q_0$. \\
+Wrong kinetic energy or momentum & Reconstruct velocity; do not substitute displacement \code{gradt()}. Check thickness and density units. \\
+Time refinement changes force scale & Look for a missing or doubled factor $h$, especially in incoming endpoint assembly. \\
+Good bulk residual but incorrect boundary response & Verify \code{time_dg=true} on all participating qualified spatial IWGs, including supports and ghosts. \\
+Drift after the first successful slab & Check incoming trace ordering and committed velocity. Commit only converged refreshed coefficients. \\
+History changes during a tangent/FD check & Accepted history must be fixed. Reset a trajectory only at its start, not inside assembly. \\
+Symmetric material, solver failure & The full temporal block matrix is nonsymmetric. Use a compatible solver and inspect conditioning. \\
+Energy rises in an arch & Separate applied work, omitted support/stabilization energy, nonconvex jump remainder, quadrature error, and algebraic defects. \\
+One-rank and two-rank results differ & Check local ownership, collective participation, output-rank/node choice, and duplicate integration contributions. \\
+A long run uses growing memory & Accepted history is retained; there is no built-in checkpoint/pruning guarantee. \\
+Contact or thermal flag rejected & The factory supports a specific structural subset. New physics needs a formulation and derivatives, not just enabling a flag. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Recommended order.} Reproduce the scalar example; inspect local residual and tangent blocks; run the manufactured cantilever; test a loaded/free-flight problem; then attempt snap-through. Save mesh, time, material, solver, and process-count settings with results. Compare the same physical model and tolerances across solvers. Treat timings and iteration counts as diagnostics unless a test explicitly defines a performance requirement.
+
+\paragraph{Output discipline.} Compute integral quantities through FEM IQIs. Check the intended temporal trace. Exodus nodal fields 0 and 1 are reserved for node metadata in these examples; do not confuse their indices with displacement. Unused void vertices can carry undefined visualization values. Open global and nodal histories in separate reader scopes where required by the helper's shared time cache, and keep MPI collectives outside rank-specific checks.
+\clearpage
+
+\section{Exercises with worked answers}
+\begin{enumerate}[label=\textbf{\arabic*.}]
+\item \textbf{Check units.} Why is $\M(\V_1-\vel^-)+\int\f\dd t$ dimensionally consistent?\\
+\textit{Answer:} both terms are momentum, mass times length/time. An additional $h$ in front of the already time-integrated force would be inconsistent.
+
+\item \textbf{Reconstruct velocity.} For $h=0.2$, $q^-=0$, $Q_0=0.01$, $Q_1=0.03$, calculate $V_0,V_1,\dot q_h$.\\
+\textit{Answer:} $V_0=0.30$, $V_1=0$, and $\dot q_h=0.10$. These supplied coefficients need not solve a particular oscillator; the reconstruction itself is exact algebra.
+
+\item \textbf{Check constant motion.} For a free mass with incoming $(q^-,v^-)=(a,c)$, show that $Q_0=a$, $Q_1=a+hc$, $V_0=V_1=c$ satisfies all four equations.\\
+\textit{Answer:} both jumps vanish; $Q_1-q^-=hc=h(V_0+V_1)/2$ and $3Q_0+Q_1-4q^-=hc=hV_0$. Both momentum rows are zero when $f=0$.
+
+\item \textbf{Derive the mass blocks.} Multiply $G$ by $A$ and $b$.\\
+\textit{Answer:} $GA=[[-3,1],[6,4]]$ and $Gb=[-2,10]\T$. Dividing the first by $h$ and multiplying by $\M$ gives the inertia tangent; the history terms have minus signs in the residual.
+
+\item \textbf{Interpret energy.} With $m=k=1$, $j_q=0.02$, $j_v=-0.03$, how much unloaded energy is lost?\\
+\textit{Answer:} $\Delta E=-\frac12(0.02^2+0.03^2)=-0.00065$. Zero physical damping does not imply zero numerical dissipation.
+
+\item \textbf{Find a nonconvex counterexample.} Take $U(q)=-q^2/2$, $Q_0=0$, $q^-=\epsilon$. What is $D_U$?\\
+\textit{Answer:} $D_U=-\epsilon^2/2<0$. This unstable inverted spring illustrates why the potential jump remainder need not be positive. The energy identity alone is not a general nonlinear decay theorem.
+
+\item \textbf{Estimate order.} An error decreases by a factor of eight when $h$ is halved. What is the observed order?\\
+\textit{Answer:} $p=\log_2(8)=3$. Repeat refinement to check that this is an asymptotic trend rather than cancellation.
+
+\item\label{ex:stability} \textbf{Prove the linear stability inequality.} Put $z=-a+ib$, $a\geq0$, $s=a^2+b^2$. Show that the denominator of $r$ dominates its numerator.\\
+\textit{Answer:} write $r=2(z+3)/(z^2-4z+6)$. Direct expansion yields
+\[
+ |z^2-4z+6|^2-4|z+3|^2=s^2+8as+24a^2+72a\geq0.
+\]
+The denominator roots are $2\pm i\sqrt2$, outside the closed left half-plane. Hence $|r(z)|\leq1$ there, and its strictly larger denominator degree gives stiff decay.
+\end{enumerate}
+\clearpage
+
+\section{Reproduce the tutorial and continue reading}
+The accompanying slide deck is a separate self-contained introduction with the same notation and worked example. Both documents are independent of the untracked \code{report.pdf}; that earlier local report supplied background but is not needed to read or build these sources.
+
+\paragraph{Contents of this directory.} \code{Time_DG_Tutorial.tex} and \code{Time_DG_Slides.tex} are the document sources. \code{make_figures.py} verifies the rational oscillator example, a quartic-potential energy identity, and the oscillator refinement order. It creates the plot data, gnuplot script, figures, and \code{verification.txt}. Figure PDFs are included so that a LaTeX build does not require rerunning the numerical script. See \code{README.md} for build commands.
+
+\paragraph{Scope of the tutorial checks.} Exact fraction arithmetic verifies the printed one-step oscillator coefficients, residuals, and energy loss. Separate scalar Newton calculations check the nonlinear energy balance with a quartic potential and its exactly integrated cubic force, both unloaded and with a prescribed time-varying load. These focused checks accompany the explanations; they do not replace MORIS's C++ tests or establish broad constitutive/backend validation.
+
+\paragraph{Source navigation.} Begin with \code{Time_DG_Operators}, then compare the mass IWG's assembled temporal coefficients to Equation~\eqref{eq:residual}. Next inspect the spatial wrapper's integrated and incoming evaluations. Finally follow \code{commit_time_history} through \code{Interpolation_Element} and read the associated tests. The source paths are enumerated in Section~\ref{sec:map}; no proposed global-DOF infrastructure is required by this baseline.
+
+\begin{thebibliography}{9}
+\bibitem{miranda} S. de Miranda, M. Mancuso, F. Ubertini (2010).
+\textit{Time discontinuous Galerkin methods with energy decaying correction for non-linear elastodynamics}.
+International Journal for Numerical Methods in Engineering 83, 323--346.
+\href{https://doi.org/10.1002/nme.2826}{doi:10.1002/nme.2826}.
+Bibliographic metadata verified against the
+\href{https://cris.unibo.it/handle/11585/91843}{University of Bologna repository}.
+The derivations and qualifications in this tutorial are stated explicitly for the implemented degree-one equations.
+
+\bibitem{moris} MORIS source and documentation, inspected working tree, 16 December 2026.
+\path{projects/FEM/INT/doc/Time_DG_Elastodynamics.dox};
+\path{projects/FEM/INT/src/IWG/cl_FEM_Time_DG_Operators.hpp};
+\path{projects/FEM/INT/src/IWG/cl_FEM_IWG_Time_DG.cpp};
+\path{projects/FEM/INT/test/UT_FEM_Time_DG.cpp};
+and the EXA examples cited in Section~\ref{sec:verification}.
+These sources define the implemented behavior.
+
+\bibitem{bathe} K.-J. Bathe, E. Ramm, E. L. Wilson (1975).
+\textit{Finite element formulations for large deformation dynamic analysis}.
+International Journal for Numerical Methods in Engineering 9, 353--386.
+\href{https://doi.org/10.1002/nme.1620090207}{doi:10.1002/nme.1620090207}.
+\href{https://web.mit.edu/kjb/www/Publications_Prior_to_1998/Finite_Element_Formulations_for_Large_Deformation_Dynamic_Analysis.pdf}{Author-hosted paper}.
+A prospective continuum arch benchmark, not a matched validation of the current clamped example.
+\end{thebibliography}
+\end{document}
