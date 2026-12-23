@@ -287,4 +287,163 @@ namespace moris::sdf
             }
         }
     }
+
+    //-------------------------------------------------------------------------------
+
+    // Every rank checks the same local geometry; these tests require no collectives
+    // or generated files and therefore also exercise the multi-rank test processes.
+    TEST_CASE( "SDF classifies every paired ray interval", "[sdf][sdf-raycast-regression]" )
+    {
+        Vector< real > tCrossings = { 0.0, 1.0, 3.0, 4.0, 6.0, 7.0 };
+
+        // Inside points cover the first, middle, and last interval. Outside points
+        // cover both ends and the gaps, independently of the ray coordinate axis.
+        for ( uint tAxis = 0; tAxis < 3; ++tAxis )
+        {
+            Matrix< DDRMat > tPoint( 3, 1, 0.0 );
+
+            for ( real tCoordinate : { 0.5, 3.5, 6.5 } )
+            {
+                tPoint( tAxis ) = tCoordinate;
+                INFO( "Ray axis " << tAxis << ", interior coordinate " << tCoordinate );
+                CHECK( check_if_node_is_inside_triangles( tCrossings, tPoint, tAxis ) == INSIDE );
+            }
+
+            for ( real tCoordinate : { -1.0, 2.0, 5.0, 8.0 } )
+            {
+                tPoint( tAxis ) = tCoordinate;
+                INFO( "Ray axis " << tAxis << ", exterior coordinate " << tCoordinate );
+                CHECK( check_if_node_is_inside_triangles( tCrossings, tPoint, tAxis ) == OUTSIDE );
+            }
+
+            // Preserve the existing strict interval bounds and retry convention
+            // for unresolved rays; the fix does not change surface-point policy.
+            for ( real tCoordinate : { 0.0, 1.0, 3.0, 4.0, 6.0, 7.0 } )
+            {
+                tPoint( tAxis ) = tCoordinate;
+                CHECK( check_if_node_is_inside_triangles( tCrossings, tPoint, tAxis ) == OUTSIDE );
+            }
+
+            Vector< real > tOddCrossings = { 0.0, 1.0, 3.0 };
+            Vector< real > tEmptyCrossings;
+            CHECK( check_if_node_is_inside_triangles( tOddCrossings, tPoint, tAxis ) == UNSURE );
+            CHECK( check_if_node_is_inside_triangles( tEmptyCrossings, tPoint, tAxis ) == UNSURE );
+        }
+    }
+
+    // Closed disconnected components and a connected concave solid both produce
+    // several enter/exit pairs along one ray. Check the helper and full raycast.
+    TEST_CASE( "SDF raycasts disconnected and concave solids", "[sdf][sdf-raycast-regression]" )
+    {
+        const std::string tDataPath = get_base_moris_dir() + "projects/GEN/SDF/test/data/";
+
+        for ( uint tAxis = 0; tAxis < 3; ++tAxis )
+        {
+            // A cyclic coordinate permutation preserves orientation and moves
+            // the fixture's multiple-interval direction onto the requested axis.
+            Matrix< DDRMat > tRotation( 3, 3, 0.0 );
+
+            for ( uint d = 0; d < 3; ++d )
+            {
+                tRotation( ( d + tAxis ) % 3, d ) = 1.0;
+            }
+
+            Object tBoxes( tDataPath + "three_boxes.obj" );
+            tBoxes.rotate( tRotation );
+
+            for ( real tCoordinate : { 0.5, 3.5, 6.5 } )
+            {
+                Matrix< DDRMat > tPoint( 3, 1 );
+                tPoint( tAxis )             = tCoordinate;
+                tPoint( ( tAxis + 1 ) % 3 ) = 0.33;
+                tPoint( ( tAxis + 2 ) % 3 ) = 0.42;
+                INFO( "Disconnected solid, ray axis " << tAxis << ", coordinate " << tCoordinate );
+                CHECK( voxelize( tBoxes, tPoint, tAxis ) == INSIDE );
+                CHECK( raycast_point( tBoxes, tPoint ) == INSIDE );
+            }
+
+            Object tConcave( tDataPath + "concave_u_prism.obj" );
+            tConcave.rotate( tRotation );
+
+            // The first two points are in the two upper arms; the third lies
+            // in their connecting bar. The notch and exterior remain outside.
+            const Matrix< DDRMat > tOriginalPoints = {
+                { 0.5, 2.0, 0.42 },
+                { 3.5, 2.0, 0.42 },
+                { 2.0, 0.5, 0.42 },
+                { 2.0, 2.0, 0.42 },
+                { 2.0, -0.5, 0.42 }
+            };
+
+            for ( uint i = 0; i < tOriginalPoints.n_rows(); ++i )
+            {
+                Matrix< DDRMat > tPoint( 3, 1 );
+
+                for ( uint d = 0; d < 3; ++d )
+                {
+                    tPoint( ( d + tAxis ) % 3 ) = tOriginalPoints( i, d );
+                }
+
+                const Object_Region tExpected = i < 3 ? INSIDE : OUTSIDE;
+                INFO( "Concave solid, ray axis " << tAxis << ", point " << i );
+                CHECK( voxelize( tConcave, tPoint, tAxis ) == tExpected );
+                CHECK( raycast_point( tConcave, tPoint ) == tExpected );
+            }
+        }
+    }
+
+    // Identical surfaces with different facet orders must yield the same sorted
+    // forward intersections, including when consecutive candidates are rejected.
+    TEST_CASE( "SDF forward intersections are invariant to facet order", "[sdf][sdf-raycast-regression]" )
+    {
+        const std::string              tDataPath            = get_base_moris_dir() + "projects/GEN/SDF/test/data/";
+        const Vector< real >           tOrigins             = { -1.0, 0.0, 0.5, 2.0, 6.5, 8.0 };
+        const Vector< Vector< real > > tExpectedCoordinates = {
+            { 0.0, 1.0, 3.0, 4.0, 6.0, 7.0 },
+            { 0.0, 1.0, 3.0, 4.0, 6.0, 7.0 },
+            { 1.0, 3.0, 4.0, 6.0, 7.0 },
+            { 3.0, 4.0, 6.0, 7.0 },
+            { 7.0 },
+            {}
+        };
+
+        for ( const char* tFixture : { "three_boxes.obj", "three_boxes_permuted.obj" } )
+        {
+            for ( real tShift : { 0.0, -10.0 } )
+            {
+                for ( uint tAxis = 0; tAxis < 3; ++tAxis )
+                {
+                    Object           tObject( tDataPath + tFixture, { tShift, tShift, tShift } );
+                    Matrix< DDRMat > tRotation( 3, 3, 0.0 );
+
+                    for ( uint d = 0; d < 3; ++d )
+                    {
+                        tRotation( ( d + tAxis ) % 3, d ) = 1.0;
+                    }
+
+                    tObject.rotate( tRotation );
+
+                    for ( uint i = 0; i < tOrigins.size(); ++i )
+                    {
+                        Matrix< DDRMat > tPoint( 3, 1 );
+                        tPoint( tAxis )             = tOrigins( i ) + tShift;
+                        tPoint( ( tAxis + 1 ) % 3 ) = 0.33 + tShift;
+                        tPoint( ( tAxis + 2 ) % 3 ) = 0.42 + tShift;
+
+                        INFO( tFixture << ", shift " << tShift << ", ray axis " << tAxis << ", origin " << tOrigins( i ) );
+                        const Vector< real > tActual = compute_distance_to_facets( tObject, tPoint, tAxis );
+                        REQUIRE( tActual.size() == tExpectedCoordinates( i ).size() );
+
+                        for ( uint j = 0; j < tActual.size(); ++j )
+                        {
+                            // The API returns axis coordinates, not distances
+                            // from the ray origin; points at the origin are kept.
+                            CHECK( tActual( j ) == Approx( tExpectedCoordinates( i )( j ) + tShift ).margin( 1e-12 ) );
+                            CHECK( tActual( j ) >= tPoint( tAxis ) - 1e-12 );
+                        }
+                    }
+                }
+            }
+        }
+    }
 }    // namespace moris::sdf

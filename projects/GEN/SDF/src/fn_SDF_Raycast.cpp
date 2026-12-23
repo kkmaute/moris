@@ -109,15 +109,21 @@ namespace moris::sdf
                 // preselect triangles in positive and negative aAxis directions for intersection test
                 Vector< uint > tCandidateFacets = preselect_triangles( aObject, aPoint, aAxis );
 
-                // filter out facets that are definitely in the negative aAxis direction from the point
-                // FIXME: a different preselection function could be written to avoid extra checks
+                // Candidate entries are facet indices, not positions in the
+                // object. Compact in place so consecutive rejections are not skipped.
+                uint tRetainedFacets = 0;
+
                 for ( uint iCandidate = 0; iCandidate < tCandidateFacets.size(); iCandidate++ )
                 {
-                    if ( aObject.get_facet_max_coord( iCandidate, aAxis ) < aPoint( aAxis ) )
+                    const uint tFacetIndex = tCandidateFacets( iCandidate );
+
+                    if ( aObject.get_facet_max_coord( tFacetIndex, aAxis ) >= aPoint( aAxis ) )
                     {
-                        tCandidateFacets.erase( iCandidate );
+                        tCandidateFacets( tRetainedFacets++ ) = tFacetIndex;
                     }
                 }
+
+                tCandidateFacets.resize( tRetainedFacets );
 
                 // from the candidate triangles, perform intersection
                 Vector< Facet* > tIntersectedFacets = intersect_triangles( tCandidateFacets, aObject, aPoint, aAxis );
@@ -125,14 +131,21 @@ namespace moris::sdf
                 // compute intersection locations
                 Vector< real > tIntersectionCoordinates = intersect_ray_with_facets( tIntersectedFacets, aPoint, aAxis );
 
-                // remove intersection locations that are behind the point
+                // Keep sorted forward coordinates, including an intersection at
+                // the origin. Stable compaction also handles adjacent removals.
+                uint tRetainedIntersections = 0;
+
                 for ( uint iIntersection = 0; iIntersection < tIntersectionCoordinates.size(); iIntersection++ )
                 {
-                    if ( tIntersectionCoordinates( iIntersection ) < aPoint( aAxis ) )
+                    const real tCoordinate = tIntersectionCoordinates( iIntersection );
+
+                    if ( tCoordinate >= aPoint( aAxis ) )
                     {
-                        tIntersectionCoordinates.erase( iIntersection );
+                        tIntersectionCoordinates( tRetainedIntersections++ ) = tCoordinate;
                     }
                 }
+
+                tIntersectionCoordinates.resize( tRetainedIntersections );
 
                 return tIntersectionCoordinates;
             }
@@ -504,25 +517,30 @@ namespace moris::sdf
 
     Object_Region
     check_if_node_is_inside_triangles(
-            Vector< real >& aIntersectionCoords,
-            Matrix< DDRMat >&    aPoint,
-            uint                 aAxis )
+            Vector< real >&   aIntersectionCoords,
+            Matrix< DDRMat >& aPoint,
+            uint              aAxis )
     {
-        uint tNumCoordsK = aIntersectionCoords.size();
+        const uint tNumCoordsK = aIntersectionCoords.size();
 
-        uint tNodeIsInside = 2;
-
-        // only even number of intersections is considered
-        if ( tNumCoordsK % 2 == 0 )
+        // Preserve the retry result for rays without a complete enter/exit pairing.
+        if ( tNumCoordsK == 0 || tNumCoordsK % 2 != 0 )
         {
-            for ( uint iIntersectionIndex = 0; iIntersectionIndex < tNumCoordsK / 2; ++iIntersectionIndex )
+            return UNSURE;
+        }
+
+        // A concave or disconnected solid can occupy several sorted intervals.
+        // Membership in an earlier pair must not be overwritten by a later pair.
+        for ( uint iIntersectionIndex = 0; iIntersectionIndex < tNumCoordsK; iIntersectionIndex += 2 )
+        {
+            if ( aPoint( aAxis ) > aIntersectionCoords( iIntersectionIndex )
+                    && aPoint( aAxis ) < aIntersectionCoords( iIntersectionIndex + 1 ) )
             {
-                tNodeIsInside = ( aPoint( aAxis ) > aIntersectionCoords( 2 * iIntersectionIndex ) )
-                            and ( aPoint( aAxis ) < aIntersectionCoords( 2 * iIntersectionIndex + 1 ) );
+                return INSIDE;
             }
         }
 
-        return static_cast< Object_Region >( tNodeIsInside );
+        return OUTSIDE;
     }
 
     //-------------------------------------------------------------------------------

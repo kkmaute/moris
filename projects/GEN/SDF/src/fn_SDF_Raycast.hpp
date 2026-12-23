@@ -160,10 +160,12 @@ namespace moris::sdf
      * determines if aPoint is within the closed collection of triangles
      * NOTE: Only to be used with 3D raycasts
      *
-     * @param aIntersectionCoords locations where the ray intersects the facets
+     * @param aIntersectionCoords sorted coordinates along the full ray line,
+     *        paired as entry/exit intervals; any interval can contain the point
      * @param aPoint spatial location of the origin of the ray
      * @param aAxis coordinate axis in which the ray was cast from
-     * @return whether the point is inside the object or not. 0 = outside, 1 = inside, 2 = unsure
+     * @return INSIDE for strict membership in any paired interval, OUTSIDE
+     *         otherwise, or UNSURE for empty or odd intersection counts
      */
     Object_Region
     check_if_node_is_inside_triangles(
