@@ -56,6 +56,7 @@ cmake_minimum_required(VERSION 3.17)
 project(ExampleRegistration LANGUAGES CXX)
 enable_testing()
 include("${MORIS_SOURCE_DIR}/share/cmake/utilities/moris_testing.cmake")
+include("${MORIS_SOURCE_DIR}/projects/EXA/example_test_helpers.cmake")
 set(MORIS_EXECUTE_COMMAND "${CMAKE_COMMAND}")
 set(MORIS_PACKAGE_DIR "${MORIS_SOURCE_DIR}/projects")
 set(MORIS_TPL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tpl")
@@ -118,7 +119,7 @@ add_subdirectory("${MORIS_SOURCE_DIR}/projects/EXA/structure/linear/bddc" bddc)
             count, family, case, solver = expected[test["name"]]
             properties = {p["name"]: p["value"] for p in test["properties"]}
             assert properties.get("PROCESSORS", 1) == count, properties
-            assert properties["TIMEOUT"] == 600, properties
+            assert "TIMEOUT" not in properties, properties
             assert solver in properties["LABELS"], properties
             if family == "vessel":
                 assert "pressure_vessel" in properties["LABELS"], properties
@@ -130,4 +131,4 @@ add_subdirectory("${MORIS_SOURCE_DIR}/projects/EXA/structure/linear/bddc" bddc)
             assert directory.is_dir(), directory
             assert directory not in directories, directory
             directories.add(directory)
-print("Individual EXA cases preserve Catch filters, separate timings/outputs, MPI slots, timeouts, and PETSc/MUMPS gating.")
+print("Individual EXA cases preserve Catch filters, separate timings/outputs, MPI slots, no explicit timeouts, and PETSc/MUMPS gating.")

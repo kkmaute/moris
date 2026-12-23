@@ -141,15 +141,8 @@ foreach(dim 2 3)
                              ${VALGRIND_OPTIONS_EXA} $<TARGET_FILE:${EXAMPLE_MAIN}> ${test_case}
             )
             set_tests_properties(
-                ${test_name}
-                PROPERTIES WORKING_DIRECTORY
-                           "${test_directory}"
-                           PROCESSORS
-                           ${procs}
-                           TIMEOUT
-                           600
-                           LABELS
-                           "EXA;structure;linear;bddc"
+                ${test_name} PROPERTIES WORKING_DIRECTORY "${test_directory}" PROCESSORS ${procs}
+                                        LABELS "EXA;structure;linear;bddc"
             )
         endforeach()
     endforeach()

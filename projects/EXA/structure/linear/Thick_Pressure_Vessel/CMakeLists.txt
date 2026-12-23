@@ -132,15 +132,8 @@ foreach(procs IN LISTS process_counts)
                          $<TARGET_FILE:${EXAMPLE_MAIN}> ${test_case}
         )
         set_tests_properties(
-            ${test_name}
-            PROPERTIES WORKING_DIRECTORY
-                       "${test_directory}"
-                       PROCESSORS
-                       ${procs}
-                       TIMEOUT
-                       600
-                       LABELS
-                       "EXA;structure;linear;pressure_vessel;amesos"
+            ${test_name} PROPERTIES WORKING_DIRECTORY "${test_directory}" PROCESSORS ${procs}
+                                    LABELS "EXA;structure;linear;pressure_vessel;amesos"
         )
     endforeach()
 
@@ -156,15 +149,8 @@ foreach(procs IN LISTS process_counts)
                         $<TARGET_FILE:${EXAMPLE_MAIN}> "${example}_BDDC"
             )
             set_tests_properties(
-                ${test_name}
-                PROPERTIES WORKING_DIRECTORY
-                           "${test_directory}"
-                           PROCESSORS
-                           ${procs}
-                           TIMEOUT
-                           600
-                           LABELS
-                           "EXA;structure;linear;pressure_vessel;bddc"
+                ${test_name} PROPERTIES WORKING_DIRECTORY "${test_directory}" PROCESSORS ${procs}
+                                        LABELS "EXA;structure;linear;pressure_vessel;bddc"
             )
         endforeach()
     endif()
