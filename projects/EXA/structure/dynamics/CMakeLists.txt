@@ -1,2 +1,3 @@
 add_subdirectory(Time_DG_Cantilever)
 add_subdirectory(Toss_Ruler)
+add_subdirectory(Shallow_Arch_Snap_Through)

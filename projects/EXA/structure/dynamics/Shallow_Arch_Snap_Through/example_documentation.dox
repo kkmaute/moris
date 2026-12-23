@@ -1,0 +1,163 @@
+/**
+@page exa_shallow_arch_snap_through Dynamic snap-through of an immersed shallow arch
+
+@section arch_benchmark Benchmark and scope
+
+The geometry, section, elastic constants and clamped supports follow the shallow
+circular-arch benchmark attributed to E. Ramm, "Strategies for Tracing the
+Nonlinear Response Near Limit Points", in Nonlinear Finite Element Analysis in
+Structural Mechanics (1981), and P. Sharifi and E. P. Popov, "Nonlinear Buckling
+Analysis of Sandwich Arches", ASCE Journal of the Engineering Mechanics Division
+97 (1971), 1397-1412. An accessible specification and input are provided by
+Abaqus, "Snap-through buckling analysis of circular arches":
+https://docs.software.vt.edu/abaqusv2025/English/SIMACAEEXARefMap/simaexa-c-snapbuckling.htm
+and
+https://docs.software.vt.edu/abaqusv2025/English/SIMAINPRefResources/snapbuckling_shallow_step1.inp .
+
+The published beam problem has radius R=100, span L=56, rise H=4, in-plane
+thickness h=2, extrusion width b=1, E=1e7 and nu=0.25. Both ends are clamped.
+The reference reports static snap-through around pressure 1000. Its Riks
+procedure follows the equilibrium path. This example instead adds reference
+inertia and applies a held step load, so that the initial arch evolves through
+snap-through using transient dynamics without arc-length control.
+
+This is a dynamic continuum extension of the static benchmark. The paper's
+static limit load is context, not an asserted transient critical load or a
+numerical reference for this discretization. The original follower pressure is
+replaced by a dead nominal traction normal to the reference outer surface.
+No damping, contact, prestress, manufactured displacement or imposed crown
+motion is used. A two-dimensional St. Venant-Kirchhoff plane-stress continuum
+replaces the beam model. Finite rotations and geometric stiffness are retained.
+
+@section arch_units Units and geometry
+
+Lengths are divided by R and stresses by E. The input therefore uses R=1,
+L/2=0.28, H=0.04, h=0.02, b=0.01, E=1 and nu=0.25. Reference density is one.
+For a chosen physical density rho, reported time tau corresponds to
+ t = tau*R*sqrt(rho/E).
+The static source supplies no density; this scaling defines the dynamic
+extension explicitly. Pressure/E is 2e-5 in the low-load control and 2e-4 in
+the snapping case, corresponding to pressure 200 and 2000 in source units.
+
+Only the symmetric right half is modeled. The circular center is (0,-0.96).
+With r=sqrt(x*x+(y+0.96)^2), the material satisfies
+ r-0.99 > 0, r-1.01 < 0, 0.96*(x-0.28)-0.28*y < 0.
+The last level set cuts the radial end through (0.28,0). The half-arch area
+is analytically 0.02*asin(0.28). The reference outer crown is (0,0.05).
+
+HMR supplies a Cartesian background on [0,0.30] x [-0.023,0.062]. GEN inserts
+the two circular and one linear level sets; XTK decomposes intersected cells,
+enriches the Q2 B-spline space and creates the active integration sets. The
+curved surfaces and inclined support are immersed boundaries. Only x=0 is
+fitted to the background. It imposes UX=0 by Nitsche; UY remains free. The
+inclined end has UX=UY=0. Symmetry restricts this example to symmetric motion;
+it cannot establish stability against asymmetric modes.
+
+Phase 0 is the sole material; phases 1, 2 and 3 are void inside the inner
+circle, outside the outer circle and beyond the clamped end, respectively.
+The voids carry no bulk or inertia equations. The outer solid/void interface
+receives traction -q*(x,y+0.96)/r for all t>=0. All remaining physical surfaces
+are traction-free. Width multiplies bulk, inertia, boundary and ghost terms.
+
+@section arch_time Time integration and output
+
+The displacement-only energy-corrected DG(1) method uses two displacement
+traces per slab and consistent reference inertia. The initial displacement
+and velocity are zero. Spatial bulk, boundary and ghost IWGs use time_dg=true;
+TIME_DG_MASS supplies time coupling and commits endpoint velocity history.
+Amesos solves the nonsymmetric Newton systems. Required tolerances are in the
+input's SOL parameter lists. No PETSC_OPTIONS or environment-variable example
+configuration is required.
+
+The standalone input uses 32x9 background elements and 300 uniform slabs to tau=30.
+Fixed regressions use 12x4 elements and 80 slabs to tau=20 (dt=0.25).
+The shared EXA main loads the input library; driver globals select each fixed
+regression case. Standalone external-input builds supply the same snapping-case
+defaults without depending on test-driver symbols.
+
+VIS writes Shallow_Arch_Snap_Through.exo with nodal UX, UY and det(F).
+Global outgoing-endpoint IQIs give reference area, integral of UY, kinetic
+energy and strain energy. Kinetic energy uses the committed DG reconstruction
+ v_out=(-3*q_in+q_out+2*q_previous)/dt,
+not gradt(u). All spatial integration is performed by FEM IQIs. The test driver
+writes Shallow_Arch_Response.csv on rank zero with crown UY, mean UY and both
+energies at each output time. In ParaView, form the vector
+UX*iHat+UY*jHat in a Calculator and apply Warp By Vector at scale one.
+These are physical energy diagnostics; they do
+not include the Nitsche and ghost stabilization contributions.
+
+@section arch_checks Regression checks
+
+Each fixed load case has its own CTest working directory and removes prior checked output
+before execution. check_results() uses Exodus_IO_Helper, following neighboring
+EXA examples. The low-load case must stay above the chord; the larger-load case
+must carry the crown through a displacement exceeding twice the original rise.
+Stored regression references check local node/element counts, crown coordinates,
+crown UY at tau=2.5,5,10,15,20, peak crown drop, peak kinetic energy and final
+mean UY and energies. These references come from the fixed 12x4, dt=0.25
+optimized Armadillo run; one- and two-rank crown histories agreed within 2e-15.
+They are numerical regression references, independent of the literature curves.
+Time stamps, finite material-node fields, positive area, and nonnegative endpoint
+kinetic and strain energies are checked throughout the trajectory. The area
+is compared with the independent annular-sector expression, allowing for the
+piecewise representation of the level sets. VIS fields zero and one are
+reserved for Node_Id and Node_Index.
+
+The helper shares its nodal and global time index. Global histories are read
+and the reader is closed before opening the nodal-history reader, so an IQI
+read cannot leave a stale nodal time slice. Unused void vertices have undefined
+VIS fields and are excluded from physical field checks; strict interior
+material nodes also require det(F)>0 throughout the trajectory.
+
+Only rank zero reads the designated crown reference; all ranks check their
+local mesh and fields. Global IQIs already contain the parallel assembly.
+Exodus readers close before collective checks. gPrintReferenceValues prints
+mesh and response diagnostics for inspecting regression data.
+
+Run the example's selected tests with
+@code
+cmake --build build_dbg --target Main_Shallow_Arch_Snap_Through Shallow_Arch_Snap_Through --parallel 4
+ctest --test-dir build_dbg -R '^Shallow_Arch_Snap_Through-' --output-on-failure
+@endcode
+
+Optional hidden Catch tags <tt>[.ArchTimeRefined]</tt> and
+<tt>[.ArchMeshRefined]</tt> retain the snapping load. The first
+uses 12x4 elements and 160 slabs to tau=20; the second uses 24x8 elements and
+the same 160 slabs. Run each explicitly in its own working directory. Their
+CSV histories allow independent temporal and joint spatial/temporal comparisons.
+They use physical trajectory and IQI checks instead of numerical references
+from a different mesh or time grid. They are excluded from default Catch runs
+and CTest registration to keep routine regression costs bounded.
+
+@section arch_refinement Resolution study
+
+Optimized Armadillo runs with the same material, traction and Newton tolerances
+produced the following first peak crown drops (within tau<=10):
+
+<table>
+<tr><th>Background mesh</th><th>Time step</th><th>First peak drop / R</th></tr>
+<tr><td>12x4</td><td>0.25</td><td>0.09863814458</td></tr>
+<tr><td>12x4</td><td>0.125</td><td>0.09882251598</td></tr>
+<tr><td>24x8</td><td>0.125</td><td>0.09912468189</td></tr>
+<tr><td>32x9</td><td>0.10</td><td>0.09924193007</td></tr>
+</table>
+
+Every resolution inverts. The 24x8 and 32x9 histories differ by at most
+2.52e-4 in crown UY through tau=20 (the finer history is linearly interpolated
+when output times differ). Their first peak drops differ by about 0.12%.
+The low-load fixed regression has maximum crown drop 0.00355959178 and does
+not invert. Physical orientation remains positive at the checked material nodes.
+
+The fixed regression is deliberately coarse. Its time-halved trajectory can
+differ more from the fine trajectory at later times because temporal and
+spatial phase errors can partially cancel. Halving time alone does not remove
+the spatial error. Use the finer standalone configuration for demonstrations
+and perform further resolution studies before extracting critical loads,
+long-time phase accuracy or stability boundaries. These runs establish a
+resolved snap-through demonstration, not a formal convergence order or a
+quantitative reproduction of the source's static/follower-pressure curve.
+
+The standalone input can also be built and run with the normal moris.sh
+external-input workflow. See @ref fem_time_dg_elastodynamics for the temporal
+formulation and its supported structural IWG combinations.
+*/
