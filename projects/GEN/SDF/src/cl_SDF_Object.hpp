@@ -26,7 +26,7 @@ namespace moris::sdf
         const real                         mMeshHighPass = 1e-9;
         Vector< std::shared_ptr< Facet > > mFacets;
 
-        uint mDimension;
+        uint mDimension = 0;
         uint mNumberOfFacets;
 
         //-------------------------------------------------------------------------------
@@ -133,8 +133,8 @@ namespace moris::sdf
         //-------------------------------------------------------------------------------
 
         /**
-         * loads an ascii file and creates vertex and facet objects
-         * Facets are either lines in 2D or triangles in 3D
+         * Loads two-dimensional lines or three-dimensional OBJ triangles with
+         * the constructor scale and offset.
          */
         void
         load_from_object_file( const std::string& aFilePath, const Vector< real >& aOffsets, const Vector< real >& aScale );
@@ -142,11 +142,13 @@ namespace moris::sdf
         //-------------------------------------------------------------------------------
 
         /**
-         * loads an ascii file and creates vertex and facet objects
-         * Facets are either lines in 2D or triangles in 3D
+         * Loads three-dimensional ASCII STL triangles and applies the constructor
+         * scale and offset before recording the original coordinates.
          */
         void
-        load_from_stl_file( const std::string& aFilePath );
+        load_from_stl_file( const std::string& aFilePath,
+                const Vector< real >&          aOffsets,
+                const Vector< real >&          aScale );
 
         //-------------------------------------------------------------------------------
 

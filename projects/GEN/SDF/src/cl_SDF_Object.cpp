@@ -9,6 +9,7 @@
  */
 
 #include <cl_SDF_Object.hpp>
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 
@@ -41,7 +42,7 @@ namespace moris::sdf
         }
         else if ( tFileExt == "stl" )
         {
-            this->load_from_stl_file( aFilePath );
+            this->load_from_stl_file( aFilePath, aOffsets, aScale );
         }
         else
         {
@@ -58,6 +59,13 @@ namespace moris::sdf
         // copy file into buffer
         Vector< std::string > tBuffer;
         this->load_ascii_to_buffer( aFilePath, tBuffer );
+
+        // Recognize records independently of indentation, tabs, repeated spaces,
+        // and trailing comments. Coordinate tokens, not separators, define dimension.
+        for ( std::string& tLine : tBuffer )
+        {
+            tLine = clean( tLine.substr( 0, tLine.find( '#' ) ) );
+        }
 
         // step 1: count number of dimensions, vertices and facets in file
 
@@ -80,24 +88,31 @@ namespace moris::sdf
             if ( tBuffer( k ).substr( 0, 2 ) == "v " )
             {
                 ++tNumberOfVertices;
-                // for the first line only, determine the number of columns
+                const Vector< std::string > tWords = string_to_words( tBuffer( k ) );
+
+                // The first vertex establishes the supported spatial dimension.
                 if ( !tDimsDetermined )
                 {
-                    for ( char c : tBuffer( k ) )
-                    {
-                        if ( c == ' ' or c == '\t' )
-                        {
-                            mDimension++;
-                        }
-                    }
+                    mDimension = tWords.size() - 1;
+                    MORIS_ERROR( mDimension == 2 || mDimension == 3,
+                            "SDF Object() - .obj files with %d dimensions not supported.",
+                            mDimension );
                     tDimsDetermined = true;
                 }
+
+                MORIS_ERROR( tWords.size() == mDimension + 1,
+                        "SDF Object() - Inconsistent number of vertex coordinates." );
             }
             else if ( tBuffer( k ).substr( 0, 2 ) == "f " )
             {
                 ++tNumberOfFacets;
             }
         }
+
+        MORIS_ERROR( tNumberOfVertices > 0 && tNumberOfFacets > 0,
+                "SDF Object() - OBJ file must contain vertices and facets." );
+        MORIS_ERROR( aOffsets.size() >= mDimension && aScale.size() >= mDimension,
+                "SDF Object() - Offset and scale vectors must cover every coordinate dimension." );
 
         // step 2: create vertices
         Vector< std::shared_ptr< Facet_Vertex > > tVertices( tNumberOfVertices );
@@ -113,12 +128,13 @@ namespace moris::sdf
                 // create matrix with coordinates
                 Matrix< DDRMat > tNodeCoords( mDimension, 1 );
 
-                float tX[ 3 ];
+                float tX[ 3 ]          = { 0.0f, 0.0f, 0.0f };
+                sint  tCoordinatesRead = 0;
 
                 if ( mDimension == 3 )
                 {
                     // read ascii data into coordinates
-                    std::sscanf( tBuffer( k ).substr( 2, tBuffer( k ).length() ).c_str(),
+                    tCoordinatesRead = std::sscanf( tBuffer( k ).substr( 2, tBuffer( k ).length() ).c_str(),
                             "%f %f %f",
                             &tX[ 0 ],
                             &tX[ 1 ],
@@ -127,7 +143,7 @@ namespace moris::sdf
                 else if ( mDimension == 2 )
                 {
                     // read ascii data into coordinates
-                    std::sscanf( tBuffer( k ).substr( 2, tBuffer( k ).length() ).c_str(),
+                    tCoordinatesRead = std::sscanf( tBuffer( k ).substr( 2, tBuffer( k ).length() ).c_str(),
                             "%f %f",
                             &tX[ 0 ],
                             &tX[ 1 ] );
@@ -136,6 +152,9 @@ namespace moris::sdf
                 {
                     MORIS_ERROR( false, "SDF Object() - .obj files with %d dimensions not supported.", mDimension );
                 }
+
+                MORIS_ERROR( tCoordinatesRead == static_cast< sint >( mDimension ),
+                        "SDF Object() - Invalid vertex coordinate record." );
 
                 // test coordinates for highpass
                 for ( uint i = 0; i < mDimension; ++i )
@@ -177,11 +196,12 @@ namespace moris::sdf
             {
                 // temporary container for vertices
                 Vector< std::shared_ptr< Facet_Vertex > > tNodes( mDimension, nullptr );
-                Matrix< DDUMat >                          tNodeIndices( 3, 1 );
+                Matrix< DDUMat >                          tNodeIndices( 3, 1, 0 );
+                sint                                      tIndicesRead = 0;
                 // read facet topology
                 if ( mDimension == 3 )
                 {
-                    std::sscanf( tBuffer( k ).substr( 2, tBuffer( k ).length() ).c_str(),
+                    tIndicesRead = std::sscanf( tBuffer( k ).substr( 2, tBuffer( k ).length() ).c_str(),
                             "%u %u %u",
                             &tNodeIndices( 0 ),
                             &tNodeIndices( 1 ),
@@ -189,7 +209,7 @@ namespace moris::sdf
                 }
                 else if ( mDimension == 2 )
                 {
-                    std::sscanf( tBuffer( k ).substr( 2, tBuffer( k ).length() ).c_str(),
+                    tIndicesRead = std::sscanf( tBuffer( k ).substr( 2, tBuffer( k ).length() ).c_str(),
                             "%u %u",
                             &tNodeIndices( 0 ),
                             &tNodeIndices( 1 ) );
@@ -198,6 +218,9 @@ namespace moris::sdf
                 {
                     MORIS_ERROR( false, "SDF Object() - .obj files with %d dimensions not supported.", mDimension );
                 }
+
+                MORIS_ERROR( tIndicesRead == static_cast< sint >( mDimension ),
+                        "SDF Object() - Invalid facet vertex indices." );
 
                 // assign vertices with facet
                 for ( uint i = 0; i < mDimension; ++i )
@@ -281,8 +304,15 @@ namespace moris::sdf
     // note: this routines reads the ascii stl files
     // for binary stl see https://en.wikipedia.org/wiki/STL_(file_format)
     void
-    Object::load_from_stl_file( const std::string& aFilePath )
+    Object::load_from_stl_file( const std::string& aFilePath,
+            const Vector< real >&                  aOffsets,
+            const Vector< real >&                  aScale )
     {
+        // STL stores three-dimensional triangles regardless of file whitespace.
+        mDimension = 3;
+        MORIS_ERROR( aOffsets.size() >= mDimension && aScale.size() >= mDimension,
+                "SDF Object() - Offset and scale vectors must cover every coordinate dimension." );
+
         // copy file into buffer
         Vector< std::string > tBuffer;
         this->load_ascii_to_buffer( aFilePath, tBuffer );
@@ -336,10 +366,15 @@ namespace moris::sdf
             {
                 if ( tWords( 0 ) == "vertex" )
                 {
-                    // parse words to coords
-                    tNodeCoords( 0 ) = stod( tWords( 1 ) );
-                    tNodeCoords( 1 ) = stod( tWords( 2 ) );
-                    tNodeCoords( 2 ) = stod( tWords( 3 ) );
+                    MORIS_ERROR( tWords.size() == 4 && tVertexCount < tVertices.size(),
+                            "SDF Object() - Invalid STL vertex record or facet count." );
+
+                    // Transform before creating the vertex so coordinate resets
+                    // preserve the constructor placement, as with OBJ inputs.
+                    for ( uint d = 0; d < mDimension; ++d )
+                    {
+                        tNodeCoords( d ) = stod( tWords( d + 1 ) ) * aScale( d ) + aOffsets( d );
+                    }
 
                     // create vertex
                     tVertices( tVertexCount ) = std::make_shared< Facet_Vertex >( tVertexCount, tNodeCoords );
