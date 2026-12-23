@@ -1,0 +1,838 @@
+% Copyright (c) 2026 University of Colorado.
+% Licensed under the MIT license. See LICENSE.txt in the MORIS root.
+% Build twice with pdflatex, or use tectonic. No external figures or BibTeX needed.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,longtable,array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single}
+\setlength{\emergencystretch}{3em}
+\Urlmuskip=0mu plus 1mu
+\setlist{leftmargin=*}
+\newcommand{\dd}{\,\mathrm{d}}
+\newcommand{\trans}{^{\mathsf T}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\mat}[1]{\bm{#1}}
+\DeclareMathOperator{\diag}{diag}
+\title{Global Degrees of Freedom in MORIS\\
+\large Implementation plan with IWG-based boundary multipliers}
+\author{Design proposal for implementation and review}
+\date{December 15, 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+This plan introduces mesh-independent global unknowns into MORIS, beginning
+with Lagrange multipliers that constrain the mean translation of an immersed
+boundary section. Two conventional IWG contributions assemble the reaction
+and constraint equations through existing FEM boundary quadrature. Shared
+extensions to MSI registration, local assembly layouts, projection, graph
+construction and distributed maps supply the missing infrastructure. Ordinary
+spatial fields retain their existing interpolation and assembly path.
+The first implementation targets linear constraints on a fixed reference
+boundary, monolithic forward solves and the current displacement DG(1)
+dynamics. The design distinguishes spatial association, physical role and
+temporal representation so that later applications can include arc-length
+load factors, integral constraints and lumped dynamic variables. This is an
+implementation proposal; the functionality described here is not yet present.
+\end{abstract}
+\tableofcontents
+\clearpage
+
+\section{Recommended architecture and initial scope}
+
+The recommended design has three layers:
+\begin{enumerate}
+\item \textbf{MSI owns global unknown identities and algebraic DOFs.}
+A named global block has components, a temporal policy, one owner for each
+coefficient, and shared copies on ranks that consume it. It has no mesh node,
+spatial interpolation basis or fictitious element.
+\item \textbf{FEM IWGs define the boundary equations.}
+A reaction IWG has displacement residual rows and multiplier columns. A
+constraint IWG has multiplier rows and displacement columns. Both use the
+same side set, quadrature, component selection and normalization data.
+\item \textbf{SOL assembles and solves the augmented distributed problem.}
+The extra unknowns enter normal solver vectors, maps, graph construction and
+Newton updates. Their role determines initialization and time integration.
+\end{enumerate}
+
+\textbf{Initial deliverable.} Support two-dimensional mean-translation pins
+on fitted and immersed reference side sets, first statically and then with the
+current DG(1) elastodynamics. Use existing general direct solvers for the initial
+qualification. Include one-, two- and four-rank tests of the generic constraint
+infrastructure. Introduce three-dimensional translation constraints after the
+same machinery passes three-dimensional fixtures.
+
+The first constraints have a fixed reference integration domain, constant
+component-selection matrix and prescribed zero target. Affine-in-time targets
+can be added with the temporal tests described in Section~\ref{sec:time}.
+Changing active supports, current-configuration measures, solution-dependent
+selectors, adaptive redistribution during a trajectory, sensitivities and
+arc-length algorithms require additional implementation and qualification.
+Unsupported combinations must be detected during setup, rather than returning
+incomplete derivatives or silently using a spatial field fallback.
+
+\section{Current interfaces and the missing capability}
+
+The inspected baseline is branch \code{cmake-refactor}, commit
+\code{6418043ad}, with the working tree inspected on December 14, 2026.
+The following observations determine the implementation boundaries:
+\begin{itemize}
+\item \code{MSI::Dof_Manager::create_adofs()} currently obtains DOFs through
+physical DOF hosts and discretization information. Its owned and shared lists,
+type/time identifiers, numbering and map queries must also represent registered
+global blocks.
+\item \code{MSI::Dof_Type} contains \code{LAMBDAX}, \code{LAMBDAY} and
+\code{LAMBDAZ}. These names alone do not create global unknowns; the inspected
+string-conversion maps also need corresponding entries. Legacy SLM interface
+IWGs use spatial field interpolators, including \code{VX} as a multiplier
+field. They do not supply the globally constant boundary multiplier required here.
+\item \code{Assembly_Dof_Layout} resolves requested and secondary spatial
+fields separately for leader and follower. Extend this common layout with
+explicit global blocks, while preserving the two-side spatial organization.
+\item \code{Equation_Object} projection and solution extraction currently
+traverse physical DOF hosts. Global coefficients require an identity projection
+and direct vector access, without inventing a physical host.
+\item \code{IWG} already separates residual and Jacobian evaluation, declares
+dependencies and assembles through \code{Set}. This is the correct location
+for the boundary weak forms.
+\item \code{IWG_Time_DG_Spatial::add_lifted_rows()} currently looks up a
+spatial field interpolator for each residual group. It cannot process a global
+residual row without a shared temporal-layout extension.
+\end{itemize}
+
+The word ``global'' in existing IWG dependency-list names often means the full
+set of dependent \emph{spatial field types}. The proposed mesh-independent
+association is a separate concept and must be explicit in APIs and documentation.
+
+\section{Boundary constraint and physical interpretation}
+\label{sec:constraint}
+
+Let $\Gamma_p$ be a fixed reference end section and let $\dd A$ include the
+reference extrusion thickness in a two-dimensional model. Define
+\begin{equation}
+ A_p=\int_{\Gamma_p}\dd A>0,\qquad
+ \mat c(\mat u)=\frac{1}{A_p}\int_{\Gamma_p}\mat S\mat u\dd A,
+ \qquad \mat g=\mat c-\mat d=\mat 0.
+ \label{eq:constraint}
+\end{equation}
+Here $\mat S\in\mathbb R^{m\times d}$ selects constrained translation
+components. For a two-dimensional pin, $m=d=2$ and $\mat S=\mat I$.
+The target is initially $\mat d=\mat 0$.
+
+With $\mat u=\mat N\mat q$, define
+\begin{equation}
+ \mat C=\frac{1}{A_p}\int_{\Gamma_p}\mat S\mat N\dd A,
+ \qquad \mat g=\mat C\mat q-\mat d.
+ \label{eq:C}
+\end{equation}
+The operator must ultimately act on the enriched algebraic coefficients, using
+the same physical-to-algebraic transformation as the adjoining FEM equations.
+A vertex ID or a VIS node number is not a displacement coefficient ID.
+
+\subsection{Why a section can rotate freely}
+Let $\mat X_p=A_p^{-1}\int_{\Gamma_p}\mat X\dd A$. A finite rigid rotation
+about this centroid has displacement
+\begin{equation}
+ \mat u(\mat X)=(\mat Q-\mat I)(\mat X-\mat X_p),
+ \qquad \mat Q\trans\mat Q=\mat I.
+\end{equation}
+Its mean displacement vanishes exactly. Fixing the mean translation therefore
+does not prescribe section rotation. The section can also warp; the constraint
+does not impose a rigid-section ansatz.
+
+This is a continuum idealization of a pin. A strict reproduction of a published
+finite-element benchmark must still establish whether its support fixes one
+midpoint node, constrains section averages or uses another discrete realization.
+A mean constraint is not automatically identical to a particular nodal pin.
+For a three-dimensional section, three mean-translation constraints leave all
+three rotations free: this is a spherical-joint idealization. A revolute joint
+with only one free rotation needs additional, separately derived conditions.
+
+\subsection{Multiplier sign, dimensions and tangent}
+Choose the support potential
+\begin{equation}
+ \Pi_p=\mat\lambda\trans(\mat C\mat q-\mat d).
+\end{equation}
+Using an internal-minus-external FEM residual gives
+\begin{align}
+ \mat R_q&=\mat R_{\mathrm{FEM}}+\mat C\trans\mat\lambda,
+ &\mat R_\lambda&=\mat C\mat q-\mat d,\\
+ \mat J&=\begin{bmatrix}
+ \mat K&\mat C\trans\\ \mat C&\mat 0
+ \end{bmatrix}.
+ \label{eq:static}
+\end{align}
+These are spatial expressions; the DG system is derived separately below.
+Normalization makes $\mat C$ dimensionless and $\mat\lambda$ force-valued.
+The force applied to the body by the support is $-\mat C\trans\mat\lambda$
+with this sign convention. For a full translation pin with constant $\mat S$,
+the resultant is $-\mat S\trans\mat\lambda$.
+
+The associated reference nominal traction is uniform over the section,
+$-\mat S\trans\mat\lambda/A_p$. It produces zero resultant moment about the
+current section centroid. For a zero-target full pin, that centroid remains at
+$\mat X_p$, so the moment about the fixed pin is also zero. This statement
+uses the same reference area weighting in the constraint and reaction.
+Thickness must be included once in $\dd A$ and must not be multiplied again
+when applying the normalized reaction operator.
+
+\section{Global DOF registration and lifecycle}
+\label{sec:registry}
+
+Introduce a model-level registry, provisionally named
+\code{MSI::Global_Dof_Registry}. The name and interfaces are proposals, not
+existing MORIS APIs. A block descriptor contains:
+\begin{itemize}
+\item a stable logical block key, such as \code{right_pin_reaction};
+\item component labels and component ordering;
+\item association \code{GLOBAL}, distinct from spatial interpolation;
+\item physical role, initially \code{ALGEBRAIC_MULTIPLIER};
+\item temporal policy and coefficient count;
+\item consuming equation sets and an ownership policy;
+\item initialization, accepted-state and output policies.
+\end{itemize}
+A coefficient key is the tuple (block key, component, temporal basis).
+The DOF-type enum alone is not unique: two supports can each have a
+\code{LAMBDAX} component without sharing the same multiplier.
+Global temporal counts belong to blocks, not just component enums. Two global
+blocks can share a component label while using different temporal policies;
+do not pad both to a per-type maximum and create unused algebraic coefficients.
+Each equation provider validates the temporal policy required by its own
+formulation. Keep global-key lookup separate from external mesh-coefficient
+maps; do not size a mesh-indexed array using global logical identifiers.
+
+\subsection{Setup sequence}
+\begin{enumerate}
+\item Read global-block and equation specifications from PRM/FEM/model setup.
+Future NLA algorithms must provide their descriptors at this stage as well.
+Do not require an instantiated solver to register an unknown after maps exist.
+\item Reconcile logical descriptors collectively and validate definitions.
+All ranks know the block metadata, even if a side set is locally empty.
+\item Determine contributing ranks, section measures and unique facet ownership.
+Resolve multiplier owners and shared consumers.
+\item Create global \code{Adof} entries through a dedicated registration path.
+Do not assign an HMR discretization index, fabricate a \code{Pdof_Host}, or
+interpret a global key as a node index.
+\item Include owned global coefficients in the DOF counts \emph{before}
+prefix numbering, map creation and graph construction. Populate shared IDs
+through the normal ownership contract, extended for nonlocal consumers.
+\item Freeze the registry for the current discretization. Later registration
+requires an explicit coordinated map/vector/graph rebuild.
+\end{enumerate}
+
+MSI should own the DOF objects exactly once; registry metadata and equation
+objects borrow their identities. Existing owned/shared pointer lists remain
+views, preventing a second owner from deleting the same object.
+
+A repartition can change algebraic IDs and owners while preserving logical
+keys. Restart metadata must identify global values by logical keys and temporal
+policy rather than assuming that old algebraic IDs remain valid.
+
+\section{An IWG implementation that fits existing FEM assembly}
+\label{sec:iwg}
+
+\subsection{Two row-specific IWGs}
+Use two new factory types, provisionally:
+\begin{itemize}
+\item \code{IWG_Global_Boundary_Reaction}: Has displacement residual rows;
+reads the selected global multiplier block and assembles its reaction and
+its displacement-row/multiplier-column Jacobian.
+\item \code{IWG_Global_Boundary_Constraint}: Has global multiplier residual
+rows; reads displacement and assembles the mean constraint and its
+multiplier-row/displacement-column Jacobian.
+\end{itemize}
+This follows the existing organization of coupled field equations. Each class
+has one residual group and retains the standard residual, Jacobian and combined
+evaluation entry points.
+
+For a quadrature weight $w$ already including reference physical area, their
+spatial contributions in a physical coefficient basis are
+\begin{align}
+ \mat r_q^p &\mathrel{+}= \frac{w}{A_p}\mat N\trans\mat S\trans\mat\lambda,
+ &\mat K_{q\lambda}^p&\mathrel{+}=\frac{w}{A_p}\mat N\trans\mat S\trans,\\
+ \mat r_\lambda^p&\mathrel{+}=\frac{w}{A_p}(\mat S\mat N\mat q-\mat d),
+ &\mat K_{\lambda q}^p&\mathrel{+}=\frac{w}{A_p}\mat S\mat N.
+ \label{eq:qp}
+\end{align}
+There is no multiplier/multiplier tangent. Integrating the target with the same
+normalized weights subtracts $\mat d$ once over the whole support, including
+when its facets are distributed. It must not be subtracted once per facet or rank.
+
+\subsection{Shared immutable constraint data}
+A small shared descriptor, provisionally \code{Boundary_Integral_Constraint},
+provides the side-set identity, selector, target policy, resolved block handle,
+global measure, orientation/sign convention and discretization version.
+Both IWGs borrow the same descriptor. It owns no duplicate solution vector and
+performs no MPI operations from a quadrature callback.
+
+The global measure is prepared through a FEM setup integration pass over the
+same owned reference facets and quadrature used for the constraint. It can use
+the existing measure infrastructure where that infrastructure supplies exactly
+this surface measure and ownership contract; otherwise add a focused setup
+measure operation. A postprocessed IQI is not a prerequisite for assembly.
+
+\subsection{Global evaluation without a fictitious spatial FI}
+Provide a lightweight \code{Global_Dof_Evaluator} alongside physical field
+interpolators. It holds a resolved coefficient view and temporal basis data.
+Its spatial trial/test basis is the constant one, with no spatial derivatives.
+It is not an HMR field and needs no fabricated geometry interpolator.
+
+New IWGs obtain it through an explicit global-block handle. Setup resolves
+handles and block ranges once. A quadrature evaluation performs small dense
+operations using those resolved views; it does not search block names, build
+maps, allocate a field interpolator or communicate with another rank.
+For an unwrapped space--time IWG, let $\mat N_u$ be the existing displacement
+space--time operator and let $\mat L(t)$ interpolate global temporal
+coefficients. The actual test/trial expressions before row lifting are
+\begin{align}
+ \mat r_u^p&\mathrel{+}=\frac{w}{A_p}\mat N_u\trans\mat S\trans\mat L\mat\Lambda,
+ &\mat r_\Lambda^p&\mathrel{+}=\frac{w}{A_p}\mat L\trans
+       (\mat S\mat N_u\mat Q-\mat d),\\
+ \mat J_{u\Lambda}^p&\mathrel{+}=\frac{w}{A_p}\mat N_u\trans\mat S\trans\mat L,
+ &\mat J_{\Lambda u}^p&\mathrel{+}=\frac{w}{A_p}\mat L\trans\mat S\mat N_u.
+\end{align}
+Here $w$ follows the element/wrapper integration-weight contract; an IWG must
+not apply an extra time-step or thickness factor. In a static solve,
+$\mat L=\mat I$. With DG(1), it contains the two temporal shape blocks.
+Thus the new global residual has genuine temporal test rows before the common
+lifting step, although it has no spatial interpolation nodes.
+The evaluator is updated consistently when the current or incoming temporal
+point changes, including cache invalidation and state restoration.
+
+\subsection{Changes to common assembly metadata}
+Extend the shared local layout with global row and column blocks in addition
+to the existing leader/follower fields. Keep the two spatial-side containers
+unchanged; a global block is not a third physical side. Each resolved block
+records association, component/time ordering, local ranges and coefficient IDs.
+Requested and secondary layouts must include global blocks consistently.
+
+For a local object with physical projection $\mat T_u$, the mixed projection is
+\begin{equation}
+ \mat T_{\mathrm{mixed}}=\diag(\mat T_u,\mat I_\lambda).
+\end{equation}
+Thus, for example, $\mat K_{q\lambda}$ is projected with
+$\mat T_u\trans\mat K_{q\lambda}$, while
+$\mat K_{\lambda q}$ becomes $\mat K_{\lambda q}\mat T_u$.
+A multiplier is neither interpolated through displacement hosts nor passed
+through their enrichment transformation. A global-only row must not access the
+first physical DOF host; such a host need not exist locally. Empty ranks and
+ranks holding only algebraic state must have valid map and assembly behavior.
+
+Global-row equation objects need assembly connectivity even though they have
+no multiplier mesh nodes. Their physical part borrows the adjoining boundary
+interpolation and their global part supplies direct algebraic IDs. Centralize
+this mixed projection/extraction in MSI rather than repeating special cases in
+individual physical IWGs. Resolve layout metadata before graph construction,
+which can precede normal FEM set initialization. Invalidate it with the same
+solver-request and discretization changes as the existing common layout.
+
+\subsection{Performance and code-cleanliness conditions}
+The first implementation uses normal boundary quadrature. For $m$ small
+constraints and $n_e$ active local displacement coefficients, the added coupling
+kernel work is proportional to $m n_e$ per quadrature point. It does not require
+a dense operator over the complete supported boundary.
+
+The current DG wrapper saves, clears and accumulates full Set buffers. Reusing
+that mechanism unchanged for a small global coupling can add quadratic copying
+work despite the small IWG kernel. Before qualifying the dynamic extension,
+add a shared block accumulator driven by an IWG's declared residual/Jacobian
+assembly footprint. The new reaction IWG touches only its displacement residual
+and displacement/global Jacobian block; the constraint IWG touches its global
+residual and global/displacement block. Save, clear, lift and restore those
+regions only, preserving other IWGs' entries and exception-safe restoration.
+Reuse scratch storage between evaluations where object lifetimes permit.
+
+Existing IWGs can initially retain the full-buffer footprint as a compatibility
+default. Resolve footprint and scatter metadata during setup, without global-type
+switches inside physical kernels. Test that untouched blocks are bitwise
+unchanged and compare the block accumulator against a dense reference.
+If this cannot be implemented cleanly, keep the first release static and defer
+DG qualification; do not claim a cheap dynamic coupling while retaining new
+full-Jacobian copies for every small border contribution.
+
+Ordinary IWGs keep their existing field access and assembly path. Only equation
+sets consuming a global block gain corresponding local ranges and connectivity.
+New role-dependent dispatch belongs in setup, shared layout/projection helpers
+and the generic temporal lifting operation, not in every constitutive model,
+physical IWG or quadrature loop.
+
+For a fixed reference constraint, an optional later optimization can cache
+facet-local $\mat C_e$. Do not add this optimization until profiling warrants
+it. A cached operator requires an explicit once-per-object assembly entry;
+assembling a preintegrated $\mat C_e$ again at every quadrature point is wrong.
+Do not add a fake quadrature point or a first-point flag to hide that distinction.
+A cache must be invalidated after geometry, connectivity, enrichment, selection,
+thickness, quadrature or ownership changes. Local cache storage is
+$O(\sum_e m n_e)$, not a replicated dense global boundary matrix.
+
+\section{Parallel ownership, maps and graph construction}
+\label{sec:mpi}
+
+\subsection{One unknown shared by the complete support}
+Each coefficient has exactly one owner. A deterministic initial policy selects
+the lowest rank owning a contributing physical facet. The owner is not required
+to be rank zero. A future explicit ownership policy can distribute many blocks.
+A globally empty support is an error; a locally empty support is normal.
+
+Every contributing facet references the same coefficient key and algebraic ID
+for its support. Creating one independent multiplier per rank would constrain
+separate pieces of the section and change the physical problem.
+The registry must extend communication beyond existing mesh-neighbor tables.
+Support consumers can be non-neighboring ranks, and a multiplier-row owner can
+need column-numbering information for displacement coefficients owned elsewhere.
+
+\subsection{Map and graph requirements}
+\begin{itemize}
+\item The owner's unique map contains each owned global coefficient once.
+Participating consumers include shared copies needed to evaluate their IWGs.
+\item The owner learns the complete connectivity of its constraint rows before
+matrix preallocation. Backend column maps include remote coupled coefficients
+as required; ownership of a row does not imply ownership of all its columns.
+\item Use MORIS application IDs as input to the existing backend translation.
+PETSc global IDs, local subdomain indices and MORIS IDs remain distinct.
+\item Register both off-diagonal coupling directions. Do not infer the graph
+from a nonzero multiplier diagonal: that diagonal is structurally zero.
+\item Build connectivity from local boundary contributions or declared block
+edges. Do not create a single dense clique among all displacement coefficients
+on the global support merely because they share a multiplier.
+\end{itemize}
+A local dense assembly buffer can initially retain the existing element-buffer
+organization. Its size remains bounded by local interpolation support. A new
+mixed graph description should emit the actual nonzero block edges, while
+leaving the existing spatial graph path unchanged.
+
+\subsection{Distributed residual and matrix assembly}
+\begin{enumerate}
+\item Import current shared displacement and global coefficient values before
+local evaluation, once at the appropriate assembly stage.
+\item Traverse each physical boundary facet on exactly one integration owner.
+Aura copies and replicated side-set entities must not duplicate its integral.
+\item Add local reaction residuals to their displacement rows and local
+constraint residuals to the globally owned multiplier rows. Off-rank insertion
+is accumulated using the backend's distributed additive assembly.
+\item Add both rectangular Jacobian blocks with the same ownership rule.
+\item Complete collective vector and matrix assembly on all ranks, including
+ranks with zero local contributions.
+\end{enumerate}
+
+Reduce $A_p$ collectively during setup. Do not additionally reduce a complete
+constraint residual and then add that replicated result on every rank.
+Alternatively reducing a row to its owner is possible, but the implementation
+must choose one accumulation route and apply it consistently.
+Collective operations must never be conditional on a rank having a quadrature
+point, local constraint or nonempty side set. Descriptor validation should
+report errors collectively before ranks enter mismatched assembly phases.
+
+\section{DG(1) dynamics and algebraic temporal rows}
+\label{sec:time}
+
+A multiplier is a reaction coefficient, not a displacement with zero material
+constants. Its two temporal coefficients belong to the nonlinear solve, but
+it receives no mass, velocity reconstruction or committed velocity history.
+For one two-dimensional pin there are four additional scalar coefficients per
+slab. In three dimensions a translation-only support has six with this policy.
+
+Let $s=(t-t_n)/\Delta t$ and use
+\begin{equation}
+ \mat q(t)=(1-s)\mat Q_0+s\mat Q_1,\qquad
+ \mat\lambda(t)=(1-s)\mat\Lambda_0+s\mat\Lambda_1.
+\end{equation}
+For the existing augmented spatial DG tests (constant weak test and incoming
+collocation test), the reference temporal integration matrix is
+\begin{equation}
+ \mat H=\begin{bmatrix}1/2&1/2\\1&0\end{bmatrix},
+ \qquad \det\mat H=-1/2.
+\end{equation}
+Applying the same temporal tests to both new IWGs gives, for a zero target,
+\begin{align}
+ \mat R_q^p&=\Delta t(\mat H\otimes\mat C\trans)\mat\Lambda,\\
+ \mat R_\lambda&=\Delta t(\mat H\otimes\mat C)\mat Q,\\
+ \mat J_{q\lambda}&=\Delta t(\mat H\otimes\mat C\trans),
+ &\mat J_{\lambda q}&=\Delta t(\mat H\otimes\mat C).
+ \label{eq:dg}
+\end{align}
+Since $\mat H$ is nonsingular, the constraint enforces both
+$\mat C\mat Q_0=0$ and $\mat C\mat Q_1=0$ and therefore the complete linear
+trace. For an affine prescribed target with coefficients $\mat D_0,\mat D_1$,
+replace $\mat C\mat Q$ by $\mat C\mat Q-\mat D$ in the constraint expression.
+An arbitrary time callback is not automatically equivalent to an endpoint
+constraint; its projection or enforcement policy must be specified separately.
+
+\textbf{The two DG coupling blocks are generally not transposes.}
+Transposing the upper block also transposes $\mat H$. Assemble and differentiate
+the two residual definitions rather than imposing symmetry from the spatial
+saddle-point form. Equations~\eqref{eq:dg} use temporal-major notation. Actual
+MORIS component/time/spatial ordering must be obtained from the shared layout,
+with an explicit tested permutation where needed.
+
+Extend the generic lifting code to obtain the residual block's temporal layout
+from shared metadata. A global block has one spatial basis and $m$ components;
+process it once outside the leader/follower side traversal, so a shared global
+row is not lifted twice. In particular,
+it does not require a nodal FI lookup. Ensure that evaluation of the incoming
+point updates global temporal values as well as physical FI values, and that
+both are restored after assembly. The IWG factory's supported-wrapper selection
+must explicitly admit the two new contributions after their tests pass.
+
+The raw constraint rows contain $\Delta t\mat H$. If conditioning requires it,
+a documented invertible row scaling by
+$(\Delta t\mat H)^{-1}\otimes\mat I_m$ gives endpoint-form constraint rows.
+This scaling must be applied to residuals and all corresponding Jacobian
+columns consistently. It does not change the reaction-force rows or the
+physical multiplier definition. Do not introduce penalty stiffness or
+multiplier inertia to improve conditioning.
+
+NLA must report appropriately scaled physical and constraint residuals
+separately; mixing force-like and displacement/time-scaled residual units in
+one unchecked norm can accept an inaccurate constraint. Also check the
+unscaled violation $\mat C\mat Q_a-\mat D_a$ directly.
+Initial data must satisfy the displacement and velocity constraints. For the
+zero-target, fixed-reference pin these are $\mat C\mat q(0)=0$ and
+$\mat C\mat v(0)=0$. Detect incompatible initial data, or provide a separately
+specified projection policy; do not silently modify it.
+
+\section{Solver behavior and feature boundaries}
+
+Solve displacement and support multipliers in the same monolithic nonlinear
+system. A solver request containing one member of this coupled support problem
+must include the required other member, or setup must reject that unsupported
+partition. Do not allow a field filter to silently drop multiplier rows.
+
+The spatial system is indefinite even when the mechanical tangent is symmetric;
+the DG system is generally nonsymmetric. Initially qualify Epetra/Amesos and
+PETSc AIJ with available general LU solvers. CG/SPD assumptions are inappropriate.
+MATIS/BDDC requires a separate design for global multiplier coupling and local
+nullspaces; it is not automatically qualified by adding the unknowns to a map.
+Multigrid must likewise distinguish non-spatial variables from nodal fields.
+
+Do not add a unit diagonal to a multiplier row to make it resemble a strongly
+constrained displacement row. A zero diagonal is part of the saddle-point
+operator. Existing cleanup, constraint-flag and graph-compaction paths must
+preserve rows supported through their off-diagonal entries.
+Dependent constraints or a constraint already enforced by essential conditions
+can make the augmented problem singular. For the small fixed constraint set,
+check the row rank of the appropriately scaled free-DOF operator, for example
+through $\mat C_{\mathrm{free}}\mat C_{\mathrm{free}}\trans$.
+Combine facet contributions to each coefficient first, then form this Gram
+matrix from uniquely owned columns before its collective sum. A row-rank check
+does not replace checking that the supported mechanical problem is well posed.
+Add tests for duplicate and insufficient support definitions. Avoid relying on a backend zero pivot as the
+only explanation of a duplicate support definition.
+
+The first supported solve is forward and monolithic. Adjoint, staggered,
+checkpoint and restart paths must either include the global state and its
+correct equations or reject the unsupported combination explicitly. Global
+algebraic variables must not be mistaken for a displacement field's previous
+velocity or assigned a fabricated interpolation mesh.
+
+\section{Parameters and example organization}
+
+The following is an illustrative schema, not currently accepted MORIS input:
+\begin{lstlisting}
+Global block:
+    name                 = "right_pin_reaction"
+    components           = "LAMBDAX,LAMBDAY"
+    association          = GLOBAL
+    role                 = ALGEBRAIC_MULTIPLIER
+    temporal_policy      = MATCH_DISPLACEMENT_DG1
+    owner_policy         = LOWEST_CONTRIBUTING_RANK
+
+Boundary integral constraint:
+    name                 = "right_pin_mean_translation"
+    mesh_set_names       = "<immersed right end side set>"
+    displacement_group   = "UX,UY"
+    global_block         = "right_pin_reaction"
+    selector             = identity(2)
+    target               = zero(2)
+    reference_measure    = PHYSICAL_SECTION_AREA
+
+IWGs:
+    BoundaryReaction     -> same constraint descriptor
+    BoundaryConstraint   -> same constraint descriptor
+\end{lstlisting}
+
+Keep physical configuration and property callbacks in the EXA input source.
+The shared descriptor prevents the two IWGs from choosing different supports,
+normalizations or component ordering. Model setup validates paired definitions
+and resolves all handles before ordinary assembly begins. Global dependencies
+are explicit and separate from spatial leader/follower dependency strings.
+Do not expose rank numbers or algebraic coefficient IDs as example settings.
+
+For the arch, retain $u_x=0$ on the fitted crown symmetry plane using its existing
+Nitsche condition. Replace the remote end clamp with the two integral
+translation constraints. Remove only the corresponding clamping IWG; retain
+bulk, loading, ghost and reference inertia terms. Use the published geometry,
+loading convention and response measure when adding the dynamic literature
+comparison. Boundary-condition changes alone do not establish benchmark agreement.
+
+\section{Expected source changes}
+
+Names for new classes and parameters below are provisional. Existing file names
+identify the inspected integration points rather than promising that every file
+must change.
+\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.36\linewidth}>{\raggedright\arraybackslash}p{0.58\linewidth}}
+\toprule
+Area / representative files & Planned responsibility \\
+\midrule
+\endhead
+MSI registry: new
+\path{projects/FEM/MSI/src/cl_MSI_Global_Dof_Registry.hpp}
+and implementation & Logical blocks, global metadata reconciliation, ownership
+and stable-key lookup; register before DOF/map construction. \\
+\path{projects/FEM/MSI/src/cl_MSI_Dof_Manager.hpp}, implementation & Create
+non-spatial Adofs; include type/time counts, numbering and owned/shared maps;
+retain one object-ownership policy. \\
+\path{projects/PRM/ENM/src/cl_MSI_Dof_Type_Enums.hpp}; PRM/MSI parameter factories &
+Complete multiplier label conversions and introduce explicit association,
+role, temporal policy and block references. \\
+\path{projects/FEM/MSI/src/cl_MSI_Equation_Set.hpp},
+\path{projects/FEM/MSI/src/cl_MSI_Equation_Object.cpp} & Mixed local layouts,
+requested/secondary resolution, identity global projection and extraction.
+Preserve existing spatial ordering and lazy graph-time resolution. \\
+\path{projects/FEM/MSI/src/cl_MSI_Solver_Interface.cpp}, interface header &
+Complete maps, nonlocal connectivity/preallocation and assembly access for
+mixed equation objects. Preserve support in both graph directions. \\
+FEM: new global evaluator and shared boundary descriptor & Resolved coefficient
+views, temporal evaluation, global measure and immutable constraint data. \\
+FEM: two new IWG classes; \path{projects/FEM/INT/src/IWG/cl_FEM_IWG.hpp},
+\path{projects/FEM/INT/src/CORE/cl_FEM_Set.hpp} & Explicit global dependencies
+and block access; standard residual/Jacobian entry points; global-row ranges
+on boundary objects without fake physical hosts. \\
+\path{projects/FEM/INT/src/CORE/cl_FEM_Model_Initializer_Legacy.cpp}; other
+active initializer; IWG factory and FEM enums & Resolve parameters and pair
+IWGs; connect global evaluators and descriptors; validate support definitions.
+Keep initializer variants consistent. \\
+\path{projects/FEM/INT/src/IWG/cl_FEM_IWG_Time_DG.cpp} and related headers &
+Lift global residual rows through shared temporal metadata; pass global state
+through wrapper setup, accumulate declared active blocks and restore evaluation
+points without full-buffer copying for the new couplings. \\
+\path{projects/SOL/TSA/src/cl_TSA_Time_Solver.cpp}; monolithic TSA/NLA setup &
+Include algebraic coefficients in solves and state; distinguish their temporal
+policy from displacement inertia/history. Extend NLA convergence handling
+(including \code{cl_NLA_Convergence.cpp}) to check per-role scaled residuals
+and unscaled constraint violations. \\
+SOL matrix/vector/map interfaces and active Epetra/PETSc implementations &
+Audit off-rank insertion, global ID translation, collective completion and
+zero-diagonal support. Change backend code only where an actual assumption
+prevents mixed global DOFs. \\
+Module test CMake files, MSI/INT/SOL tests and EXA arch input/driver & Register
+focused new tests and the benchmark cases; document supported configurations
+and independently obtained numerical references. \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\section{Implementation phases and acceptance gates}
+\begin{enumerate}
+\item \textbf{Registry and maps.} Add metadata and global Adof creation without
+FEM equations. Verify numbering, map membership, imports and repeated teardown
+on one, two and four ranks. Include an owner other than rank zero.
+\item \textbf{Static mixed assembly.} Assemble a small linear model with one
+integral constraint using the two IWGs. Compare the complete matrix, residual
+and solution against an explicit dense augmented reference. Qualify both
+supported matrix backends and MPI partitions.
+\item \textbf{Continuum pin.} Test rigid rotations, constrained translations,
+resultant reactions and zero support moment on fitted and immersed end sections.
+Verify that the two IWGs share identical integration and normalization data.
+\item \textbf{DG coupling.} Extend shared temporal row lifting and add the
+mixed temporal fixtures below before attaching the constraint to a dynamic
+EXA case. Verify compatible initialization and Newton updates.
+\item \textbf{Arch validation.} Add pinned dynamic benchmark cases with
+separate working directories, published loading conventions, global IQI
+response measures, numerical references and independent resolution studies.
+\item \textbf{General global equations.} Add a small non-FEM algebraic equation
+provider and an arc-length prototype only after the common registry/assembly
+contract is stable. This is a subsequent deliverable.
+\end{enumerate}
+Each gate should preserve unaffected numerical results and ordinary field
+assembly behavior. Run focused tests associated with the change; a full suite
+is not a substitute for the mixed-block and distributed ownership fixtures.
+
+\section{Verification matrix}
+\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.24\linewidth}>{\raggedright\arraybackslash}p{0.70\linewidth}}
+\toprule
+Test group & Required evidence \\
+\midrule
+\endhead
+Identity / lifecycle & Multiple supports using identical component enums;
+unique logical keys; mixed temporal counts; disjoint owned maps; consistent
+shared IDs; reordered or sparse application IDs; repeated creation/destruction
+and changing RHS counts. \\
+Parallel topology & One support split across two and four ranks; a locally
+empty support; an owner other than rank zero; non-neighboring consumers; a
+contributing facet with off-rank displacement coefficients. \\
+Integration ownership & Fit and cut faces; aura duplicates; non-unit thickness;
+global area independent of partition; no multiplication of constraint strength
+by rank count or facet count. A globally empty support produces a collective
+setup diagnostic. \\
+Spatial residual / tangent & Every rectangular block compared to a dense
+reference; residual-only, Jacobian-only and combined calls; FD columns for
+both displacement and global coefficients; repeated assembly without stale sums. \\
+Pin mechanics & Finite rigid section rotations give zero mean translation;
+translation is constrained; resultant force sign agrees with the chosen
+multiplier convention; moment about the fixed pin is zero for the full pin;
+no artificial multiplier mass or rotational stiffness. \\
+DG mechanics & Explicit reference matrices using $\mat H$ and known $\mat C$;
+both traces constrained; non-unit and differing slab durations; temporal basis
+and component permutations; global values updated at incoming collocation;
+restored caches after evaluation; block accumulation leaves unrelated Set
+entries unchanged; reconstructed velocity satisfies the compatible constraint. \\
+Solver / graph & Both coupling directions preallocated; zero multiplier
+diagonal retained; serial and distributed general LU solutions agree; duplicate
+constraints detected; physical and constraint residual norms both checked. \\
+Backward compatibility & Representative ordinary spatial IWGs and existing
+DG examples retain results and maps. Confirm no new per-quadrature communication
+or global-name lookup on their path. \\
+EXA checks & Exodus dimensions, local counts, reference coordinates, time,
+displacement and assembled global IQIs; separate MPI output directories and
+stale-output removal; rank-specific checks followed by safe collective checks. \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+For performance, compare the same cases, compiler mode, tolerances and MPI counts
+with one math-library thread and controlled binding. Measure setup, graph,
+assembly, solve, communication and memory separately. Compare repeated runs
+against a baseline using ordinary IWGs. Keep timings diagnostic unless a
+separate justified performance requirement is adopted. Use Valgrind on reduced
+fixtures with enough runtime to complete; do not infer memory cleanliness from
+a test killed before its final report.
+
+\section{Application to arc-length continuation}
+\label{sec:arc}
+
+\subsection{Reuse the unknown infrastructure, supply a different equation}
+A load factor $\ell$ is a global unknown with one coefficient per accepted
+continuation step. It is not a boundary reaction, not a DG displacement and not
+necessarily associated with a physical-time interval. Its descriptor uses role
+\code{CONTINUATION_PARAMETER} and an algorithm-defined temporal policy.
+
+For a displacement-only norm and a dead reference load, a typical problem is
+\begin{align}
+ \mat R(\mat u,\ell)&=\mat f_{\mathrm{int}}(\mat u)-\ell\mat f_{\mathrm{ref}}=0,\\
+ g(\mat u,\ell)&=\Delta\mat u\trans\mat W\Delta\mat u
+             +\beta^2(\Delta\ell)^2-(\Delta s)^2=0.
+ \label{eq:arc}
+\end{align}
+With dimensionless symmetric $\mat W$, displacement units for $\beta$ and
+$\Delta s$, and dimensionless $\ell$, the norm is dimensionally consistent.
+Other physical fields require explicitly chosen scaling and participation.
+The Newton tangent is
+\begin{equation}
+ \begin{bmatrix}
+ \mat K &-\mat f_{\mathrm{ref}}\\
+ 2\Delta\mat u\trans\mat W&2\beta^2\Delta\ell
+ \end{bmatrix}.
+ \label{eq:arcJ}
+\end{equation}
+Its two border blocks are independent; a generic global equation interface must
+not assume the transpose structure of a spatial multiplier constraint.
+For follower loading, $\mat f_{\mathrm{ref}}$ also depends on $\mat u$ and its
+consistent displacement derivative belongs in $\mat K$.
+
+FEM load IWGs or a shared load-scaling contribution supply the load-factor
+column. The continuation equation is an NLA-level global equation contribution,
+using the same resolved DOF and sparse assembly interfaces. It should not be
+implemented as an IWG on a fictitious mesh entity with fake quadrature.
+Boundary multipliers remain IWG-based because their equations genuinely arise
+from boundary integration.
+
+\subsection{Distributed norm and scalar ownership}
+For a diagonal $\mat W$, compute the displacement term from uniquely owned
+coefficients, not an overlapping vector containing ghosts. Reduce that scalar
+collectively. Add $\beta^2(\Delta\ell)^2-(\Delta s)^2$ once on the global
+row's owner. Scatter/import $\ell$ to ranks evaluating scaled loads.
+
+For a mass- or integral-based norm, assemble the chosen physical operator with
+owned element contributions and use the consistent distributed matrix/vector
+operations. A coefficient Euclidean norm and a physical integral norm are
+different design choices; an immersed B-spline discretization must not silently
+substitute one for the other.
+
+The global row has connectivity to all selected physical coefficients, a sparse
+border of linear storage cost. It does not justify constructing a dense
+physical-DOF clique. Reaction multipliers should normally be excluded from the
+arc-length displacement norm unless a separately scaled formulation requests them.
+
+\subsection{NLA work beyond adding a global DOF}
+An arc-length solver also needs predictor construction, branch-direction
+selection, coupled corrections, acceptance/rejection, step-size adaptation,
+convergence criteria and restoration of the previous accepted state. At the
+initial state, zero increments make the quadratic constraint's derivative
+zero; a proper predictor is essential. These are solver algorithms, not registry
+features. Restart must preserve the accepted load factor, previous increment,
+continuation direction and step-size state.
+
+Global unknowns and global equations must therefore remain separate interfaces.
+The registry/map infrastructure is reusable, while NLA supplies the continuation
+condition and its lifecycle. A later augmented problem may contain displacement,
+support multipliers and a load factor simultaneously.
+
+\section{Other global unknowns and future derivatives}
+
+The same registration and assembly contract can represent a pressure-like
+volume multiplier, prescribed mean temperature, circuit voltage, reservoir
+pressure or a rigid-body control variable. Equations may come from volume or
+surface IWGs, algebraic model contributions or time-dependent lumped models.
+A global variable can have storage, inertia or its own accepted history.
+Consequently, \emph{global association does not imply zero mass}; the initial
+boundary multiplier's physical role is what makes it algebraic.
+
+Design derivatives need an additional contract. If
+$\mat C=\mat B/A_p$, then for a design parameter $a$,
+\begin{equation}
+ \mat C_{,a}=\frac{\mat B_{,a}-\mat C A_{p,a}}{A_p},
+ \qquad A_{p,a}:=\frac{\partial A_p}{\partial a}.
+\end{equation}
+This includes the changing cut integration domain, basis/projection dependence
+and normalization; differentiating only an unnormalized local integral is
+incomplete. Initial fields, prescribed targets and global equations can have
+their own design dependence. Global coefficient perturbations also need a
+central FD path that does not require a spatial FI. Adjoint and shape derivative
+support must be implemented and tested before enabling those modes.
+
+A future state-dependent constraint replaces $\mat C$ by a consistent
+linearization of $\mat g(\mat u)$. Its reaction tangent also includes second
+derivatives weighted by multipliers. The fixed-reference implementation must
+not be advertised as providing that nonlinear geometry formulation automatically.
+
+\section{Review checklist and completion criteria}
+\begin{enumerate}
+\item Boundary equations use the IWG lifecycle and actual FEM integration.
+Global identity/ownership and matrix communication live in shared infrastructure.
+\item A global block is shared across its complete support and has exactly one
+owner per coefficient. Logical keys and application/backend IDs are distinct.
+\item Two row-specific IWGs reuse a single descriptor. Spatial and DG tangents
+match their residuals, including the nonsymmetric temporal mapping.
+\item Existing field-only assembly keeps its ordering and fast path. No dummy
+nodes, per-point MPI collectives or support-wide dense cliques are introduced.
+\item Static mixed, pin mechanics, DG, MPI and backend tests pass before the
+pinned arch is treated as a literature validation case.
+\item Arc-length continuation can register its scalar and contribute an
+independent row/column without changing boundary IWG classes or inventing a mesh.
+\end{enumerate}
+
+\appendix
+\section{Repository references for implementers}
+The following files document or implement contracts that should guide the work:
+\begin{itemize}
+\item \path{projects/FEM/MSI/doc/MSI_Assembly_Dof_Layout.dox}
+\item \path{projects/FEM/MSI/src/cl_MSI_Adof.hpp}
+\item \path{projects/FEM/MSI/src/cl_MSI_Pdof_Host.hpp}
+\item \path{projects/FEM/INT/src/IWG/cl_FEM_IWG.hpp}
+\item \path{projects/FEM/INT/src/IWG/cl_FEM_IWG_Time_DG.cpp}
+\item \path{projects/FEM/INT/doc/Time_DG_Elastodynamics.dox}
+\item \path{projects/SOL/SOL_CORE/src/cl_Sparse_Matrix_EpetraFECrs.hpp}
+\item \path{projects/SOL/SOL_CORE/src/cl_MatrixPETSc.hpp}
+\end{itemize}
+The existing legacy SLM interface IWGs are useful examples of row-specific
+coupling structure, but their spatial multiplier interpolation and historical
+component choices are not the implementation template for global support DOFs.
+
+\end{document}
