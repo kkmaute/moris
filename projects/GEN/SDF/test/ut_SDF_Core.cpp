@@ -8,6 +8,7 @@
  *
  */
 
+#include <memory>
 #include <string>
 #include <catch.hpp>
 
@@ -95,6 +96,49 @@ TEST_CASE(
 
             // tidy up
             delete tInput;
+        }
+    }
+}
+
+// The one-output and two-output APIs must agree on each local partition, including
+// zero intersections. All ranks construct the mesh and participate in its collectives.
+TEST_CASE( "SDF raycast overloads agree for intersecting and empty surfaces", "[sdf][sdf-core-regression]" )
+{
+    const std::string tDataPath = get_base_moris_dir() + "projects/GEN/SDF/test/data/";
+    // Ioss partitions this generated mesh for each MPI process count; the stored
+    // serial TensorMesh.g fixture has no corresponding partitioned Exodus files.
+    std::unique_ptr< mtk::Mesh > tInput( mtk::create_interpolation_mesh( mtk::MeshType::STK,
+            "generated:4x4x4|bbox:0,0,0,2,2,2",
+            nullptr ) );
+    sdf::Mesh                    tMesh( tInput.get() );
+
+    for ( bool tOutside : { false, true } )
+    {
+        const real         tOffset = tOutside ? 100.0 : 0.0;
+        sdf::Object        tObject( tDataPath + "tetrahedron.obj", { tOffset, tOffset, tOffset } );
+        sdf::Core          tCore( tMesh, tObject );
+        Matrix< IndexMat > tSurfaceOnly;
+        Matrix< IndexMat > tSurface;
+        Matrix< IndexMat > tVolume;
+
+        CHECK_NOTHROW( tCore.calculate_raycast( tSurfaceOnly ) );
+        CHECK_NOTHROW( tCore.calculate_raycast( tSurface, tVolume ) );
+        REQUIRE( tSurfaceOnly.numel() == tSurface.numel() );
+
+        for ( uint i = 0; i < tSurface.numel(); ++i )
+        {
+            CHECK( tSurfaceOnly( i ) == tSurface( i ) );
+        }
+
+        if ( tOutside )
+        {
+            CHECK( tSurface.numel() == 0 );
+            CHECK( tVolume.numel() == 0 );
+        }
+        else
+        {
+            uint tLocalSurfaceCount = tSurface.numel();
+            CHECK( sum_all( tLocalSurfaceCount ) > 0 );
         }
     }
 }

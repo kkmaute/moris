@@ -113,7 +113,7 @@ namespace moris::sdf
         }
 
         // make sure that everything is OK
-        MORIS_ASSERT( tSurfaceCount = mSurfaceElements,
+        MORIS_ASSERT( tSurfaceCount == mSurfaceElements,
                 "Number of surface elements does not match" );
     }
 
