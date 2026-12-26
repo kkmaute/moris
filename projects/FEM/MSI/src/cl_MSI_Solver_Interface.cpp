@@ -572,15 +572,6 @@ namespace moris::MSI
             tSharedRows( iRowNum ).reserve( tNumNonzero );
         }
 
-        //  reserve out the data related to off-processor based data
-        for ( auto& iAofListsOnProc : tSharedRowsOffProc )
-        {
-            for ( auto& iAodList : iAofListsOnProc )
-            {
-                iAodList.reserve( tNumNonzero * 2 );
-            }
-        }
-
         /* ---------------------------------------------------------------------------------------- */
         /* Step 3: fill the on-processor part of the sparsity pattern and prepare the data for the off-processor  */
 
@@ -628,6 +619,13 @@ namespace moris::MSI
 
                         // get the relevant part of the data that will be communictaed based on the ownership and index
                         Vector< uint >& tConnectedAdofs = tSharedRowsOffProc( tIndexOwnershipPair->second.second )( tIndexOwnershipPair->second.first );
+
+                        // Most neighbor/row pairs stay empty. Reserve only for
+                        // the owning neighbor when the row first contributes.
+                        if ( tConnectedAdofs.empty() )
+                        {
+                            tConnectedAdofs.reserve( tNumNonzero * 2 );
+                        }
 
                         // put all the connected adofs without deciding on-off diagonal
                         // this data will be processed by the owning processor of this adof
@@ -685,9 +683,11 @@ namespace moris::MSI
                     // find the corresponding index of the adof
                     auto tIterator = tOwnedAofIdToIndexMap.find( tAdofGlobalId );
 
-                    // reserve enough space on the connected adofs
-                    tOwnedRows( tIterator->second ).reserve( tOwnedRows.size() + iAdofConnOffset( i + 1 ) - iAdofConnOffset( i ) );
-                    tSharedRows( tIterator->second ).reserve( tSharedRows.size() + iAdofConnOffset( i + 1 ) - iAdofConnOffset( i ) );
+                    // Grow this row by the received entries, not by the number
+                    // of owned rows in the entire distributed problem.
+                    const uint tIncomingCount = iAdofConnOffset( i + 1 ) - iAdofConnOffset( i );
+                    tOwnedRows( tIterator->second ).reserve( tOwnedRows( tIterator->second ).size() + tIncomingCount );
+                    tSharedRows( tIterator->second ).reserve( tSharedRows( tIterator->second ).size() + tIncomingCount );
 
                     // grab the part in the connectivity adof list and parrtion it based on the diagonal and off-digonal data
                     std::partition_copy( tAdofConn.begin() + iAdofConnOffset( i ), tAdofConn.begin() + iAdofConnOffset( i + 1 ),    //
