@@ -21,5 +21,5 @@ add_executable(${MIG_TEST} ${TEST_SOURCES})
 target_link_libraries(${MIG_TEST} PRIVATE ${TEST_DEPENDENCIES})
 set_target_properties(${MIG_TEST} PROPERTIES OUTPUT_NAME ${MIG_TEST}${EXE_EXT})
 
-# Register tests for the configured MPI process counts.
-moris_register_unit_tests(${MIG_TEST} ${MORIS_TEST_PROCS})
+# The test body runs only at one rank.
+moris_register_unit_tests(${MIG_TEST} 1)

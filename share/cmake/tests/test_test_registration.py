@@ -97,12 +97,12 @@ add_subdirectory("${MORIS_SOURCE_DIR}/projects/EXA/structure/linear/bddc" bddc)
                 cases.append("Pressure_Vessel_3D_Immersed_Quadratic")
             for case in cases:
                 expected["Thick_Pressure_Vessel-" + case + "-" + str(count) + "-procs"] = (
-                    count, "vessel", case, "amesos")
+                    count, "vessel", case)
             if petsc and (count == 1 or mumps):
                 for example in ("Pressure_Vessel_3D", "Pressure_Vessel_3D_Immersed"):
                     case = example + "_BDDC"
                     expected["Thick_Pressure_Vessel-" + case + "-" + str(count) + "-procs"] = (
-                        count, "vessel", case, "bddc")
+                        count, "vessel", case)
         if petsc:
             for dimension, example, parallel_count in ((2, "BDDC_Plane_Stress", 4),
                                                         (3, "BDDC_Elasticity_3D", 8)):
@@ -112,17 +112,15 @@ add_subdirectory("${MORIS_SOURCE_DIR}/projects/EXA/structure/linear/bddc" bddc)
                         variants.update({"corners": "_Corners", "aij": "_AIJ"})
                     for variant, suffix in variants.items():
                         name = "EXA-structure-linear-bddc-{}D-{}-{}-procs".format(dimension, variant, count)
-                        expected[name] = (count, "bddc", example + suffix, "bddc")
+                        expected[name] = (count, "bddc", example + suffix)
         assert {test["name"] for test in tests} == set(expected), tests
         directories = set()
         for test in tests:
-            count, family, case, solver = expected[test["name"]]
+            count, family, case = expected[test["name"]]
             properties = {p["name"]: p["value"] for p in test["properties"]}
             assert properties.get("PROCESSORS", 1) == count, properties
             assert "TIMEOUT" not in properties, properties
-            assert solver in properties["LABELS"], properties
-            if family == "vessel":
-                assert "pressure_vessel" in properties["LABELS"], properties
+            assert "LABELS" not in properties, properties
             executable = "Main_Thick_Pressure_Vessel.exe" if family == "vessel" else "Main_BDDC_Benchmark.exe"
             assert test["command"] == [shutil.which("cmake"),
                                         "-n", str(count), str(build / family / "bin" / executable), case], test

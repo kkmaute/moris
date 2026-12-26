@@ -20,5 +20,5 @@ add_executable(${ASR_TEST} ${TEST_SOURCES})
 target_link_libraries(${ASR_TEST} ${TEST_DEPENDENCIES})
 set_target_properties(${ASR_TEST} PROPERTIES OUTPUT_NAME ${ASR_TEST}${EXE_EXT})
 
-# Register tests for the configured MPI process counts.
-moris_register_unit_tests(${ASR_TEST} ${MORIS_TEST_PROCS})
+# These local unit tests exercise the same cases on each rank.
+moris_register_unit_tests(${ASR_TEST} 1)

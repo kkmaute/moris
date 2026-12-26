@@ -142,7 +142,6 @@ foreach(dim 2 3)
             )
             set_tests_properties(
                 ${test_name} PROPERTIES WORKING_DIRECTORY "${test_directory}" PROCESSORS ${procs}
-                                        LABELS "EXA;structure;linear;bddc"
             )
         endforeach()
     endforeach()

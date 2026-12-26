@@ -155,5 +155,5 @@ add_executable(${INT_TEST} ${TEST_SOURCES})
 target_link_libraries(${INT_TEST} PRIVATE ${TEST_DEPENDENCIES})
 set_target_properties(${INT_TEST} PROPERTIES OUTPUT_NAME ${INT_TEST}${EXE_EXT})
 
-# Register tests for the configured MPI process counts.
-moris_register_unit_tests(${INT_TEST} ${MORIS_TEST_PROCS})
+# The FEM fixtures assemble local element contributions on each rank.
+moris_register_unit_tests(${INT_TEST} 1)

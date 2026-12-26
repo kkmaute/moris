@@ -90,5 +90,5 @@ add_executable(${LINALG_TEST} ${TEST_SOURCES})
 target_link_libraries(${LINALG_TEST} PRIVATE ${TEST_DEPENDENCIES})
 set_target_properties(${LINALG_TEST} PROPERTIES OUTPUT_NAME ${LINALG_TEST}${EXE_EXT})
 
-# Register tests for the configured MPI process counts.
-moris_register_unit_tests(${LINALG_TEST} ${MORIS_TEST_PROCS})
+# Dense kernels and binary I/O fixtures run independently on each rank.
+moris_register_unit_tests(${LINALG_TEST} 1)

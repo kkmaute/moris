@@ -20,5 +20,5 @@ add_executable(${EXC_TEST} ${TEST_SOURCES})
 target_link_libraries(${EXC_TEST} ${TEST_DEPENDENCIES})
 set_target_properties(${EXC_TEST} PROPERTIES OUTPUT_NAME ${EXC_TEST}${EXE_EXT})
 
-# Register tests for the configured MPI process counts.
-moris_register_unit_tests(${EXC_TEST} ${MORIS_TEST_PROCS})
+# These local unit tests exercise the same cases on each rank.
+moris_register_unit_tests(${EXC_TEST} 1)

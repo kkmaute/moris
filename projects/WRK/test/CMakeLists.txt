@@ -76,5 +76,5 @@ foreach(base_name ${WRK_TEST_INPUT_FILE_BASE})
     dynamic_link_input(${base_name} ${base_name} ${base_name}.cpp ${SO_INCLUDES})
 endforeach()
 
-# Register tests for the configured MPI process counts.
-moris_register_unit_tests(${WRK_TEST} ${MORIS_TEST_PROCS})
+# The test bodies run only at one rank.
+moris_register_unit_tests(${WRK_TEST} 1)

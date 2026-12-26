@@ -102,8 +102,7 @@ foreach(PROCS ${ARCH_PROCESS_COUNTS})
                     $<TARGET_FILE:${EXAMPLE_MAIN}> "[Arch${CASE}]"
         )
         set_tests_properties(
-            Shallow_Arch_Snap_Through-${CASE}-${PROCS}-procs PROPERTIES PROCESSORS ${PROCS} LABELS
-                                                                        "EXA;dynamics"
+            Shallow_Arch_Snap_Through-${CASE}-${PROCS}-procs PROPERTIES PROCESSORS ${PROCS}
         )
     endforeach()
 endforeach()

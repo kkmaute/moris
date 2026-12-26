@@ -133,7 +133,6 @@ foreach(procs IN LISTS process_counts)
         )
         set_tests_properties(
             ${test_name} PROPERTIES WORKING_DIRECTORY "${test_directory}" PROCESSORS ${procs}
-                                    LABELS "EXA;structure;linear;pressure_vessel;amesos"
         )
     endforeach()
 
@@ -150,7 +149,6 @@ foreach(procs IN LISTS process_counts)
             )
             set_tests_properties(
                 ${test_name} PROPERTIES WORKING_DIRECTORY "${test_directory}" PROCESSORS ${procs}
-                                        LABELS "EXA;structure;linear;pressure_vessel;bddc"
             )
         endforeach()
     endif()

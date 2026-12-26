@@ -28,4 +28,5 @@ target_link_libraries(${ALG_TEST} ${TEST_DEPENDENCIES})
 set_target_properties(${ALG_TEST} PROPERTIES OUTPUT_NAME ${ALG_TEST}${EXE_EXT})
 
 # Add tests
-moris_register_unit_tests(${ALG_TEST} ${MORIS_TEST_PROCS})
+# These local unit tests exercise the same cases on each rank.
+moris_register_unit_tests(${ALG_TEST} 1)

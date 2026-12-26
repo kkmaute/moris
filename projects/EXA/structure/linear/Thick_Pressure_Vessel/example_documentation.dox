@@ -35,7 +35,7 @@ immersed linear cases when PETSc is enabled; four-rank BDDC also requires
 PETSc's configured MUMPS capability. Parallel cases require parallel testing.
 
 \code
-ctest --test-dir <build> -L pressure_vessel --output-on-failure
+ctest --test-dir <build> -R '^Thick_Pressure_Vessel-' --output-on-failure
 \endcode
 
 Each case runs in a fresh MPI process and writes under cases/<test-name>/.

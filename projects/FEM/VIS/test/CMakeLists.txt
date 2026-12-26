@@ -60,5 +60,5 @@ add_executable(${VIS_TEST} ${TEST_SOURCES})
 target_link_libraries(${VIS_TEST} PRIVATE ${TEST_DEPENDENCIES})
 set_target_properties(${VIS_TEST} PROPERTIES OUTPUT_NAME ${VIS_TEST}${EXE_EXT})
 
-# Register tests for the configured MPI process counts.
-moris_register_unit_tests(${VIS_TEST} ${MORIS_TEST_PROCS})
+# The test bodies run only at one rank.
+moris_register_unit_tests(${VIS_TEST} 1)
