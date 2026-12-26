@@ -160,6 +160,13 @@ namespace moris::NLA
             tResNorm = aNonLinSolverManager->get_residual_norm();
         }
 
+        // An initially satisfied system has no reference magnitude. Permit its
+        // load ramp without dividing by zero; a disabled threshold stays disabled.
+        if ( tRefNorm == 0.0 )
+        {
+            return tResNorm == 0.0 && mRelativeResidualDropThreshold > 0.0;
+        }
+
         // compute relative residual
         real tRelResNorm = tResNorm / tRefNorm;
 

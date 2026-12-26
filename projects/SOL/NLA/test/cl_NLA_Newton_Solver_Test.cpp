@@ -9,16 +9,24 @@
  */
 
 #include "catch.hpp"
+#include <memory>
 #include "fn_equal_to.hpp"
 #include "moris_typedefs.hpp"
 #include "cl_Matrix.hpp"
 #include "linalg_typedefs.hpp"
 #include "cl_Communication_Tools.hpp"
+#include "cl_Logger.hpp"
 
 #include "cl_DLA_Solver_Factory.hpp"
 #include "cl_DLA_Linear_Solver_Aztec.hpp"
 #include "cl_DLA_Linear_Solver.hpp"
+#include "cl_DLA_Linear_Problem.hpp"
+#include "cl_DLA_Linear_Solver_Algorithm.hpp"
+#include "cl_SOL_Warehouse.hpp"
+#include "cl_NLA_NLBGS.hpp"
 #include "cl_SOL_Dist_Vector.hpp"
+#include "cl_SOL_Matrix_Vector_Factory.hpp"
+#include "cl_NLA_Solver_Load_Control.hpp"
 
 #include "fn_PRM_SOL_Parameters.hpp"
 
@@ -218,6 +226,633 @@ namespace moris
 
     namespace NLA
     {
+        namespace
+        {
+            uint gJacobianCalls = 0;
+
+            Matrix< DDRMat >
+            zero_residual( sint, sint, real, const Matrix< DDRMat >&, uint )
+            {
+                return Matrix< DDRMat >( 2, 1, 0.0 );
+            }
+
+            Matrix< DDRMat >
+            ramp_residual( sint, sint, real, const Matrix< DDRMat >& aValues, uint )
+            {
+                const real tLoad = gLogger.get_action_data( "NonLinearAlgorithm", "Newton", "Solve", "LoadFactor" );
+                const real tX    = aValues( 0 );
+                return { { tLoad - tX - tX * tX }, { -aValues( 1 ) } };
+            }
+
+            Matrix< DDRMat >
+            ramp_jacobian( sint, sint, const Matrix< DDRMat >& aValues, uint )
+            {
+                return { { -1.0 - 2.0 * aValues( 0 ), 0.0 }, { 0.0, -1.0 } };
+            }
+
+            class Adjoint_Input : public NLA_Solver_Interface_Proxy
+            {
+              public:
+                sol::Dist_Vector* mCarry = nullptr;
+
+                Adjoint_Input()
+                        : NLA_Solver_Interface_Proxy( 2, 1, 1, 1, zero_residual, test_jacobian1, test_topo1 )
+                {
+                }
+
+                sol::Dist_Vector* get_adjoint_time_coupling() override
+                {
+                    return mCarry;
+                }
+            };
+
+            Matrix< DDRMat >
+            counted_jacobian( sint aNX, sint aNY, const Matrix< DDRMat >& aValues, uint aElement )
+            {
+                ++gJacobianCalls;
+                return test_jacobian1( aNX, aNY, aValues, aElement );
+            }
+
+            class Status_Newton : public Newton_Solver
+            {
+                bool mSucceeds;
+
+              public:
+                uint mCalls          = 0;
+                bool mHardFailure    = false;
+                bool mCompleteUpdate = false;
+                bool mFailRankZero   = false;
+
+                explicit Status_Newton( bool aSucceeds )
+                        : Newton_Solver( prm::create_nonlinear_algorithm_parameter_list() )
+                        , mSucceeds( aSucceeds )
+                {
+                }
+
+                void solver_nonlinear_system( Nonlinear_Problem* ) override
+                {
+                    ++mCalls;
+                    mMyNonLinSolverManager->set_converged( mSucceeds );
+                    if ( mHardFailure || ( mFailRankZero && par_rank() == 0 ) )
+                    {
+                        mMyNonLinSolverManager->set_solve_failed();
+                    }
+                    else if ( mCompleteUpdate )
+                    {
+                        mMyNonLinSolverManager->set_solve_completed();
+                    }
+                }
+            };
+
+            class Production_Input : public NLA_Solver_Interface_Proxy
+            {
+              public:
+                using NLA_Solver_Interface_Proxy::get_my_local_global_overlapping_map;
+
+                Production_Input()
+                        : NLA_Solver_Interface_Proxy( 2, 1, 1, 1, test_residual1, test_jacobian1, test_topo1 )
+                {
+                }
+
+                Matrix< DDSMat > get_my_local_global_overlapping_map( const Vector< MSI::Dof_Type >& ) override
+                {
+                    return NLA_Solver_Interface_Proxy::get_my_local_global_overlapping_map();
+                }
+            };
+
+            class Pseudo_Time_Input : public Production_Input
+            {
+                sol::Dist_Vector* mPreviousSolution = nullptr;
+                Matrix< DDRMat >  mPreviousFrame    = { { 0.0 }, { 1.0 } };
+
+              public:
+                Matrix< DDRMat > get_time() override
+                {
+                    return { { 1.0 }, { 2.0 } };
+                }
+
+                Matrix< DDRMat > get_previous_time() override
+                {
+                    return mPreviousFrame;
+                }
+
+                void set_previous_time( const Matrix< DDRMat >& aTime ) override
+                {
+                    mPreviousFrame = aTime;
+                }
+
+                sol::Dist_Vector* get_solution_vector_prev_time_step() override
+                {
+                    return mPreviousSolution;
+                }
+
+                void set_solution_vector_prev_time_step( sol::Dist_Vector* aVector ) override
+                {
+                    mPreviousSolution = aVector;
+                }
+            };
+
+            class Pseudo_Time_Block : public Newton_Solver
+            {
+              public:
+                Vector< real > mSteps;
+
+                Pseudo_Time_Block()
+                        : Newton_Solver( prm::create_nonlinear_algorithm_parameter_list() )
+                {
+                }
+
+                void solver_nonlinear_system( Nonlinear_Problem* ) override
+                {
+                    mSteps.push_back( gLogger.get_action_data( "NonLinearAlgorithm", "NLBGS", "Solve", "PseudoTimeStep" ) );
+                    const uint tSweep = mSteps.size();
+                    const real tNorm  = tSweep == 1 ? 1.0 : ( tSweep == 2 ? 0.5 : 0.0 );
+                    mMyNonLinSolverManager->set_ref_norm( 1.0 );
+                    mMyNonLinSolverManager->set_static_ref_norm( 1.0 );
+                    mMyNonLinSolverManager->set_residual_norm( tNorm );
+                    mMyNonLinSolverManager->set_static_residual_norm( tNorm );
+                    mMyNonLinSolverManager->set_relative_number_iterations( tSweep == 2 ? 1.0 : 0.5 );
+
+                    if ( tSweep == 2 )
+                    {
+                        mMyNonLinSolverManager->set_iteration_limit();
+                    }
+                    else
+                    {
+                        mMyNonLinSolverManager->set_converged( true );
+                    }
+                }
+            };
+
+            class Failed_Linear_Algorithm : public dla::Linear_Solver_Algorithm
+            {
+              public:
+                Failed_Linear_Algorithm()
+                        : Linear_Solver_Algorithm( prm::create_linear_algorithm_parameter_list_amesos() )
+                {
+                }
+
+                sint solve_linear_system() override
+                {
+                    return 1;
+                }
+
+                sint solve_linear_system( dla::Linear_Problem*, sint ) override
+                {
+                    return 1;
+                }
+            };
+        }    // namespace
+
+        // Use the serial two-DOF proxy to verify that combined assembly refreshes
+        // the residual while preserving a frozen Jacobian until explicitly rebuilt.
+        TEST_CASE( "NLA combined assembly respects frozen Jacobian", "[NLASolverRegression]" )
+        {
+            if ( par_size() != 1 )
+            {
+                return;
+            }
+
+            NLA_Solver_Interface_Proxy tInput( 2, 1, 1, 1, test_residual1, counted_jacobian, test_topo1 );
+            Nonlinear_Problem          tProblem( &tInput, 0, true, sol::MapType::Epetra );
+            tInput.set_solution_vector( tProblem.get_full_vector() );
+            gJacobianCalls = 0;
+            tProblem.build_linearized_problem( true, true, 1 );
+            const uint tInitialCalls = gJacobianCalls;
+            REQUIRE( tInitialCalls > 0 );
+
+            tProblem.get_full_vector()->vec_put_scalar( 0.2 );
+            tInput.set_solution_vector( tProblem.get_full_vector() );
+            tProblem.build_linearized_problem( false, true, 2 );
+            CHECK( gJacobianCalls == tInitialCalls );
+            Matrix< DDRMat > tResidual;
+            tProblem.get_linearized_problem()->get_solver_RHS()->extract_copy( tResidual );
+            REQUIRE( tResidual.numel() == 2 );
+            CHECK( tResidual( 0 ) == Approx( -1.4032 ) );
+            CHECK( tResidual( 1 ) == Approx( -1.7332 ) );
+
+            tProblem.build_linearized_problem( true, true, 3 );
+            CHECK( gJacobianCalls == 2 * tInitialCalls );
+        }
+
+        // The modified-Newton solve must reach the same stored two-DOF solution
+        // while computing its Jacobian only once with combined assembly enabled.
+        TEST_CASE( "NLA frozen Jacobian converges to the stored solution", "[NLASolverRegression]" )
+        {
+            if ( par_size() != 1 )
+            {
+                return;
+            }
+
+            NLA_Solver_Interface_Proxy tInput( 2, 1, 1, 1, test_residual1, counted_jacobian, test_topo1 );
+            Nonlinear_Problem          tProblem( &tInput, 0, true, sol::MapType::Epetra );
+            dla::Linear_Solver         tLinearSolver;
+            Nonlinear_Solver           tManager;
+            tManager.set_solver_interface( &tInput );
+            dla::Solver_Factory tLinearFactory;
+            auto                tLinearParameters = prm::create_linear_algorithm_parameter_list_amesos();
+            tLinearSolver.set_linear_algorithm( tLinearFactory.create_solver( tLinearParameters ) );
+
+            auto tParameters = prm::create_nonlinear_algorithm_parameter_list();
+            tParameters.set( "NLA_rebuild_jacobian", false );
+            tParameters.set( "NLA_combined_res_jac_assembly", true );
+            tParameters.set( "NLA_max_iter", 20 );
+            tParameters.set( "NLA_rel_res_norm_drop", 1e-12 );
+            tParameters.set( "NLA_tot_res_norm", 1e-12 );
+            auto tNewton = std::make_shared< Newton_Solver >( tParameters );
+            tNewton->set_linear_solver( &tLinearSolver );
+            tManager.set_nonlinear_algorithm( tNewton, 0 );
+            gJacobianCalls = 0;
+            tManager.solve( &tProblem );
+
+            REQUIRE( tManager.has_converged() );
+            CHECK( gJacobianCalls == 1 );
+            Matrix< DDRMat > tSolution;
+            tProblem.get_full_vector()->extract_copy( tSolution );
+            // References are the established values in Newton Solver Test Amesos.
+            CHECK( tSolution( 0 ) == Approx( 0.04011965 ).margin( 1e-7 ) );
+            CHECK( tSolution( 1 ) == Approx( 0.0154803 ).margin( 1e-7 ) );
+            CHECK( tProblem.get_linearized_problem()->get_solver_RHS()->vec_norm2()( 0 ) < 1e-11 );
+        }
+
+        // Failed algorithms must enter the configured fallback, with its manager
+        // attached, and stop safely when the configured list is exhausted.
+        TEST_CASE( "NLA fallback follows convergence status", "[NLASolverRegression]" )
+        {
+            auto tParameters = prm::create_nonlinear_solver_parameter_list();
+            tParameters.set( "NLA_max_non_lin_solver_restarts", 1 );
+            Nonlinear_Solver tSolver( tParameters );
+            auto             tPrimary  = std::make_shared< Status_Newton >( false );
+            auto             tFallback = std::make_shared< Status_Newton >( true );
+            tSolver.set_nonlinear_algorithm( tPrimary, 0 );
+            tSolver.set_nonlinear_algorithm( tFallback, 1 );
+            tSolver.solve( static_cast< Nonlinear_Problem* >( nullptr ) );
+            CHECK( tPrimary->mCalls == 1 );
+            CHECK( tFallback->mCalls == 1 );
+            CHECK( tSolver.has_converged() );
+
+            auto tExhaustedParameters = prm::create_nonlinear_solver_parameter_list();
+            tExhaustedParameters.set( "NLA_max_non_lin_solver_restarts", 5 );
+            Nonlinear_Solver tExhausted( tExhaustedParameters );
+            tExhausted.set_nonlinear_algorithm( tPrimary, 0 );
+            CHECK_NOTHROW( tExhausted.solve( static_cast< Nonlinear_Problem* >( nullptr ) ) );
+            CHECK( !tExhausted.has_converged() );
+        }
+
+        // Both overloads use the same ordering: zero restarts preserves sequences,
+        // positive restarts enters later algorithms only after unsuccessful solves.
+        TEST_CASE( "NLA sequences and collective failure status", "[NLASolverRegression]" )
+        {
+            auto             tFirst  = std::make_shared< Status_Newton >( true );
+            auto             tSecond = std::make_shared< Status_Newton >( true );
+            Nonlinear_Solver tSequence;
+            tSequence.set_nonlinear_algorithm( tFirst, 0 );
+            tSequence.set_nonlinear_algorithm( tSecond, 1 );
+            tSequence.solve( static_cast< Nonlinear_Problem* >( nullptr ) );
+            CHECK( tFirst->mCalls == 1 );
+            CHECK( tSecond->mCalls == 1 );
+
+            // A failure reported only on rank zero must stop all ranks together.
+            tFirst->mFailRankZero = true;
+            tSequence.solve( static_cast< Nonlinear_Problem* >( nullptr ) );
+            CHECK( !tSequence.has_completed() );
+            CHECK( tSecond->mCalls == 1 );
+
+            auto tParameters = prm::create_nonlinear_solver_parameter_list();
+            tParameters.set( "NLA_max_non_lin_solver_restarts", 1 );
+            Nonlinear_Solver tFallback( tParameters );
+            tFallback.set_nonlinear_algorithm( tFirst, 0 );
+            tFallback.set_nonlinear_algorithm( tSecond, 1 );
+            tFallback.solve( static_cast< Nonlinear_Problem* >( nullptr ) );
+            CHECK( tFallback.has_converged() );
+            CHECK( tSecond->mCalls == 2 );
+
+            tFirst->mFailRankZero   = false;
+            tFirst->mCompleteUpdate = true;
+            tFallback.solve( static_cast< Nonlinear_Problem* >( nullptr ) );
+            CHECK( tFallback.has_completed() );
+            CHECK( !tFallback.has_converged() );
+            CHECK( tSecond->mCalls == 2 );
+        }
+
+        // A zero-reference forward residual must permit load continuation. A
+        // nonzero residual or a disabled threshold must not advance the load.
+        TEST_CASE( "NLA load control handles zero reference residual", "[NLASolverRegression]" )
+        {
+            Nonlinear_Solver tManager;
+            tManager.set_ref_norm( 0.0 );
+            tManager.set_residual_norm( 0.0 );
+
+            for ( auto tStrategy : { sol::SolverLoadControlType::Linear, sol::SolverLoadControlType::Exponential } )
+            {
+                auto tParameters = prm::create_nonlinear_algorithm_parameter_list();
+                tParameters.set( "NLA_load_control_strategy", tStrategy );
+                tParameters.set( "NLA_load_control_factor", 0.1 );
+                tParameters.set( "NLA_load_control_steps", 3 );
+                tParameters.set( "NLA_load_control_relres", 1e-2 );
+                Solver_Load_Control tControl( tParameters );
+                real                tLoadFactor = tControl.get_initial_load_factor();
+
+                tManager.set_residual_norm( 0.01 );
+                tControl.eval( 1, &tManager, tLoadFactor );
+                CHECK( tLoadFactor == Approx( 0.1 ) );
+
+                tManager.set_residual_norm( 0.0 );
+                for ( sint i = 1; i <= 3; ++i )
+                {
+                    tControl.eval( i, &tManager, tLoadFactor );
+                }
+                CHECK( tLoadFactor == Approx( 1.0 ) );
+
+                auto tDisabledParameters = prm::create_nonlinear_algorithm_parameter_list();
+                tDisabledParameters.set( "NLA_load_control_strategy", tStrategy );
+                tDisabledParameters.set( "NLA_load_control_factor", 0.1 );
+                tDisabledParameters.set( "NLA_load_control_steps", 3 );
+                Solver_Load_Control tDisabled( tDisabledParameters );
+                tLoadFactor = tDisabled.get_initial_load_factor();
+                tDisabled.eval( 1, &tManager, tLoadFactor );
+                CHECK( tLoadFactor == Approx( 0.1 ) );
+            }
+        }
+
+        // A homogeneous adjoint must finish even when its forward configuration
+        // starts at a partial load. The completed state needs no second load ramp.
+        TEST_CASE( "Newton adjoint ignores forward load continuation", "[NLASolverRegression]" )
+        {
+            if ( par_size() != 1 )
+            {
+                return;
+            }
+
+            Adjoint_Input                       tInput;
+            Nonlinear_Problem                   tProblem( &tInput, 0, true, sol::MapType::Epetra );
+            sol::Matrix_Vector_Factory          tVectorFactory( sol::MapType::Epetra );
+            std::unique_ptr< sol::Dist_Vector > tCarry( tVectorFactory.create_vector( &tInput, tProblem.get_full_vector()->get_map(), 1 ) );
+            tCarry->vec_put_scalar( 0.0 );
+            tInput.mCarry = tCarry.get();
+            tInput.set_sensitivity_analysis_type( true );
+
+            dla::Linear_Solver  tLinearSolver;
+            dla::Solver_Factory tSolverFactory;
+            tLinearSolver.set_linear_algorithm( tSolverFactory.create_solver( prm::create_linear_algorithm_parameter_list_amesos() ) );
+            auto tParameters = prm::create_nonlinear_algorithm_parameter_list();
+            tParameters.set( "NLA_max_iter", 4 );
+            tParameters.set( "NLA_load_control_strategy", sol::SolverLoadControlType::Linear );
+            tParameters.set( "NLA_load_control_factor", 0.1 );
+            tParameters.set( "NLA_load_control_steps", 15 );
+            tParameters.set( "NLA_load_control_relres", 1e-2 );
+            auto tNewton = std::make_shared< Newton_Solver >( tParameters );
+            tNewton->set_linear_solver( &tLinearSolver );
+            tNewton->set_linear_solver_for_adjoint_solve( &tLinearSolver );
+            Nonlinear_Solver tManager;
+            tManager.set_solver_interface( &tInput );
+            tManager.set_nonlinear_algorithm( tNewton, 0 );
+            tProblem.set_nonlinear_solver( &tManager );
+            tManager.solve( &tProblem );
+
+            CHECK( tManager.has_converged() );
+            CHECK( tManager.get_residual_norm() == 0.0 );
+            CHECK( tCarry->vec_norm2()( 0 ) == 0.0 );
+            tInput.mCarry = nullptr;
+        }
+
+        // A failed correction must leave the physical solution untouched. A
+        // successful configured single correction is complete, but not converged.
+        TEST_CASE( "Newton rejects failed corrections", "[NLASolverRegression]" )
+        {
+            if ( par_size() != 1 )
+            {
+                return;
+            }
+
+            NLA_Solver_Interface_Proxy tInput( 2, 1, 1, 1, test_residual1, test_jacobian1, test_topo1 );
+            Nonlinear_Problem          tProblem( &tInput, 0, true, sol::MapType::Epetra );
+            dla::Linear_Solver         tLinearSolver;
+            tLinearSolver.set_linear_algorithm( std::make_shared< Failed_Linear_Algorithm >() );
+            Nonlinear_Solver tManager;
+            tManager.set_solver_interface( &tInput );
+            auto tParameters = prm::create_nonlinear_algorithm_parameter_list();
+            tParameters.set( "NLA_max_iter", 1 );
+            auto tNewton = std::make_shared< Newton_Solver >( tParameters );
+            tNewton->set_linear_solver( &tLinearSolver );
+            tManager.set_nonlinear_algorithm( tNewton, 0 );
+            tManager.solve( &tProblem );
+            CHECK( !tManager.has_completed() );
+            Matrix< DDRMat > tSolution;
+            tProblem.get_full_vector()->extract_copy( tSolution );
+            CHECK( tSolution( 0 ) == 0.0 );
+            CHECK( tSolution( 1 ) == 0.0 );
+
+            dla::Solver_Factory tFactory;
+            auto                tLinearParameters = prm::create_linear_algorithm_parameter_list_amesos();
+            tLinearSolver.set_linear_algorithm( 0, tFactory.create_solver( tLinearParameters ) );
+            tManager.solve( &tProblem );
+            CHECK( tManager.has_completed() );
+            CHECK( !tManager.has_converged() );
+            tProblem.get_full_vector()->extract_copy( tSolution );
+            CHECK( tSolution( 0 ) == Approx( 0.04 ) );
+            CHECK( tSolution( 1 ) == Approx( 0.015 ) );
+
+            // Pseudo-time monitoring measures the residual after the same single correction.
+            tProblem.get_full_vector()->vec_put_scalar( 0.0 );
+            tManager.set_compute_static_residual_flag( true, false );
+            tManager.solve( &tProblem );
+            CHECK( tManager.has_completed() );
+            CHECK( !tManager.has_converged() );
+            CHECK( tManager.get_static_residual_norm() >= 0.0 );
+            CHECK( tManager.get_residual_norm() > 0.0 );
+            tProblem.get_full_vector()->extract_copy( tSolution );
+            CHECK( tSolution( 0 ) == Approx( 0.04 ) );
+            CHECK( tSolution( 1 ) == Approx( 0.015 ) );
+            tManager.set_compute_static_residual_flag( false, false );
+
+            // Exhaust a genuine multi-iteration solve after the successful call.
+            // Its previous completion must not survive the new failed solve.
+            tProblem.get_full_vector()->vec_put_scalar( 0.0 );
+            auto tExhaustedParameters = prm::create_nonlinear_algorithm_parameter_list();
+            tExhaustedParameters.set( "NLA_max_iter", 2 );
+            tExhaustedParameters.set( "NLA_rel_res_norm_drop", 1e-20 );
+            tExhaustedParameters.set( "NLA_tot_res_norm", 1e-30 );
+            auto tExhausted = std::make_shared< Newton_Solver >( tExhaustedParameters );
+            tExhausted->set_linear_solver( &tLinearSolver );
+            tManager.set_nonlinear_algorithm( tExhausted, 0 );
+            tManager.solve( &tProblem );
+            CHECK( tManager.reached_iteration_limit() );
+            CHECK( !tManager.has_completed() );
+        }
+
+        TEST_CASE( "Newton single correction requires its target load", "[NLASolverRegression]" )
+        {
+            if ( par_size() != 1 )
+            {
+                return;
+            }
+
+            // A fixed partial load can complete. The zero-load case schedules
+            // a ramp to full load only after its single correction.
+            const bool                 tFixedLoad = GENERATE( false, true );
+            NLA_Solver_Interface_Proxy tInput( 2, 1, 1, 1, ramp_residual, ramp_jacobian, test_topo1 );
+            Nonlinear_Problem          tProblem( &tInput, 0, true, sol::MapType::Epetra );
+            dla::Linear_Solver         tLinearSolver;
+            dla::Solver_Factory        tFactory;
+            tLinearSolver.set_linear_algorithm( tFactory.create_solver( prm::create_linear_algorithm_parameter_list_amesos() ) );
+
+            auto tParameters = prm::create_nonlinear_algorithm_parameter_list();
+            tParameters.set( "NLA_max_iter", 1 );
+            tParameters.set( "NLA_load_control_strategy", tFixedLoad ? sol::SolverLoadControlType::Constant : sol::SolverLoadControlType::Linear );
+            tParameters.set( "NLA_load_control_factor", tFixedLoad ? 0.25 : 0.0 );
+            tParameters.set( "NLA_load_control_steps", 1 );
+            tParameters.set( "NLA_load_control_relres", 1e-2 );
+            auto tNewton = std::make_shared< Newton_Solver >( tParameters );
+            tNewton->set_linear_solver( &tLinearSolver );
+
+            Nonlinear_Solver tManager;
+            tManager.set_solver_interface( &tInput );
+            tManager.set_nonlinear_algorithm( tNewton, 0 );
+            tManager.solve( &tProblem );
+
+            CHECK( tLinearSolver.get_last_solve_status() == 0 );
+            CHECK( tManager.has_completed() == tFixedLoad );
+            Matrix< DDRMat > tSolution;
+            tProblem.get_full_vector()->extract_copy( tSolution );
+            CHECK( tSolution( 0 ) == Approx( tFixedLoad ? 0.25 : 0.0 ) );
+            CHECK( !tManager.has_converged() );
+        }
+
+        TEST_CASE( "Newton completes a load ramp from exact equilibrium", "[NLASolverRegression]" )
+        {
+            if ( par_size() != 1 )
+            {
+                return;
+            }
+
+            // R = load - x - x^2 starts at zero. The next load produces
+            // a finite residual and Newton approaches equilibrium iteratively.
+            NLA_Solver_Interface_Proxy tInput( 2, 1, 1, 1, ramp_residual, ramp_jacobian, test_topo1 );
+            Nonlinear_Problem          tProblem( &tInput, 0, true, sol::MapType::Epetra );
+            dla::Linear_Solver         tLinearSolver;
+            dla::Solver_Factory        tFactory;
+            tLinearSolver.set_linear_algorithm( tFactory.create_solver( prm::create_linear_algorithm_parameter_list_amesos() ) );
+
+            auto tParameters = prm::create_nonlinear_algorithm_parameter_list();
+            tParameters.set( "NLA_max_iter", 20 );
+            tParameters.set( "NLA_hard_break", true );
+            tParameters.set( "NLA_load_control_strategy", sol::SolverLoadControlType::Linear );
+            tParameters.set( "NLA_load_control_factor", 0.0 );
+            tParameters.set( "NLA_load_control_steps", 3 );
+            tParameters.set( "NLA_load_control_relres", 1e-4 );
+            auto tNewton = std::make_shared< Newton_Solver >( tParameters );
+            tNewton->set_linear_solver( &tLinearSolver );
+
+            Nonlinear_Solver tManager;
+            tManager.set_solver_interface( &tInput );
+            tManager.set_nonlinear_algorithm( tNewton, 0 );
+            tManager.solve( &tProblem );
+
+            CHECK( tManager.has_converged() );
+            CHECK( tManager.get_ref_norm() == Approx( 1.0 / 3.0 ) );
+            Matrix< DDRMat > tSolution;
+            tProblem.get_full_vector()->extract_copy( tSolution );
+            CHECK( tSolution( 0 ) == Approx( ( std::sqrt( 5.0 ) - 1.0 ) / 2.0 ) );
+        }
+
+        // Exercise the production full-vector entry point, including NLBGS. A
+        // failed subsystem must prevent later subsystems from consuming its state.
+        TEST_CASE( "NLA production fallback and NLBGS failure", "[NLASolverRegression]" )
+        {
+            if ( par_size() != 1 )
+            {
+                return;
+            }
+
+            Production_Input   tInput;
+            Nonlinear_Problem  tProblem( &tInput, 0, false, sol::MapType::Epetra );
+            sol::SOL_Warehouse tWarehouse( &tInput );
+            auto               tParameters = prm::create_nonlinear_solver_parameter_list();
+            tParameters.set( "NLA_max_non_lin_solver_restarts", 1 );
+            Nonlinear_Solver tFirst( tParameters );
+            Nonlinear_Solver tSecond;
+            auto             tFail    = std::make_shared< Status_Newton >( false );
+            auto             tRecover = std::make_shared< Status_Newton >( true );
+            auto             tLater   = std::make_shared< Status_Newton >( true );
+            tFirst.set_solver_warehouse( &tWarehouse );
+            tSecond.set_solver_warehouse( &tWarehouse );
+            tFirst.set_dof_type_list( { MSI::Dof_Type::TEMP } );
+            tSecond.set_dof_type_list( { MSI::Dof_Type::UX } );
+            tFirst.set_nonlinear_algorithm( tFail, 0 );
+            tFirst.set_nonlinear_algorithm( tRecover, 1 );
+            tSecond.set_nonlinear_algorithm( tLater, 0 );
+            tFirst.solve( tProblem.get_full_vector() );
+            CHECK( tFirst.has_completed() );
+            CHECK( tFail->mCalls == 1 );
+            CHECK( tRecover->mCalls == 1 );
+
+            // Exhaust the fallback, then verify that forward and adjoint sweeps stop.
+            tRecover->mHardFailure = true;
+            auto tBlockParameters  = prm::create_nonlinear_algorithm_parameter_list();
+            tBlockParameters.set( "NLA_max_iter", 1 );
+            auto             tBlock = std::make_shared< NonLinBlockGaussSeidel >( tBlockParameters );
+            Nonlinear_Solver tOuter;
+            tOuter.set_solver_warehouse( &tWarehouse );
+            tOuter.set_nonlinear_algorithm( tBlock, 0 );
+            tOuter.set_dof_type_list( { MSI::Dof_Type::TEMP } );
+            tOuter.set_dof_type_list( { MSI::Dof_Type::UX } );
+            tOuter.set_sub_nonlinear_solver( &tFirst );
+            tOuter.set_sub_nonlinear_solver( &tSecond );
+            tOuter.solve( tProblem.get_full_vector() );
+            CHECK( !tOuter.has_completed() );
+            CHECK( tLater->mCalls == 0 );
+
+            tOuter.mNonLinearSubSolverList( 0 ) = &tSecond;
+            tOuter.mNonLinearSubSolverList( 1 ) = &tFirst;
+            tInput.set_sensitivity_analysis_type( true );
+            tOuter.solve( tProblem.get_full_vector() );
+            CHECK( !tOuter.has_completed() );
+            CHECK( tLater->mCalls == 0 );
+        }
+
+        TEST_CASE( "NLBGS retries an exhausted pseudo-time block", "[NLASolverRegression]" )
+        {
+            if ( par_size() != 1 )
+            {
+                return;
+            }
+
+            Pseudo_Time_Input  tInput;
+            Nonlinear_Problem  tProblem( &tInput, 0, false, sol::MapType::Epetra );
+            sol::SOL_Warehouse tWarehouse( &tInput );
+            auto               tInnerAlgorithm = std::make_shared< Pseudo_Time_Block >();
+            Nonlinear_Solver   tInner;
+            tInner.set_solver_warehouse( &tWarehouse );
+            tInner.set_dof_type_list( { MSI::Dof_Type::TEMP } );
+            tInner.set_nonlinear_algorithm( tInnerAlgorithm, 0 );
+
+            // The first block solve grows the step to two. The second
+            // exhausts its iteration budget, so Expur retries at step one.
+            auto tParameters = prm::create_nonlinear_algorithm_parameter_list();
+            tParameters.set( "NLA_max_iter", 4 );
+            tParameters.set( "NLA_pseudo_time_control_strategy", sol::SolverPseudoTimeControlType::Expur );
+            tParameters.set( "NLA_pseudo_time_constant", 1.0 );
+            tParameters.set( "NLA_pseudo_time_residual_factor", 2.0 );
+            tParameters.set( "NLA_pseudo_time_residual_exponent", 0.5 );
+            tParameters.set( "NLA_pseudo_time_rel_res_norm_update", 2.0 );
+            tParameters.set( "NLA_pseudo_time_rel_res_norm_drop", 0.75 );
+            tParameters.set( "NLA_pseudo_time_max_num_steps", 10 );
+
+            Nonlinear_Solver tOuter;
+            tOuter.set_solver_warehouse( &tWarehouse );
+            tOuter.set_dof_type_list( { MSI::Dof_Type::TEMP } );
+            tOuter.set_nonlinear_algorithm( std::make_shared< NonLinBlockGaussSeidel >( tParameters ), 0 );
+            tOuter.set_sub_nonlinear_solver( &tInner );
+            tOuter.solve( tProblem.get_full_vector() );
+
+            CHECK( tOuter.has_converged() );
+            REQUIRE( tInnerAlgorithm->mSteps.size() == 3 );
+            CHECK( tInnerAlgorithm->mSteps( 0 ) == Approx( 1.0 ) );
+            CHECK( tInnerAlgorithm->mSteps( 1 ) == Approx( 2.0 ) );
+            CHECK( tInnerAlgorithm->mSteps( 2 ) == Approx( 1.0 ) );
+        }
+
         TEST_CASE( "Newton Solver Test 1", "[NLA],[NLA_Test1]" )
         {
             if ( par_size() == 1 )

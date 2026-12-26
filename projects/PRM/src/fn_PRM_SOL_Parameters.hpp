@@ -950,7 +950,7 @@ namespace moris::prm
 
         tNonLinSolverParameterList.insert( "NLA_Nonlinear_solver_algorithms", "0" );
 
-        // Maximal number of linear solver restarts on fail
+        // Zero runs the algorithm sequence; positive values limit failure-driven fallbacks.
         tNonLinSolverParameterList.insert( "NLA_max_non_lin_solver_restarts", 0 );
 
         return tNonLinSolverParameterList;

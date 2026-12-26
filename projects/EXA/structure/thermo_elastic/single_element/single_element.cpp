@@ -62,7 +62,8 @@ namespace moris
     /* ------------------------------------------------------------------------ */
     // Solver config
 
-    int         tNLA_max_iter             = 3;
+    // Allow residual corrections near the steady state to meet the solver tolerances.
+    int         tNLA_max_iter             = 10;
     moris::real tNLA_rel_res_norm_drop    = 1.0e-10;
     moris::real tNLA_relaxation_parameter = 1.0;
 

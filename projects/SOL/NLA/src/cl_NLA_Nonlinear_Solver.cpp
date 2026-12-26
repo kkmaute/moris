@@ -252,6 +252,7 @@ void Nonlinear_Solver::solve( sol::Dist_Vector* aFullVector )
 {
     Tracer tTracer( "NonLinearSolver", "NonlinearSolver", "Solve" );
 
+    mSolveStatus = Solve_Status::FAILED;
     mSolverInput = mSolverWarehouse->get_solver_interface();
 
     Vector< enum MSI::Dof_Type > tDofTypeUnion = this->get_dof_type_union();
@@ -299,10 +300,15 @@ void Nonlinear_Solver::solve( sol::Dist_Vector* aFullVector )
 
     MORIS_LOG_SPEC( "Nonlinear solver operates on DOF types: ", tDofTypeNames );
 
-    for ( const auto& iNonLinearAlgorithm : mNonlinearSolverAlgorithmList )
+    // Keep problem ownership local even when an algorithm raises a configuration error.
+    try
     {
-        iNonLinearAlgorithm->set_nonlinear_solver_manager( this );
-        iNonLinearAlgorithm->solver_nonlinear_system( mNonlinearProblem );
+        this->run_algorithms( mNonlinearProblem );
+    } catch ( ... )
+    {
+        mSolveStatus = Solve_Status::FAILED;
+        this->free_memory();
+        throw;
     }
 
     this->free_memory();
@@ -312,30 +318,48 @@ void Nonlinear_Solver::solve( sol::Dist_Vector* aFullVector )
 
 void Nonlinear_Solver::solve( Nonlinear_Problem* aNonlinearProblem )
 {
-    moris::sint tErrorStatus        = 0;
-    moris::sint tMaxNumLinRestarts  = mParameterListNonLinearSolver.get< moris::sint >( "NLA_max_non_lin_solver_restarts" );
-    moris::sint tTryRestartOnFailIt = 1;
+    this->run_algorithms( aNonlinearProblem );
+}
 
-    MORIS_ERROR( mNonLinSolverType != NonlinearSolverType::NLBGS_SOLVER, "Nonlinear_Solver::solve(); Nonlinear Solver is NLBGS" );
+//-------------------------------------------------------------------------------------------------------
 
-    mNonlinearSolverAlgorithmList( 0 )->set_nonlinear_solver_manager( this );
+void Nonlinear_Solver::run_algorithms( Nonlinear_Problem* aProblem )
+{
+    mSolveStatus = Solve_Status::FAILED;
+    MORIS_ERROR( !mNonlinearSolverAlgorithmList.empty(),
+            "Nonlinear_Solver::solve - No algorithm configured." );
 
-    mNonlinearSolverAlgorithmList( 0 )->solver_nonlinear_system( aNonlinearProblem );
+    const sint tMaxRestarts = mParameterListNonLinearSolver.get< sint >( "NLA_max_non_lin_solver_restarts" );
+    MORIS_ERROR( tMaxRestarts >= 0, "Nonlinear_Solver::solve - Negative restart limit." );
 
-    // Restart the nonlinear solver
-    while ( tErrorStatus != 0 && tTryRestartOnFailIt <= tMaxNumLinRestarts && (moris::sint)mNonlinearSolverAlgorithmList.size() <= tMaxNumLinRestarts )
+    // Zero retains intentional sequences (for example static then eigen solves).
+    // A positive limit selects failure-driven fallback in both solve overloads.
+    for ( uint i = 0; i < mNonlinearSolverAlgorithmList.size(); ++i )
     {
-        if ( par_rank() == 0 )
+        if ( tMaxRestarts > 0 && i > static_cast< uint >( tMaxRestarts ) )
         {
-            MORIS_LOG( " ... Previous nonlinear solve failed. Trying restart %i of %i", tTryRestartOnFailIt, tMaxNumLinRestarts );
+            break;
         }
 
-        // Re-solve scaled linear system with current solution as an initial guess
-        // tErrorStatus = mNonlinearSolverAlgorithmList( tTryRestartOnFailIt )->solver_nonlinear_system( aNonlinearProblem );
-        mNonlinearSolverAlgorithmList( tTryRestartOnFailIt )->solver_nonlinear_system( aNonlinearProblem );
+        auto& tAlgorithm = mNonlinearSolverAlgorithmList( i );
+        MORIS_ERROR( tAlgorithm != nullptr, "Nonlinear_Solver::solve - Algorithm is not configured." );
+        tAlgorithm->set_nonlinear_solver_manager( this );
+        mSolveStatus = Solve_Status::FAILED;
+        tAlgorithm->solver_nonlinear_system( aProblem );
 
-        // Iterate TryRestartOnFailIt counter
-        tTryRestartOnFailIt = tTryRestartOnFailIt + 1;
+        // Every rank must make the same decision before entering another algorithm.
+        mSolveStatus = static_cast< Solve_Status >( max_all( static_cast< sint >( mSolveStatus ) ) );
+        if ( tMaxRestarts > 0 )
+        {
+            if ( this->has_completed() )
+            {
+                break;
+            }
+        }
+        else if ( !this->has_completed() )
+        {
+            break;
+        }
     }
 }
 

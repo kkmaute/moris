@@ -71,8 +71,13 @@ void NonLinBlockGaussSeidel::solver_nonlinear_system( Nonlinear_Problem* aNonlin
             aNonlinearProblem->get_full_vector(),
             mMyNonLinSolverManager );
 
-    // initialize load control parameter
-    real tLoadFactor = tLoadControlStrategy.get_initial_load_factor();
+    // Adjoint sweeps use the completed forward state without load continuation.
+    const bool tIsForwardAnalysis = mMyNonLinSolverManager->get_solver_interface()->is_forward_analysis();
+    real       tLoadFactor        = tIsForwardAnalysis ? tLoadControlStrategy.get_initial_load_factor() : 1.0;
+
+    const bool tCanRetry = tIsForwardAnalysis
+                        && mParameterListNonlinearSolver.get< sol::SolverPseudoTimeControlType >( "NLA_pseudo_time_control_strategy" )
+                                   != sol::SolverPseudoTimeControlType::None;
 
     // initialize pseudo time step
     real tPseudoTimeStep;
@@ -137,6 +142,8 @@ void NonLinBlockGaussSeidel::solver_nonlinear_system( Nonlinear_Problem* aNonlin
                 "LoadFactor",
                 tLoadFactor );
 
+        bool tInnerIterationLimit = false;
+
         // switch between forward and backward system
         if ( mMyNonLinSolverManager->get_solver_interface()->is_forward_analysis() )
         {
@@ -158,6 +165,17 @@ void NonLinBlockGaussSeidel::solver_nonlinear_system( Nonlinear_Problem* aNonlin
 
                 // Solver sub-system
                 tSubSolver->solve( aNonlinearProblem->get_full_vector() );
+
+                // Pseudo-time control can use the norms of an exhausted
+                // block to choose its next step. Hard failures have no valid update.
+                const bool tRetryBlock = tCanRetry && tSubSolver->reached_iteration_limit();
+                if ( !tSubSolver->has_completed() && !tRetryBlock )
+                {
+                    mMyNonLinSolverManager->set_solve_failed();
+                    return;
+                }
+
+                tInnerIterationLimit = tInnerIterationLimit || tRetryBlock;
             }
         }
         else
@@ -176,6 +194,13 @@ void NonLinBlockGaussSeidel::solver_nonlinear_system( Nonlinear_Problem* aNonlin
                         Ik - 1 );
 
                 tSubSolver->solve( aNonlinearProblem->get_full_vector() );
+
+                // Do not consume stale subsystem norms or apply later updates after failure.
+                if ( !tSubSolver->has_completed() )
+                {
+                    mMyNonLinSolverManager->set_solve_failed();
+                    return;
+                }
             }
         }
 
@@ -191,7 +216,7 @@ void NonLinBlockGaussSeidel::solver_nonlinear_system( Nonlinear_Problem* aNonlin
                 tHartBreak );
 
         // exit if convergence criterion is met
-        if ( tIsConverged and tLoadFactor >= 1.0 and tTimeStepIsConverged )
+        if ( tIsConverged && !tInnerIterationLimit && tLoadFactor >= 1.0 && tTimeStepIsConverged )
         {
             mMyNonLinSolverManager->set_converged( true );
             MORIS_LOG_INFO( "Number of Iterations (Convergence): %d", It );
@@ -203,6 +228,15 @@ void NonLinBlockGaussSeidel::solver_nonlinear_system( Nonlinear_Problem* aNonlin
         if ( tHartBreak or It == tMaxIts )
         {
             MORIS_LOG_INFO( "Number of Iterations (Hard Stop): %d", It );
+            if ( tHartBreak )
+            {
+                mMyNonLinSolverManager->set_solve_failed();
+            }
+            else if ( tMaxIts == 1 && !tInnerIterationLimit && tLoadFactor >= 1.0 && tTimeStepIsConverged )
+            {
+                // A configured single sweep can complete without outer convergence.
+                mMyNonLinSolverManager->set_solve_completed();
+            }
 
             break;
         }
@@ -216,11 +250,13 @@ void NonLinBlockGaussSeidel::solver_nonlinear_system( Nonlinear_Problem* aNonlin
                 tRelStaticRes,
                 It );
 
-        // Determine load factor
-        tLoadControlStrategy.eval(
-                It,
-                mMyNonLinSolverManager,
-                tLoadFactor );
+        if ( tIsForwardAnalysis && !tInnerIterationLimit )
+        {
+            tLoadControlStrategy.eval(
+                    It,
+                    mMyNonLinSolverManager,
+                    tLoadFactor );
+        }
     }    // end loop for NLBGS iterations
 }
 

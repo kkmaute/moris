@@ -78,7 +78,12 @@ void Monolithic_Time_Solver::solve_monolithic_time_system( Vector< sol::Dist_Vec
 
         mNonlinearSolver->solve( aFullVector( tSolVecIndex ) );
 
-        // Re-extract converged coefficients before accepting local history.
+        // Reject the slab before committing history, output, or advancing state.
+        MORIS_ERROR( mNonlinearSolver->has_completed(),
+                "Monolithic_Time_Solver - Nonlinear solve failed at time slab %u.",
+                iTimeStep + 1 );
+
+        // History-owning elements require a converged slab before accepting local state.
         mSolverInterface->commit_time_history( mNonlinearSolver->has_converged() );
 
         if ( iTimeStep == mTimeSteps - 1 )
@@ -169,6 +174,11 @@ void Monolithic_Time_Solver::solve_implicit_DqDs(
         mNonlinearSolverForSensitivityAnalysis->set_time_step_iter( Ik );
 
         mNonlinearSolverForSensitivityAnalysis->solve( aFullAdjointVector( 0 ) );
+
+        // Failed adjoints must not enter gradient or temporal-carry accumulation.
+        MORIS_ERROR( mNonlinearSolverForSensitivityAnalysis->has_completed(),
+                "Monolithic_Time_Solver - Adjoint solve failed at time slab %u.",
+                Ik );
 
         Vector< enum MSI::Dof_Type > tDofTypeUnion = mMyTimeSolver->get_dof_type_union();
 

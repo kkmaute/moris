@@ -40,11 +40,11 @@ namespace moris::NLA
         // compute residual norm which is the norm of the RHS of the linearized problem
         real tResNorm = tNonLinSolver->mNonlinearProblem->get_linearized_problem()->get_solver_RHS()->vec_norm2()( 0 );
 
-        // initialize reference residual norm
-        real tRefNorm = 0.0;
-
-        // set the residual norm to the reference norm for the first iteration
-        if ( aIt <= mRefIterationID )
+        // An equilibrated starting load has no relative residual scale. Use
+        // the first nonzero residual once load continuation creates an imbalance.
+        const bool tInitializeReference = aIt <= mRefIterationID;
+        real       tRefNorm             = tInitializeReference ? 0.0 : tNonLinSolver->mMyNonLinSolverManager->get_ref_norm();
+        if ( tInitializeReference || ( tRefNorm == 0.0 && tResNorm > 0.0 ) )
         {
             // set reference norm
             tRefNorm      = tResNorm;
@@ -60,19 +60,15 @@ namespace moris::NLA
                 real tStaticResNorm = tNonLinSolver->mNonlinearProblem->get_static_residual_norm();
 
                 // store reference with solver manager of solver algorithm
-                tNonLinSolver->mMyNonLinSolverManager->set_static_ref_norm( tStaticResNorm );
-
-                // log reference norm for static residual
-                MORIS_LOG_SPEC( "StaticReferenceNorm", tStaticResNorm );
+                if ( tInitializeReference || tNonLinSolver->mMyNonLinSolverManager->get_static_ref_norm() == 0.0 )
+                {
+                    tNonLinSolver->mMyNonLinSolverManager->set_static_ref_norm( tStaticResNorm );
+                    MORIS_LOG_SPEC( "StaticReferenceNorm", tStaticResNorm );
+                }
             }
 
             // log reference norm
             MORIS_LOG_SPEC( "ReferenceNorm", tRefNorm );
-        }
-        else
-        {
-            // get reference norm
-            tRefNorm = tNonLinSolver->mMyNonLinSolverManager->get_ref_norm();
         }
 
         // log residual and solution norms
@@ -83,7 +79,7 @@ namespace moris::NLA
         tNonLinSolver->mMyNonLinSolverManager->set_residual_norm( tResNorm );
 
         // log relative drop of residual
-        if ( aIt > mRefIterationID )
+        if ( aIt > mRefIterationID && tRefNorm > 0.0 )
         {
             MORIS_LOG_SPEC( "RelResidualDrop", tResNorm / tRefNorm );
             MORIS_LOG_SPEC( "RelResidualChange", ( tResNorm - mPreviousNorm ) / tRefNorm );
@@ -161,6 +157,14 @@ namespace moris::NLA
         real tResNorm = tNonLinSolver->mMyNonLinSolverManager->get_residual_norm();
         real tRefNorm = tNonLinSolver->mMyNonLinSolverManager->get_ref_norm();
 
+        // A block sweep can first develop a nonzero residual after the
+        // initial load increase, just as a monolithic Newton solve can.
+        if ( tRefNorm == 0.0 && tResNorm > 0.0 )
+        {
+            tRefNorm = tResNorm;
+            tNonLinSolver->mMyNonLinSolverManager->set_ref_norm( tRefNorm );
+        }
+
         // log reference norm
         if ( aIt <= mRefIterationID )
         {
@@ -195,8 +199,13 @@ namespace moris::NLA
         // log static residual norm and relative drop in static residual
         if ( tNonLinSolver->mMyNonLinSolverManager->get_compute_static_residual_flag() )
         {
-            const real tStaticRefNorm = tNonLinSolver->mMyNonLinSolverManager->get_static_ref_norm();
+            real       tStaticRefNorm = tNonLinSolver->mMyNonLinSolverManager->get_static_ref_norm();
             const real tStaticResNorm = tNonLinSolver->mMyNonLinSolverManager->get_static_residual_norm();
+            if ( tStaticRefNorm == 0.0 && tStaticResNorm > 0.0 )
+            {
+                tStaticRefNorm = tStaticResNorm;
+                tNonLinSolver->mMyNonLinSolverManager->set_static_ref_norm( tStaticRefNorm );
+            }
 
             MORIS_LOG_SPEC( "StaticResidualNorm", tStaticResNorm );
 

@@ -1177,8 +1177,9 @@ namespace moris
                 // Allowable Aztec solver iterations
                 aParameterLists.set( "AZ_max_iter", 500 );
 
-                // Allowable Aztec iterative residual
-                aParameterLists.set( "rel_residual", 1e-16 );
+                // Leave roundoff margin while remaining stricter than the nonlinear tolerance.
+                // A 1e-16 request can report loss of accuracy for an otherwise accurate solve.
+                aParameterLists.set( "rel_residual", 1e-14 );
 
                 // set Az_conv -convergence criteria
                 // options are AZ_r0, AZ_rhs, AZ_Anorm, AZ_noscaled, AZ_sol

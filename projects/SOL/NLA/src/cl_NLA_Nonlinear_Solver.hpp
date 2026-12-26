@@ -39,7 +39,19 @@ namespace moris
         class Nonlinear_Solver
         {
           private:
-            bool mConverged = false;
+            // Ordered so the collective maximum retains the least successful rank.
+            enum class Solve_Status
+            {
+                CONVERGED,
+                COMPLETED,
+                ITERATION_LIMIT,
+                FAILED
+            };
+
+            Solve_Status mSolveStatus = Solve_Status::FAILED;
+
+            /** @brief Run the configured sequence or failure-driven fallbacks. */
+            void run_algorithms( Nonlinear_Problem* aProblem );
 
             //! List of list of dof types
             Vector< Vector< enum MSI::Dof_Type > > mStaggeredDofTypeList;
@@ -295,8 +307,47 @@ namespace moris
 
             //--------------------------------------------------------------------------------------------------
 
-            bool has_converged() const { return mConverged; }
-            void set_converged( bool aConverged ) { mConverged = aConverged; }
+            /** @brief Whether the last solve satisfied its convergence criterion. */
+            bool has_converged() const
+            {
+                return mSolveStatus == Solve_Status::CONVERGED;
+            }
+
+            /** @brief Record whether the convergence criterion was satisfied. */
+            void set_converged( bool aConverged )
+            {
+                mSolveStatus = aConverged ? Solve_Status::CONVERGED : Solve_Status::FAILED;
+            }
+
+            /** @brief Whether convergence or a requested single update completed. */
+            bool has_completed() const
+            {
+                return mSolveStatus == Solve_Status::CONVERGED || mSolveStatus == Solve_Status::COMPLETED;
+            }
+
+            /** @brief Record a successful update without certifying convergence. */
+            void set_solve_completed()
+            {
+                mSolveStatus = Solve_Status::COMPLETED;
+            }
+
+            /** @brief Whether valid corrections exhausted the nonlinear iteration budget. */
+            bool reached_iteration_limit() const
+            {
+                return mSolveStatus == Solve_Status::ITERATION_LIMIT;
+            }
+
+            /** @brief Record an unconverged iterate with valid corrections and norms. */
+            void set_iteration_limit()
+            {
+                mSolveStatus = Solve_Status::ITERATION_LIMIT;
+            }
+
+            /** @brief Record a failure that prevents further updates in a sequence. */
+            void set_solve_failed()
+            {
+                mSolveStatus = Solve_Status::FAILED;
+            }
 
             void solve( sol::Dist_Vector* aFullVector );
 

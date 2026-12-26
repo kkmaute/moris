@@ -209,7 +209,7 @@ void Nonlinear_Problem::build_linearized_problem(
 {
     Tracer tTracer( "NonLinearProblem", "Build" );
 
-    if ( aCombinedResJacAssembly )
+    if ( aCombinedResJacAssembly && aRebuildJacobian )
     {
         // build residual and jacobian
         mLinearProblem->assemble_residual_and_jacobian();

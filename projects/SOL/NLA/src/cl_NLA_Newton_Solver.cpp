@@ -72,8 +72,8 @@ void Newton_Solver::solver_nonlinear_system( Nonlinear_Problem* aNonlinearProble
     // set nonlinear system
     mNonlinearProblem = aNonlinearProblem;
 
-    // get maximum number of iterations
-    sint tMaxIts = mParameterListNonlinearSolver.get< sint >( "NLA_max_iter" );
+    const sint tConfiguredMaxIts = mParameterListNonlinearSolver.get< sint >( "NLA_max_iter" );
+    sint       tMaxIts           = tConfiguredMaxIts;
 
     // get time offset for output
     real tTimeOffSet = mParameterListNonlinearSolver.get< real >( "NLA_time_offset" );
@@ -101,8 +101,14 @@ void Newton_Solver::solver_nonlinear_system( Nonlinear_Problem* aNonlinearProble
     // initialize flags
     bool tRebuildJacobian = true;
 
-    // initialize load control parameter
-    real tLoadFactor = tLoadControlStrategy.get_initial_load_factor();
+    // Load continuation belongs to the forward solve. The adjoint uses the
+    // linearization of the completed forward state without another load ramp.
+    const bool tIsForwardAnalysis = mMyNonLinSolverManager->get_solver_interface()->is_forward_analysis();
+    real       tLoadFactor        = tIsForwardAnalysis ? tLoadControlStrategy.get_initial_load_factor() : 1.0;
+
+    const bool tFixedLoad = mParameterListNonlinearSolver.get< sol::SolverLoadControlType >( "NLA_load_control_strategy" )
+                         == sol::SolverLoadControlType::Constant;
+    const real tTargetLoad = tFixedLoad ? tLoadFactor : 1.0;
 
     // initialize convergence monitoring
     Convergence tConvergence( tRefIts );
@@ -186,7 +192,7 @@ void Newton_Solver::solver_nonlinear_system( Nonlinear_Problem* aNonlinearProble
                 tHardBreak );
 
         // exit if convergence criterion is met
-        if ( tIsConverged and tLoadFactor >= 1.0 )
+        if ( tIsConverged and tLoadFactor >= tTargetLoad )
         {
             mMyNonLinSolverManager->set_converged( true );
             MORIS_LOG_INFO( "Number of Iterations (Convergence): %d", It );
@@ -197,6 +203,14 @@ void Newton_Solver::solver_nonlinear_system( Nonlinear_Problem* aNonlinearProble
         if ( tHardBreak or ( It == tMaxIts && tMaxIts > 1 ) )
         {
             MORIS_LOG_INFO( "Number of Iterations (Hard Stop): %d", It );
+            if ( tHardBreak )
+            {
+                mMyNonLinSolverManager->set_solve_failed();
+            }
+            else if ( tConfiguredMaxIts > 1 && It > tRefIts && tLoadFactor >= tTargetLoad )
+            {
+                mMyNonLinSolverManager->set_iteration_limit();
+            }
             break;
         }
 
@@ -213,6 +227,9 @@ void Newton_Solver::solver_nonlinear_system( Nonlinear_Problem* aNonlinearProble
                     "Newton_Solver::solver_nonlinear_system - Incorrect relaxation strategy used for sensitivity analysis.\n" );
         }
 
+        // Load control may schedule a different load after the linear solve.
+        const bool tAssembledAtTargetLoad = tLoadFactor >= tTargetLoad;
+
         // Solve linear system to compute new search direction
         if ( tComputeSearchDirection )
         {
@@ -225,16 +242,26 @@ void Newton_Solver::solver_nonlinear_system( Nonlinear_Problem* aNonlinearProble
             // Solve linear system
             this->solve_linear_system( It, tHardBreak );
 
-            // Determine load factor
-            tLoadControlStrategy.eval(
-                    It,
-                    mMyNonLinSolverManager,
-                    tLoadFactor );
+            // A failed linear solve cannot supply a valid Newton update.
+            if ( tHardBreak )
+            {
+                mMyNonLinSolverManager->set_solve_failed();
+                break;
+            }
+
+            if ( tIsForwardAnalysis )
+            {
+                tLoadControlStrategy.eval(
+                        It,
+                        mMyNonLinSolverManager,
+                        tLoadFactor );
+            }
         }
 
         // if it is an eigen problem do not update the solution
         if ( mParameterListNonlinearSolver.get< bool >( "NLA_is_eigen_problem" ) )
         {
+            mMyNonLinSolverManager->set_solve_completed();
             return;
         }
         // Update solution
@@ -242,6 +269,12 @@ void Newton_Solver::solver_nonlinear_system( Nonlinear_Problem* aNonlinearProble
                 -tRelaxationParameter,
                 *mNonlinearProblem->get_linearized_problem()->get_full_solver_LHS(),
                 1.0 );
+
+        // A configured single correction can complete before a diagnostic residual pass.
+        if ( tConfiguredMaxIts == 1 && tComputeSearchDirection && tAssembledAtTargetLoad )
+        {
+            mMyNonLinSolverManager->set_solve_completed();
+        }
     }
 }
 
@@ -255,11 +288,13 @@ void Newton_Solver::solve_linear_system(
     {
         // Solve linear system
         mLinSolverManagerForAdjoint->solver_linear_system( mNonlinearProblem->get_linearized_problem(), aIter );
+        aHardBreak = mLinSolverManagerForAdjoint->get_last_solve_status() != 0;
     }
     else
     {
         // Solve linear system
         mLinSolverManager->solver_linear_system( mNonlinearProblem->get_linearized_problem(), aIter );
+        aHardBreak = mLinSolverManager->get_last_solve_status() != 0;
     }
 }
 

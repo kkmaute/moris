@@ -7,9 +7,13 @@ include_directories(TSA_Test_Proxy)
 
 # Sources.
 set(TEST_SOURCES
-    cl_TSA_Time_Solver_Tests.cpp cl_TSA_Time_Solver_Staggered_Tests.cpp
-    UT_TSA_Sensitivity_Ownership.cpp TSA_Test_Proxy/cl_TSA_Solver_Interface_Proxy.cpp
-    TSA_Test_Proxy/cl_TSA_Solver_Interface_Proxy2.cpp test_main.cpp
+    cl_TSA_Time_Solver_Tests.cpp
+    cl_TSA_Time_Solver_Staggered_Tests.cpp
+    UT_TSA_Sensitivity_Ownership.cpp
+    UT_TSA_Solver_Failure.cpp
+    TSA_Test_Proxy/cl_TSA_Solver_Interface_Proxy.cpp
+    TSA_Test_Proxy/cl_TSA_Solver_Interface_Proxy2.cpp
+    test_main.cpp
 )
 
 # Test dependencies.
