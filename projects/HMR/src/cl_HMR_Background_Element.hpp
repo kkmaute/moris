@@ -615,7 +615,7 @@ namespace moris::hmr
 
         //--------------------------------------------------------------------------------
         void
-        delete_facets() override
+        delete_facets( bool aDetachNeighbors = false ) override
         {
             // loop over all faces
             for ( uint f = 0; f < F; ++f )
@@ -624,9 +624,16 @@ namespace moris::hmr
                 {
                     if ( mFacets[ f ] != nullptr )
                     {
-                        delete mFacets[ f ];
-                        mFacets[ f ] = nullptr;
-                        mFacetOwnFlags.reset( f );
+                        if ( aDetachNeighbors )
+                        {
+                            this->discard_facet( f );
+                        }
+                        else
+                        {
+                            delete mFacets[ f ];
+                            mFacets[ f ] = nullptr;
+                            mFacetOwnFlags.reset( f );
+                        }
                     }
                 }
             }
@@ -666,66 +673,85 @@ namespace moris::hmr
         }
         //--------------------------------------------------------------------------------
         /**
-         * create the faces of this element
+         * Reuse facets while their same-level adjacency is unchanged.
          */
         void
         create_facets() override
         {
-            //                 this->delete_facets();
+            constexpr uint tOppositeFaces[ 6 ] = { 2, 3, 0, 1, 5, 4 };
 
-            // Index on neighbor element
-            uint tIndexOnOther[ 6 ] = { 2, 3, 0, 1, 5, 4 };
-
-            // loop over all faces
             for ( uint f = 0; f < F; ++f )
             {
-                uint tOther = tIndexOnOther[ f ];
+                const uint tOtherFace = tOppositeFaces[ f ];
+                auto*      tNeighbor  = static_cast< Background_Element< N >* >( mNeighbors[ f ] );
 
-                // grab pointer of facet from neighbor, if neighbor exists and is on same level.
-                if ( mNeighbors[ f ] != nullptr )
+                // A refined cell can see a same-level padding cell whose
+                // reverse lookup leads to a coarser element. Such a face
+                // belongs to this cell alone.
+                if ( tNeighbor != nullptr
+                        && ( tNeighbor->get_level() != mLevel || tNeighbor->mNeighbors[ tOtherFace ] != this ) )
                 {
-                    // test if neighbor lives on same level
-                    if ( mNeighbors[ f ]->get_level() == mLevel )
-                    {
-                        // copy pointer of facet. May be null
-                        mFacets[ f ] = mNeighbors[ f ]->get_facet( tOther );
-                    }
+                    tNeighbor = nullptr;
                 }
-                // test if facet has not been created yet
-                if ( mFacets[ f ] == nullptr )
+
+                Background_Facet* tFacet = mFacets[ f ];
+                if ( tFacet != nullptr )
                 {
-                    // set flag that this element is responsible for
-                    // deleting this face
-                    mFacetOwnFlags.set( f );
+                    auto* tOther = tFacet->get_leader() == this ? tFacet->get_follower() : tFacet->get_leader();
+                    if ( tOther == tNeighbor )
+                    {
+                        continue;
+                    }
 
-                    // test if this element is on the edge of the domain
-                    if ( mNeighbors[ f ] == nullptr )
-                    {
-                        // this facet has now proc owner, I am leader
-                        // create face
-                        mFacets[ f ] = new Background_Facet( this, f );
-                    }
-                    else if ( mNeighbors[ f ]->get_level() != mLevel )
-                    {
-                        // this element belongs to the creator
-                        mFacets[ f ] = new Background_Facet( this, f );
-                    }
-                    else
-                    {
-                        // element picks owner with lower domain_index
-                        mFacets[ f ] = new Background_Facet( this, mNeighbors[ f ], f );
+                    this->discard_facet( f );
+                }
 
-                        // insert face into neighbor
-                        mNeighbors[ f ]->insert_facet( mFacets[ f ], tOther );
-                    }
+                if ( tNeighbor == nullptr )
+                {
+                    mFacets[ f ] = new Background_Facet( this, f );
                 }
                 else
                 {
-                    mFacetOwnFlags.reset( f );
+                    // A newly adjacent element may already have a boundary facet.
+                    tNeighbor->discard_facet( tOtherFace );
+                    mFacets[ f ] = new Background_Facet( this, tNeighbor, f );
+                    tNeighbor->insert_facet( mFacets[ f ], tOtherFace );
                 }
-            }    // end loop over all faces
+
+                mFacetOwnFlags.set( f );
+            }
         }
 
+      private:
+        // Detach both references before deleting a stale shared facet. This is
+        // used during reconstruction, while both background elements are alive.
+        void
+        discard_facet( uint aFace )
+        {
+            Background_Facet* tFacet = mFacets[ aFace ];
+            if ( tFacet == nullptr )
+            {
+                return;
+            }
+
+            auto* tLeader   = static_cast< Background_Element< N >* >( tFacet->get_leader() );
+            auto* tFollower = static_cast< Background_Element< N >* >( tFacet->get_follower() );
+
+            const uint tLeaderFace          = tFacet->get_index_on_leader();
+            tLeader->mFacets[ tLeaderFace ] = nullptr;
+            tLeader->mFacetOwnFlags.reset( tLeaderFace );
+
+            if ( tFollower != nullptr )
+            {
+                const uint tFollowerFace            = tFacet->get_index_on_follower();
+                tFollower->mFacets[ tFollowerFace ] = nullptr;
+                tFollower->mFacetOwnFlags.reset( tFollowerFace );
+            }
+
+            delete tFacet;
+        }
+
+      public:
         //--------------------------------------------------------------------------------
 
         /**

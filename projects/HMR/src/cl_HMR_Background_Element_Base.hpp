@@ -978,9 +978,9 @@ namespace moris::hmr
         //-------------------------------------------------------------------------------
 
         /**
-         * delete the faces of this element
+         * Delete the owned facets. Detach shared references only while both cells are alive.
          */
-        virtual void delete_facets() = 0;
+        virtual void delete_facets( bool aDetachNeighbors = false ) = 0;
 
         //-------------------------------------------------------------------------------
 

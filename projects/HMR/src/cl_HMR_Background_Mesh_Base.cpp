@@ -2148,7 +2148,7 @@ namespace moris::hmr
             for ( Background_Element_Base* tElement : tElementList )
             {
                 // create faces
-                tElement->delete_facets();
+                tElement->delete_facets( true );
             }
         }
     }

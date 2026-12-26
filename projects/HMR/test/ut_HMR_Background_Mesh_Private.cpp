@@ -9,24 +9,311 @@
  */
 
 #include <catch.hpp>
+#include <algorithm>
+#include <mpi.h>
+#include <memory>
+#include <map>
+#include <utility>
+#include <vector>
+#include <unordered_map>
 
-#include "cl_Communication_Manager.hpp" //COM/src
-#include "cl_Communication_Tools.hpp" //COM/src
-#include "moris_typedefs.hpp" //COR/src
-#include "cl_Map.hpp" //CNT/srcf
-#include "cl_Matrix.hpp" //LINALG/src
+#include "cl_Communication_Manager.hpp"    //COM/src
+#include "cl_Communication_Tools.hpp"      //COM/src
+#include "moris_typedefs.hpp"              //COR/src
+#include "cl_Map.hpp"                      //CNT/srcf
+#include "cl_Matrix.hpp"                   //LINALG/src
 #include "linalg_typedefs.hpp"
 #define protected public
-#define private   public
-#include "cl_HMR_Parameters.hpp" //HMR/src
-#include "cl_HMR_Background_Element.hpp" //HMR/src
-#include "cl_HMR_Background_Mesh.hpp" //HMR/src
-#include "cl_HMR_Factory.hpp" //HMR/src
+#define private public
+#include "cl_HMR_Parameters.hpp"            //HMR/src
+#include "cl_HMR_Background_Element.hpp"    //HMR/src
+#include "cl_HMR_Background_Mesh.hpp"       //HMR/src
+#include "cl_HMR_Factory.hpp"               //HMR/src
 #undef protected
 #undef private
 
+#include "cl_HMR.hpp"
+#include "cl_HMR_Database.hpp"
+#include "cl_HMR_Facet.hpp"
+#include "cl_HMR_Element.hpp"
+#include "cl_HMR_Lagrange_Mesh_Base.hpp"
+
 namespace moris::hmr
 {
+    namespace
+    {
+        // Ownership is local to each MPI copy, including aura and padding cells.
+        // Shared facet pointers must have exactly one element responsible for deletion.
+        template< uint N >
+        void
+        check_background_facet_ownership( Background_Mesh_Base& aMesh )
+        {
+            Vector< Background_Element_Base* > tElements;
+            aMesh.collect_all_elements( tElements );
+
+            std::unordered_map< Background_Facet*, uint > tOwnerCounts;
+
+            for ( Background_Element_Base* tBaseElement : tElements )
+            {
+                auto* tElement = static_cast< Background_Element< N >* >( tBaseElement );
+
+                for ( uint f = 0; f < 2 * N; ++f )
+                {
+                    Background_Facet* tFacet = tElement->get_facet( f );
+                    // Report local failures without skipping later MPI collectives.
+                    CHECK( tFacet != nullptr );
+                    if ( tFacet != nullptr )
+                    {
+                        tOwnerCounts[ tFacet ] += tElement->mFacetOwnFlags.test( f ) ? 1 : 0;
+                    }
+                }
+            }
+
+            CHECK( !tOwnerCounts.empty() );
+
+            for ( const auto& tEntry : tOwnerCounts )
+            {
+                CHECK( tEntry.second == 1 );
+            }
+        }
+
+        bool
+        facet_touches_owned_cell( Facet& aFacet )
+        {
+            Element* tFollower = aFacet.get_hmr_follower();
+            return aFacet.is_active() && ( aFacet.get_hmr_leader()->get_owner() == par_rank() || ( tFollower != nullptr && tFollower->get_owner() == par_rank() ) );
+        }
+
+        void
+        check_lagrange_facet_ids( Database& aDatabase )
+        {
+            for ( uint m = 0; m < 2; ++m )
+            {
+                auto*      tMesh        = aDatabase.get_lagrange_mesh_by_index( m );
+                const uint tNumVertices = tMesh->get_facet( 0 )->get_number_of_vertices();
+                uint       tActiveCount = 0;
+                for ( uint f = 0; f < tMesh->get_number_of_facets(); ++f )
+                {
+                    Facet* tFacet = tMesh->get_facet( f );
+                    if ( facet_touches_owned_cell( *tFacet ) )
+                    {
+                        CHECK( tFacet->get_id() > 0 );
+                        ++tActiveCount;
+                    }
+                }
+
+                // Aura-only nodes need not have global IDs when numbered aura is
+                // disabled. Check physical facets touching an owned cell, using
+                // sorted global vertex IDs independently of local orientation.
+                Matrix< DDLUMat > tRecords( tNumVertices + 2, tActiveCount );
+                uint              tColumn = 0;
+                for ( uint f = 0; f < tMesh->get_number_of_facets(); ++f )
+                {
+                    Facet* tFacet = tMesh->get_facet( f );
+                    if ( !facet_touches_owned_cell( *tFacet ) )
+                    {
+                        continue;
+                    }
+
+                    Matrix< IdMat > tVertexIds = tFacet->get_vertex_ids();
+                    std::sort( tVertexIds.data(), tVertexIds.data() + tVertexIds.numel() );
+                    tRecords( 0, tColumn ) = tFacet->get_id();
+                    tRecords( 1, tColumn ) = tFacet->get_owner();
+                    for ( uint v = 0; v < tNumVertices; ++v )
+                    {
+                        tRecords( v + 2, tColumn ) = tVertexIds( v );
+                    }
+                    ++tColumn;
+                }
+
+                // Every active copy must agree on its ID and owner, and distinct
+                // physical facets must not silently share an ID.
+                Vector< Matrix< DDLUMat > > tAllRecords;
+                gatherv_mats( tRecords, tAllRecords );
+                if ( par_rank() == 0 )
+                {
+                    using Key          = std::vector< luint >;
+                    using Id_And_Owner = std::pair< luint, luint >;
+                    std::map< Key, Id_And_Owner > tIdsAndOwners;
+                    std::map< luint, Key >        tKeysById;
+                    for ( const auto& tRankRecords : tAllRecords )
+                    {
+                        for ( uint f = 0; f < tRankRecords.n_cols(); ++f )
+                        {
+                            Key tKey( tNumVertices );
+                            for ( uint v = 0; v < tNumVertices; ++v )
+                            {
+                                tKey[ v ] = tRankRecords( v + 2, f );
+                            }
+                            const Id_And_Owner tIdAndOwner( tRankRecords( 0, f ), tRankRecords( 1, f ) );
+                            const auto         tEntry = tIdsAndOwners.emplace( tKey, tIdAndOwner );
+                            CHECK( tEntry.first->second == tIdAndOwner );
+                            const auto tIdEntry = tKeysById.emplace( tIdAndOwner.first, tKey );
+                            CHECK( tIdEntry.first->second == tKey );
+                        }
+                    }
+                }
+            }
+        }
+
+        template< uint N >
+        void
+        exercise_background_facet_ownership()
+        {
+            Parameters tParameters;
+
+            // Keep both quadratic aura layers inside each neighboring partition,
+            // with an interior cell left for consistent facet-ID synchronization.
+            int tProcDims[ N ] = {};
+            REQUIRE( MPI_Dims_create( par_size(), N, tProcDims ) == MPI_SUCCESS );
+            Vector< uint > tElementCounts( N );
+            for ( uint k = 0; k < N; ++k )
+            {
+                tElementCounts( k ) = 5u * tProcDims[ k ];
+            }
+            tParameters.set_number_of_elements_per_dimension( tElementCounts );
+
+            if ( N == 2 )
+            {
+                tParameters.set_domain_dimensions( 1.0, 1.0 );
+            }
+            else
+            {
+                tParameters.set_domain_dimensions( 1.0, 1.0, 1.0 );
+            }
+
+            tParameters.set_refinement_buffer( 0 );
+            tParameters.set_staircase_buffer( 0 );
+
+            SECTION( "Repeated background facet creation" )
+            {
+                Factory                                 tFactory( &tParameters );
+                std::unique_ptr< Background_Mesh_Base > tMesh( tFactory.create_background_mesh() );
+
+                // Reuse the same facets several times; their deletion owner must survive.
+                for ( uint tPass = 0; tPass < 3; ++tPass )
+                {
+                    tMesh->create_facets();
+                    check_background_facet_ownership< N >( *tMesh );
+                }
+            }
+
+            SECTION( "Delete and recreate shared facets" )
+            {
+                Factory                                 tFactory( &tParameters );
+                std::unique_ptr< Background_Mesh_Base > tMesh( tFactory.create_background_mesh() );
+
+                tMesh->create_facets();
+                tMesh->delete_faces();
+
+                Vector< Background_Element_Base* > tElements;
+                tMesh->collect_all_elements( tElements );
+                for ( auto* tElement : tElements )
+                {
+                    for ( uint f = 0; f < 2 * N; ++f )
+                    {
+                        CHECK( tElement->get_facet( f ) == nullptr );
+                    }
+                }
+
+                tMesh->create_facets();
+                check_background_facet_ownership< N >( *tMesh );
+            }
+
+            SECTION( "Multiple output meshes and refinement after reset" )
+            {
+                // Both interpolation orders share one background pattern, so a
+                // single finalization visits the same background facets twice.
+                tParameters.set_lagrange_orders( { 1, 2 } );
+                tParameters.set_lagrange_patterns( { 0, 0 } );
+                tParameters.set_bspline_orders( { 1 } );
+                tParameters.set_bspline_patterns( { 0 } );
+                tParameters.set_lagrange_to_bspline_mesh( { { 0 }, { 0 } } );
+                tParameters.set_output_meshes( { { 0, 1 } } );
+                tParameters.set_create_side_sets( true );
+
+                HMR tHMR( tParameters );
+                tHMR.perform_initial_refinement();
+                tHMR.finalize();
+
+                Background_Mesh_Base* tBackgroundMesh = tHMR.get_database()->get_background_mesh();
+                check_background_facet_ownership< N >( *tBackgroundMesh );
+                check_lagrange_facet_ids( *tHMR.get_database() );
+
+                // Reset retains the background hierarchy. Refine on every rank
+                // to exercise ownership of reused coarse facets and new child facets.
+                auto* tFirst  = tBackgroundMesh->get_element( 0 );
+                auto* tSecond = tFirst->get_neighbor( 1 );
+                REQUIRE( min_all( static_cast< uint >( tSecond != nullptr && tSecond->get_owner() == par_rank() ) ) == 1 );
+
+                tHMR.reset_HMR();
+                tFirst->put_on_refinement_queue();
+                tHMR.perform_refinement( 0 );
+                tHMR.update_refinement_pattern( 0 );
+                tHMR.finalize();
+
+                CHECK( tBackgroundMesh->get_max_level() > 0 );
+                check_background_facet_ownership< N >( *tBackgroundMesh );
+                check_lagrange_facet_ids( *tHMR.get_database() );
+
+                // Refining the adjacent coarse cell turns existing child
+                // boundary facets into shared interior facets.
+                tHMR.reset_HMR();
+                tFirst->put_on_refinement_queue();
+                tSecond->put_on_refinement_queue();
+                tHMR.perform_refinement( 0 );
+                tHMR.update_refinement_pattern( 0 );
+                tHMR.finalize();
+
+                uint tSharedFaces = 0;
+                for ( uint c = 0; c < ( 1u << N ); ++c )
+                {
+                    auto* tChild    = tFirst->get_child( c );
+                    auto* tNeighbor = tChild->get_neighbor( 1 );
+                    if ( tNeighbor == nullptr || tNeighbor->get_level() != tChild->get_level() || tNeighbor->get_parent() != tSecond )
+                    {
+                        continue;
+                    }
+
+                    ++tSharedFaces;
+                    auto* tFacet = tChild->get_facet( 1 );
+                    CHECK( tFacet == tNeighbor->get_facet( 3 ) );
+                    CHECK( tFacet != nullptr );
+                    if ( tFacet != nullptr )
+                    {
+                        CHECK( ( ( tFacet->get_leader() == tChild && tFacet->get_follower() == tNeighbor )
+                                 || ( tFacet->get_leader() == tNeighbor && tFacet->get_follower() == tChild ) ) );
+                    }
+
+                    for ( uint m = 0; m < 2; ++m )
+                    {
+                        auto* tMesh  = tHMR.get_database()->get_lagrange_mesh_by_index( m );
+                        auto* tLeft  = tMesh->get_element_by_memory_index( tChild->get_memory_index() );
+                        auto* tRight = tMesh->get_element_by_memory_index( tNeighbor->get_memory_index() );
+                        CHECK( tLeft->get_hmr_facet( 1 ) != nullptr );
+                        CHECK( tLeft->get_hmr_facet( 1 ) == tRight->get_hmr_facet( 3 ) );
+                    }
+                }
+                CHECK( tSharedFaces == ( 1u << ( N - 1 ) ) );
+                check_background_facet_ownership< N >( *tBackgroundMesh );
+                check_lagrange_facet_ids( *tHMR.get_database() );
+            }
+        }
+    }    // namespace
+
+    // Check local ownership of shared 2D edges through repeated construction and
+    // the output/reset/refinement workflow, including distributed mesh copies.
+    TEST_CASE( "HMR background facet ownership 2D", "[hmr][hmr-facet-ownership]" )
+    {
+        exercise_background_facet_ownership< 2 >();
+    }
+
+    // Exercise the same lifecycle for 3D faces; the HMR output workflow also
+    // builds edges, so destruction verifies coexistence of both entity types.
+    TEST_CASE( "HMR background facet ownership 3D", "[hmr][hmr-facet-ownership]" )
+    {
+        exercise_background_facet_ownership< 3 >();
+    }
 
     TEST_CASE( "HMR_Background_Mesh_Private", "[moris],[mesh],[hmr][Background_Mesh_private]" )
     {
@@ -605,7 +892,7 @@ namespace moris::hmr
                 delete tParameters;
             }
             //-------------------------------------------------------------------------------
-        }  // end if par_rank() == 1, 2, or 4
+        }    // end if par_rank() == 1, 2, or 4
 
         if ( par_size() == 1 )
         {
@@ -826,5 +1113,5 @@ namespace moris::hmr
             }
         } // end serial case
         //-------------------------------------------------------------------------------
-    } // end test
-}
+    }    // end test
+}    // namespace moris::hmr
