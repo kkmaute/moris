@@ -285,7 +285,7 @@ namespace moris
 
         // Geometry parameter lists
 
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::CIRCLE ) );
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::CIRCLE );
         aParameterLists.set( "center_x", 3.0, 3.0, 3.0 );
         aParameterLists.set( "center_y", 2.21, 2.21, 2.21 );
         aParameterLists.set( "radius", 1.4, 1.4, 1.4 );

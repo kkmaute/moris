@@ -15,11 +15,11 @@
 
 namespace moris::gen
 {
-
     //--------------------------------------------------------------------------------------------------------------
 
-    Geometry::Geometry( Design_Parameters aParameters )
+    Geometry::Geometry( Design_Parameters aParameters, real aIntersectionTolerance )
             : Design( std::move( aParameters ) )
+            , mIntersectionTolerance( aIntersectionTolerance )
     {
     }
 
@@ -31,4 +31,19 @@ namespace moris::gen
 
     //--------------------------------------------------------------------------------------------------------------
 
-}
+    bool
+    Geometry::has_surface_points( mtk::Cell* aCell )
+    {
+        // By default, assume geometries do not have surface points
+        return false;
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    Matrix< DDRMat > Geometry::get_surface_points( mtk::Cell* aCell )
+    {
+        // By default, assume geometries do not have surface points
+        return { {} };
+    }
+
+}    // namespace moris::gen

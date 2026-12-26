@@ -27,6 +27,7 @@ jobs:
       - name: Run dependency-light regression tests
         run: |
           python share/cmake/tests/test_build_configuration.py
+          python share/cmake/tests/test_geompack_configuration.py
           python share/cmake/tests/test_dense_library_imports.py
           python share/cmake/tests/test_shared_library.py
           python share/cmake/tests/test_external_input.py

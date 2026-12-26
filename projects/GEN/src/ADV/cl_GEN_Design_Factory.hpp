@@ -1,12 +1,12 @@
 /*
-* Copyright (c) 2022 University of Colorado
-* Licensed under the MIT license. See LICENSE.txt file in the MORIS root for details.
-*
-*------------------------------------------------------------------------------------
-*
-* cl_GEN_Design_Factory.hpp
-*
-*/
+ * Copyright (c) 2022 University of Colorado
+ * Licensed under the MIT license. See LICENSE.txt file in the MORIS root for details.
+ *
+ *------------------------------------------------------------------------------------
+ *
+ * cl_GEN_Design_Factory.hpp
+ *
+ */
 
 #pragma once
 
@@ -29,14 +29,14 @@ namespace moris
     {
         class Mesh;
     }
-}
+}    // namespace moris
 
 namespace moris::gen
 {
     class Design_Factory
     {
       private:
-        Vector< std::shared_ptr< Field > > mFields;
+        Vector< std::shared_ptr< Field > >    mFields;
         Vector< std::shared_ptr< Geometry > > mGeometries;
         Vector< std::shared_ptr< Property > > mProperties;
 
@@ -71,4 +71,4 @@ namespace moris::gen
          */
         Vector< std::shared_ptr< Property > > get_properties();
     };
-}
+}    // namespace moris::gen

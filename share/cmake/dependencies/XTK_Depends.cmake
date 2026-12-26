@@ -19,9 +19,14 @@ include(${MORIS_DEPENDS_DIR}/MTK_Depends.cmake)
 include(${MORIS_DEPENDS_DIR}/ALG_Depends.cmake)
 include(${MORIS_DEPENDS_DIR}/GEN_Depends.cmake)
 include(${MORIS_DEPENDS_DIR}/TOL_Depends.cmake)
+include(${MORIS_DEPENDS_DIR}/MIG_Depends.cmake)
 # Moris packages included for exe's
 include(${MORIS_DEPENDS_DIR}/COM_Depends.cmake)
 
 # needs some tpls
-set(XTK_TPL_DEPENDENCIES # ADd back with arborx"arborx"
-)
+set(XTK_TPL_DEPENDENCIES)
+
+# Include geompack if used
+if(MORIS_HAVE_GEOMPACK)
+    list(APPEND XTK_TPL_DEPENDENCIES "geompack")
+endif()

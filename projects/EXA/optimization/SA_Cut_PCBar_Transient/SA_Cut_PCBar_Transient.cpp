@@ -306,13 +306,13 @@ namespace moris
         aParameterLists.set( "IQI_types", "IQIMaxTemp", "IQIBulkVolume" );
 
         // Geometry parameter lists
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::LINE ) );
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::LINE );
         aParameterLists.set( "center_x", -1.0 );
         aParameterLists.set( "center_y", 0.0 );
         aParameterLists.set( "normal_x", 1.0 );
         aParameterLists.set( "normal_y", 0.0 );
 
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::LINE ) );
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::LINE );
         aParameterLists.set( "center_x", 0.0 );
         aParameterLists.set( "center_y", tYlength * tPcmFinRatioMin, tYlength * tPcmFinRatioMin, tYlength * tPcmFinRatioMax );
         aParameterLists.set( "normal_x", 0.0 );

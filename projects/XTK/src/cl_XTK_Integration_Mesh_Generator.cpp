@@ -13,10 +13,12 @@
 #include "cl_XTK_Decomposition_Algorithm_Factory.hpp"
 #include "cl_XTK_Decomposition_Algorithm.hpp"
 #include "fn_determine_cell_topology.hpp"
-#include "fn_mesh_flood_fill.hpp"
+#include "fn_MTK_mesh_flood_fill.hpp"
 #include "fn_XTK_find_most_frequent_int_in_cell.hpp"
 #include "fn_XTK_Multiset_Operations.hpp"
 #include "fn_stringify_matrix.hpp"
+#include "fn_concatenate_vector_of_mats.hpp"
+#include "fn_MIG_Triangle_Intersect.hpp"
 
 using namespace moris;
 namespace moris::xtk
@@ -440,13 +442,17 @@ namespace moris::xtk
             mtk::Mesh*                        aBackgroundMesh )
     {
         Tracer tTracer( "XTK", "Integration_Mesh_Generator", "Determine intersected background cells", mXTKModel->mVerboseLevel, 1 );
-        uint   tNumGeometries = this->get_geom_engine()->get_number_of_geometries();
 
-        uint tNumCells = aBackgroundMesh->get_num_elems();
+        // Store information to avoid having to call these functions multiple times
+        uint tNumGeometries = this->get_geom_engine()->get_number_of_geometries();
+        uint tNumCells      = aBackgroundMesh->get_num_elems();
 
         aMeshGenerationData.mIntersectedBackgroundCellIndex.resize( tNumGeometries );
-
         aMeshGenerationData.mAllIntersectedBgCellInds.reserve( tNumCells );
+
+        // Allocate memory for all of the information used in the decomposition algorithms
+        aMeshGenerationData.mDelaunayPoints.reserve( tNumCells );
+        aMeshGenerationData.mDelaunayGeometryIndices.resize( tNumCells );
 
         // Initialize geometric query
         Geometric_Query tGeometricQuery;
@@ -466,6 +472,15 @@ namespace moris::xtk
         // iterate through all cells
         for ( uint iCell = 0; iCell < tNumCells; iCell++ )
         {
+            bool tDelaunay = false;
+            bool tRegular  = false;
+
+            // Initialize a list of all the surface points for every geometry for this cell
+            Vector< Matrix< DDRMat > > tSurfacePoints( tNumGeometries );
+
+            // Initialize list of geometry indices for all surface points
+            Vector< moris_index > tGeomIndices;
+
             // setup geometric query with this current cell information
             tGeometricQuery.set_parent_cell( &aBackgroundMesh->get_mtk_cell( (moris_index)iCell ) );
             tGeometricQuery.set_query_cell( &aBackgroundMesh->get_mtk_cell( (moris_index)iCell ) );
@@ -473,27 +488,64 @@ namespace moris::xtk
             // iterate through all geometries for current cell
             for ( moris::size_t iGeom = 0; iGeom < tNumGeometries; iGeom++ )
             {
-                if ( mXTKModel->get_geom_engine()->is_intersected( iGeom, tGeometricQuery.get_query_entity_to_vertex_connectivity(), tGeometricQuery.get_query_indexed_coordinates() ) )
+                if ( mXTKModel->get_geom_engine()->has_surface_points( iGeom, &aBackgroundMesh->get_mtk_cell( iCell ) ) )
                 {
+                    tDelaunay = true;
+
+                    // Get the surface points for this cell for this geometry and store
+                    tSurfacePoints( iGeom ) = mXTKModel->get_geom_engine()->get_surface_points( iGeom, &aBackgroundMesh->get_mtk_cell( iCell ) );
+
+                    // Store the geometry index for all of these surface points
+                    tGeomIndices.append( Vector< moris_index >( tSurfacePoints( iGeom ).n_rows(), iGeom ) );
+
+                    // add background cell to the list for delaunay triangulation
+                    aMeshGenerationData.mDelaunayBgCellInds.push_back( iCell );
+
+                    // add to the number of child meshes for the octree decomposition to use
+                    aMeshGenerationData.mNumChildMeshes++;
+
+                    // add background cell to the list of intersected cells
+                    aMeshGenerationData.mAllIntersectedBgCellInds.push_back( iCell );
+
+                    // add background cell to the list for node hierarchy decomposition
+                    aMeshGenerationData.mIntersectedBackgroundCellIndex( iGeom ).push_back( iCell );
+                }
+                else if ( mXTKModel->get_geom_engine()->is_intersected( iGeom, tGeometricQuery.get_query_entity_to_vertex_connectivity() ) )
+                {
+                    tRegular = true;
+
                     // add background cell to the list for iGEOM
                     aMeshGenerationData.mIntersectedBackgroundCellIndex( iGeom ).push_back( iCell );
 
+                    // add to the number of child meshes for the octree decomposition to use (?)
                     aMeshGenerationData.mNumChildMeshes++;
 
+                    // add background cell to the list of intersected cells
                     aMeshGenerationData.mAllIntersectedBgCellInds.push_back( iCell );
                 }
-                // add to the global list of intersected cells,
+                // add to the global list of intersected cells
                 else if ( mXTKModel->triangulate_all() )
                 {
                     aMeshGenerationData.mAllIntersectedBgCellInds.push_back( iCell );
                 }
             }
+
+            if ( tRegular && !tDelaunay )
+            {
+                aMeshGenerationData.mRegularSubdivisionBgCellInds.push_back( iCell );
+            }
+
+            // add surface points to the list of all surface points
+            aMeshGenerationData.mDelaunayPoints.push_back( concatenate_vector_of_mats( tSurfacePoints, 1 ) );
+            aMeshGenerationData.mDelaunayGeometryIndices( iCell ) = tGeomIndices;
         }
 
         // remove the excess space
         shrink_to_fit_all( aMeshGenerationData.mIntersectedBackgroundCellIndex );
 
         unique( aMeshGenerationData.mAllIntersectedBgCellInds );
+        unique( aMeshGenerationData.mDelaunayBgCellInds );
+        unique( aMeshGenerationData.mRegularSubdivisionBgCellInds );
 
         return true;
     }
@@ -537,7 +589,7 @@ namespace moris::xtk
             for ( moris::size_t iGeom = 0; iGeom < tNumGeometries; iGeom++ )
             {
                 // set to true if cell is cut by current or any previous geometry
-                tCellIsCut = tCellIsCut || mXTKModel->get_geom_engine()->is_intersected( iGeom, tGeometricQuery.get_query_entity_to_vertex_connectivity(), tGeometricQuery.get_query_indexed_coordinates() );
+                tCellIsCut = tCellIsCut || mXTKModel->get_geom_engine()->is_intersected( iGeom, tGeometricQuery.get_query_entity_to_vertex_connectivity() );
             }
 
             // if the cell is not cut by any geometry, store the cell's index
@@ -1275,7 +1327,7 @@ namespace moris::xtk
             for ( uint iNeighborIpCell = 0; iNeighborIpCell < tNumNeighborIpCells; iNeighborIpCell++ )
             {
                 // currently treated neighbor cell
-                mtk::Cell const * tOtherCell = &aBackgroundMesh->get_mtk_cell( tCellToCellSideIndex( 0, iNeighborIpCell ) );
+                mtk::Cell const * tOtherBgCell = &aBackgroundMesh->get_mtk_cell( tCellToCellSideIndex( 0, iNeighborIpCell ) );
 
                 // facet (ordinal) shared for current neighbors
                 moris_index tFacetIndex             = tCellToCellSideIndex( 1, iNeighborIpCell );
@@ -1291,7 +1343,6 @@ namespace moris::xtk
                         aCutIntegrationMesh,                         // mesh info
                         tCurrentCell,                                // center BG cell 'connection from'
                         tMyOrdinal,                                  // side ordinal of center BG cell the connection is coming from
-                        tFacetIndex,                                 // index of facet through which connection goes
                         aFacetConnectivity,                          // facet connectivity info
                         ( *aBgFacetToChildFacet )( tFacetIndex ),    // further facet connectivity info
                         tMyCellSubphaseIndices,                      // to be filled
@@ -1301,18 +1352,18 @@ namespace moris::xtk
                 // transitioning between mesh levels (i.e. there's a hierarchical refinement boundary at the currently treated facet)
                 if ( tTransitionCellLocation != MORIS_INDEX_MAX )
                 {
-                    Matrix< IndexMat > tNeighborCellToFacetIndex =
-                            aBackgroundMesh->get_entity_connected_to_entity_loc_inds( tOtherCell->get_index(),
-                                    mtk::EntityRank::ELEMENT,
-                                    aBackgroundMesh->get_facet_rank() );
+                    Matrix< IndexMat > tNeighborCellToFacetIndex = aBackgroundMesh->get_entity_connected_to_entity_loc_inds(
+                            tOtherBgCell->get_index(),
+                            mtk::EntityRank::ELEMENT,
+                            aBackgroundMesh->get_facet_rank() );
+
                     Vector< moris::moris_index > tNeighborSubphaseIndices( 0 );
                     Vector< moris::moris_index > tNeighborRepresentativeIgCells( 0 );
                     Vector< moris::moris_index > tNeighborRepresentativeIgCellsOrdinal( 0 );
                     this->collect_subphases_attached_to_facet_on_cell(
                             aCutIntegrationMesh,
-                            tOtherCell,
+                            tOtherBgCell,
                             tNeighborOrdinal,
-                            tNeighborCellToFacetIndex( tNeighborOrdinal ),
                             aFacetConnectivity,
                             ( *aBgFacetToChildFacet )( tNeighborCellToFacetIndex( tNeighborOrdinal ) ),
                             tNeighborSubphaseIndices,
@@ -1354,7 +1405,7 @@ namespace moris::xtk
                         // case: transition between background cell and another background cell or triangulated cells
                         // i.e. at least one of the Bg-cells is NOT cut
                         if ( !aCutIntegrationMesh->parent_cell_has_children( tCurrentCell->get_index() )    //
-                                || !aCutIntegrationMesh->parent_cell_has_children( tOtherCell->get_index() ) )
+                                || !aCutIntegrationMesh->parent_cell_has_children( tOtherBgCell->get_index() ) )
                         {
                             // find Ig-cells that are representative for the currently treated neighbor-Bg-cell and its connection
                             Vector< moris::moris_index > tNeighborSubphaseIndices( 0 );
@@ -1362,9 +1413,8 @@ namespace moris::xtk
                             Vector< moris::moris_index > tNeighborRepresentativeIgCellsOrdinal( 0 );
                             this->collect_subphases_attached_to_facet_on_cell(
                                     aCutIntegrationMesh,    // mesh info
-                                    tOtherCell,             // neighbor cell 'connection to'
+                                    tOtherBgCell,           // neighbor cell 'connection to'
                                     tNeighborOrdinal,       // side ordinal of neighbor cell the connection is going to
-                                    tFacetIndex,            // index of facet through which connection goes
                                     aFacetConnectivity,     // facet connectivity info
                                     ( *aBgFacetToChildFacet )( tFacetIndex ),
                                     tNeighborSubphaseIndices,
@@ -1409,25 +1459,73 @@ namespace moris::xtk
                                 }
                             }
 
-                            // check subphase's validity
-                            MORIS_ASSERT( tNeighborSubphaseIndex != MORIS_INDEX_MAX,
-                                    "Integration_Mesh_Generator::construct_subphase_neighborhood() - "
-                                    "Adjacent IG Cell not found." );
-
-                            //// MORIS_ASSERT( aCutIntegrationMesh->get_subphase_bulk_phase( tNeighborSubphaseIndex ) == aCutIntegrationMesh->get_subphase_bulk_phase( tMySubphaseIndex ), "Subphase bulk phase mismatch" );
-
-                            // get the neighboring subphases' bulk-phase
-                            moris_index tNeighborBulkPhaseIndex = aCutIntegrationMesh->get_subphase_bulk_phase( tNeighborSubphaseIndex );
-
-                            // if the connected sub-phases also have the same bulk-phase index, then ...
-                            if ( tNeighborBulkPhaseIndex == tMyBulkPhaseIndex )
+                            // check for elements on the same Bg facet that overlap but do not share an IG facet
+                            if ( tNeighborSubphaseIndex == MORIS_INDEX_MAX )
                             {
-                                // ... register the sub-phase connection in SP Neighborhood Connection
-                                aSubphaseNeighborhood->mSubphaseToSubPhase( tMySubphaseIndex )->push_back( tNeighborSubphaseIndex );
-                                aSubphaseNeighborhood->mSubphaseToSubPhaseMySideOrds( tMySubphaseIndex )->push_back( tMyOrdinal );
-                                aSubphaseNeighborhood->mSubphaseToSubPhaseNeighborSideOrds( tMySubphaseIndex )->push_back( tNeighborOrdinal );
-                                aSubphaseNeighborhood->mTransitionNeighborCellLocation( tMySubphaseIndex )->push_back( tTransitionCellLocation );
+                                MORIS_ASSERT( false, "Determining subphase information from overlapping facets should not be used, an adjacent IG cell was not found" );
+                                // Get all the background facets on the neighbor Bg-cell
+                                Matrix< IndexMat > tNeighborCellToFacetIndex = aBackgroundMesh->get_entity_connected_to_entity_loc_inds(
+                                        tOtherBgCell->get_index(),
+                                        mtk::EntityRank::ELEMENT,
+                                        aBackgroundMesh->get_facet_rank() );
+
+                                Vector< moris_index > tNeighborSubphaseIndices( 0 );
+                                Vector< moris_index > tNeighborRepresentativeIgCells( 0 );
+                                Vector< moris_index > tNeighborRepresentativeIgCellsOrdinal( 0 );
+
+                                this->collect_subphases_of_overlapping_facets_on_cell(
+                                        aCutIntegrationMesh,
+                                        tIgFacetIndex,
+                                        tOtherBgCell,
+                                        tNeighborOrdinal,
+                                        aFacetConnectivity,
+                                        ( *aBgFacetToChildFacet )( tNeighborCellToFacetIndex( tNeighborOrdinal ) ),
+                                        tNeighborSubphaseIndices,
+                                        tNeighborRepresentativeIgCells,
+                                        tNeighborRepresentativeIgCellsOrdinal );
+
+                                for ( uint i = 0; i < tMyCellSubphaseIndices.size(); i++ )
+                                {
+                                    moris_index tMySubphaseIndex = tMyCellSubphaseIndices( i );
+                                    moris_index tMyBulkIndex     = aCutIntegrationMesh->get_subphase_bulk_phase( tMySubphaseIndex );
+                                    for ( uint j = 0; j < tNeighborSubphaseIndices.size(); j++ )
+                                    {
+                                        moris_index tNeighborBulkIndex     = aCutIntegrationMesh->get_subphase_bulk_phase( tNeighborSubphaseIndices( j ) );
+                                        moris_index tNeighborSubphaseIndex = tNeighborSubphaseIndices( j );
+
+                                        if ( tMyBulkIndex == tNeighborBulkIndex )
+                                        {
+                                            aSubphaseNeighborhood->mSubphaseToSubPhase( tMySubphaseIndex )->push_back( tNeighborSubphaseIndex );
+                                            aSubphaseNeighborhood->mSubphaseToSubPhaseMySideOrds( tMySubphaseIndex )->push_back( tMyOrdinal );
+                                            aSubphaseNeighborhood->mSubphaseToSubPhaseNeighborSideOrds( tMySubphaseIndex )->push_back( tNeighborOrdinal );
+                                            aSubphaseNeighborhood->mTransitionNeighborCellLocation( tMySubphaseIndex )->push_back( tTransitionCellLocation );
+                                        }
+                                    }
+                                }
                             }
+                            else
+                            {
+                                // get the neighboring subphases' bulk-phase
+                                moris_index tNeighborBulkPhaseIndex = aCutIntegrationMesh->get_subphase_bulk_phase( tNeighborSubphaseIndex );
+
+                                // if the connected sub-phases also have the same bulk-phase index, then ...
+                                if ( tNeighborBulkPhaseIndex == tMyBulkPhaseIndex )
+                                {
+                                    // ... register the sub-phase connection in SP Neighborhood Connection
+                                    aSubphaseNeighborhood->mSubphaseToSubPhase( tMySubphaseIndex )->push_back( tNeighborSubphaseIndex );
+                                    aSubphaseNeighborhood->mSubphaseToSubPhaseMySideOrds( tMySubphaseIndex )->push_back( tMyOrdinal );
+                                    aSubphaseNeighborhood->mSubphaseToSubPhaseNeighborSideOrds( tMySubphaseIndex )->push_back( tNeighborOrdinal );
+                                    aSubphaseNeighborhood->mTransitionNeighborCellLocation( tMySubphaseIndex )->push_back( tTransitionCellLocation );
+                                }
+                            }    // end if: check for elements that share a Bg facet but not an Ig facet
+
+                            // // check subphase's validity
+                            // MORIS_ASSERT( tNeighborSubphaseIndex != MORIS_INDEX_MAX,
+                            //         "Integration_Mesh_Generator::construct_subphase_neighborhood() - "
+                            //         "Adjacent IG Cell not found." );
+
+                            // MORIS_ASSERT( aCutIntegrationMesh->get_subphase_bulk_phase( tNeighborSubphaseIndex ) == aCutIntegrationMesh->get_subphase_bulk_phase( tMySubphaseIndex ), "Subphase bulk phase mismatch" );
+
                         }    // end if: case that both IP cells are cut
                     }    // end for: loop over subphases on current base IP cell
                 }    // end if: case that there's no transition between refinement levels
@@ -1437,17 +1535,15 @@ namespace moris::xtk
 
     // ----------------------------------------------------------------------------------
 
-    void
-    Integration_Mesh_Generator::collect_subphases_attached_to_facet_on_cell(
+    void Integration_Mesh_Generator::collect_subphases_attached_to_facet_on_cell(
             Cut_Integration_Mesh*                                  aCutIntegrationMesh,
             mtk::Cell const *                                      aBGCell,
-            moris::moris_index                                     aFacetOrdinal,
-            moris::moris_index                                     aSharedFacetIndex,
+            moris_index                                            aFacetOrdinal,
             const std::shared_ptr< Facet_Based_Connectivity >&     aFacetConnectivity,
             const std::shared_ptr< Vector< moris::moris_index > >& aBgFacetToChildrenFacets,
-            Vector< moris::moris_index >&                          aSubphaseIndices,
-            Vector< moris::moris_index >&                          aRepresentativeIgCells,
-            Vector< moris::moris_index >&                          aRepresentativeIgCellsOrdinal )
+            Vector< moris_index >&                                 aSubphaseIndices,
+            Vector< moris_index >&                                 aRepresentativeIgCells,
+            Vector< moris_index >&                                 aRepresentativeIgCellsOrdinal )
     {
         aSubphaseIndices.clear();
 
@@ -1472,79 +1568,16 @@ namespace moris::xtk
                 // get currently treated Ig-cell facet
                 moris_index tChildCellFacetIndex = ( *aBgFacetToChildrenFacets )( iChildFacet );
 
-                // get number of IG cells connected to current IG cell facet
-                uint tNumIgCellsOnFacet = aFacetConnectivity->mFacetToCell( tChildCellFacetIndex ).size();
-
-                /* There are two cases:
-                 * - either the FACET is on the outside of the mesh and therefore only connected to exactly ONE IG CELL
-                 * - or the FACET is on the inside of the mesh and therefore connected to exactly TWO IG CELLS
-                 */
-                MORIS_ASSERT( tNumIgCellsOnFacet == 1 || tNumIgCellsOnFacet == 2,
-                        "Integration_Mesh_Generator::collect_subphases_attached_to_facet_on_cell() - "
-                        "Any facet should only be connected to exactly one or two IG cells." );
-
-                // get information about the first IG cell
-                moris_index tFirstCellIndex       = aFacetConnectivity->mFacetToCell( tChildCellFacetIndex )( 0 )->get_index();
-                moris_index tFirstSubphaseIndex   = aCutIntegrationMesh->get_ig_cell_subphase_index( tFirstCellIndex );
-                moris_index tFirstParentCellIndex = aCutIntegrationMesh->get_subphase_parent_cell( tFirstSubphaseIndex )->get_index();
-
-                // get information about the second IG cell if it exists
-                moris_index tSecondCellIndex       = MORIS_INDEX_MAX;
-                moris_index tSecondSubphaseIndex   = tFirstSubphaseIndex;
-                moris_index tSecondParentCellIndex = MORIS_INDEX_MAX;
-                if ( tNumIgCellsOnFacet == 2 )
-                {
-                    tSecondCellIndex       = aFacetConnectivity->mFacetToCell( tChildCellFacetIndex )( 1 )->get_index();
-                    tSecondSubphaseIndex   = aCutIntegrationMesh->get_ig_cell_subphase_index( tSecondCellIndex );
-                    tSecondParentCellIndex = aCutIntegrationMesh->get_subphase_parent_cell( tSecondSubphaseIndex )->get_index();
-                }
-
-                // create a sorted pair indicating which sub-phases are connected to the current facet
-                std::pair< moris_index, moris_index > tSpPair;
-                if ( tFirstSubphaseIndex < tSecondSubphaseIndex )
-                {
-                    tSpPair = std::make_pair( tFirstSubphaseIndex, tSecondSubphaseIndex );
-                }
-                else
-                {
-                    tSpPair = std::make_pair( tSecondSubphaseIndex, tFirstSubphaseIndex );
-                }
-
-                // add the first IG-cell if its parent and the treated Bg-cell are the same cell (otherwise the other (if any) IG-cell must be representative for current Bg-cell)
-                if ( tFirstParentCellIndex == aBGCell->get_index() )
-                {
-                    // if this sub-phase has not been registered in the sub-phase map yet, then ...
-                    if ( tSubphaseMap.find( tSpPair ) == tSubphaseMap.end() )
-                    {
-                        // ... register this sub-phase as being connected to first treated facet
-                        aSubphaseIndices.push_back( tFirstSubphaseIndex );
-
-                        // store first Ig-cell and its facet as representative
-                        aRepresentativeIgCells.push_back( tFirstCellIndex );
-                        aRepresentativeIgCellsOrdinal.push_back( aFacetConnectivity->mFacetToCellEdgeOrdinal( tChildCellFacetIndex )( 0 ) );
-
-                        // register sub-phase index as being connected to the facet
-                        tSubphaseMap[ tSpPair ] = 1;
-                    }
-                }
-
-                // add the second IG-cell if its parent and the treated Bg-cell are the same cell (otherwise the other (if any) IG-cell must be representative for current Bg-cell)
-                if ( tSecondParentCellIndex == aBGCell->get_index() && tSecondParentCellIndex != MORIS_INDEX_MAX )
-                {
-                    // if this sub-phase has not been registered in the sub-phase map yet, then ...
-                    if ( tSubphaseMap.find( tSpPair ) == tSubphaseMap.end() )
-                    {
-                        // ... register this sub-phase as being connected to second treated facet
-                        aSubphaseIndices.push_back( tSecondSubphaseIndex );
-
-                        // store the second Ig-cell and its facet as representative
-                        aRepresentativeIgCells.push_back( tSecondCellIndex );
-                        aRepresentativeIgCellsOrdinal.push_back( aFacetConnectivity->mFacetToCellEdgeOrdinal( tChildCellFacetIndex )( 1 ) );
-
-                        // register sub-phase index as being connected to the facet
-                        tSubphaseMap[ tSpPair ] = 1;
-                    }
-                }
+                // Get which subphases are connected to this facet and append them to the map if they have not been added yet
+                append_subphase_information_on_facet(
+                        tChildCellFacetIndex,
+                        aCutIntegrationMesh,
+                        aBGCell,
+                        aFacetConnectivity,
+                        aSubphaseIndices,
+                        aRepresentativeIgCells,
+                        aRepresentativeIgCellsOrdinal,
+                        tSubphaseMap );
             }    // end for: each IG cell facet connected to current BG-cell facet
         }    // end if: BG element is intersected
 
@@ -1563,9 +1596,226 @@ namespace moris::xtk
     }    // end function: Integration_Mesh_Generator::collect_subphases_attached_to_facet_on_cell()
 
     // ----------------------------------------------------------------------------------
+    void Integration_Mesh_Generator::collect_subphases_of_overlapping_facets_on_cell(
+            Cut_Integration_Mesh*                                  aCutIntegrationMesh,
+            moris_index                                            aMyIGFacetIndex,
+            mtk::Cell const *                                      aBGCell,
+            moris_index                                            aFacetOrdinal,
+            const std::shared_ptr< Facet_Based_Connectivity >&     aFacetConnectivity,
+            const std::shared_ptr< Vector< moris::moris_index > >& aBgFacetToChildrenFacets,
+            Vector< moris_index >&                                 aSubphaseIndices,
+            Vector< moris_index >&                                 aRepresentativeIgCells,
+            Vector< moris_index >&                                 aRepresentativeIgCellsOrdinal )
+    {
+        std::cout << "IG Facet " << aMyIGFacetIndex << "\n";
 
-    void
-    Integration_Mesh_Generator::collect_ig_cells_and_side_ords_on_bg_facet(
+        aSubphaseIndices.clear();
+
+        bool tParentHasChildren = aCutIntegrationMesh->parent_cell_has_children( aBGCell->get_index() );
+
+        // case: cluster is non-trivial
+        if ( tParentHasChildren )
+        {
+            // Get the in plane coordinates of the facet to test against
+            Matrix< DDRMat > tMyFacetCoordsPlanar = this->get_in_plane_facet_coordinates( aMyIGFacetIndex, aFacetConnectivity, aFacetOrdinal );
+
+            // map making sure that we only have one representative IG cell per subphase connection for performance purposes
+            std::map< std::pair< moris_index, moris_index >, moris_index > tSubphaseMap;
+
+            // make sure that a cut Bg-element has information which IG-cell facets comprise the Bg-cell facet
+            MORIS_ASSERT( aBgFacetToChildrenFacets != nullptr,
+                    "Integration_Mesh_Generator::collect_subphases_attached_to_facet_on_cell() - Null ptr on facet that should have children facets" );
+
+            // get number of IG cells connected to current IP/BG cell's facet
+            uint tNumConnectedIgCells = aBgFacetToChildrenFacets->size();
+
+            // iterate through child facets attached to bg facet
+            for ( uint iChildFacet = 0; iChildFacet < tNumConnectedIgCells; iChildFacet++ )
+            {
+                // get currently treated Ig-cell facet
+                moris_index tChildCellFacetIndex = ( *aBgFacetToChildrenFacets )( iChildFacet );
+
+                // Get the in plane coordinates of this facet
+                Matrix< DDRMat > tOtherFacetCoordsPlanar = this->get_in_plane_facet_coordinates( tChildCellFacetIndex, aFacetConnectivity, aFacetOrdinal );
+
+                // Check if the two facets are overlapping
+                if ( mig::triangles_strictly_overlap( tMyFacetCoordsPlanar, tOtherFacetCoordsPlanar ) )
+                {
+                    // Get which subphases are connected to this facet and append them to the map if they have not been added yet
+                    append_subphase_information_on_facet(
+                            tChildCellFacetIndex,
+                            aCutIntegrationMesh,
+                            aBGCell,
+                            aFacetConnectivity,
+                            aSubphaseIndices,
+                            aRepresentativeIgCells,
+                            aRepresentativeIgCellsOrdinal,
+                            tSubphaseMap );
+                }
+            }
+        }    // end if: BG element is intersected
+
+        // case: cluster is trivial
+        else
+        {
+            // check that exactly one subphase has been assigned to trivial non-cut cell
+            MORIS_ASSERT( aCutIntegrationMesh->get_parent_cell_subphases( aBGCell->get_index() ).size() == 1,
+                    "Integration_Mesh_Generator::collect_subphases_attached_to_facet_on_cell() - one subphase needs to be present in this case" );
+
+            // simply use Bg-cell information for everything, since trivial
+            aSubphaseIndices = { aBGCell->get_index() };
+            aRepresentativeIgCells.push_back( aBGCell->get_index() );
+            aRepresentativeIgCellsOrdinal.push_back( aFacetOrdinal );
+        }
+    }    // end function: Integration_Mesh_Generator::collect_subphases_of_overlapping_facet_on_cell()
+
+    // ----------------------------------------------------------------------------------
+
+    void Integration_Mesh_Generator::append_subphase_information_on_facet(
+            moris_index                                                     aChildCellFacetIndex,
+            Cut_Integration_Mesh*                                           aCutIntegrationMesh,
+            mtk::Cell const *                                               aBGCell,
+            const std::shared_ptr< Facet_Based_Connectivity >&              aFacetConnectivity,
+            Vector< moris_index >&                                          aSubphaseIndices,
+            Vector< moris_index >&                                          aRepresentativeIgCells,
+            Vector< moris_index >&                                          aRepresentativeIgCellsOrdinal,
+            std::map< std::pair< moris_index, moris_index >, moris_index >& aSubphaseMap )
+    {
+        // get number of IG cells connected to current IG cell facet
+        uint tNumIgCellsOnFacet = aFacetConnectivity->mFacetToCell( aChildCellFacetIndex ).size();
+
+        /* There are two cases:
+         * - either the FACET is on the outside of the mesh and therefore only connected to exactly ONE IG CELL
+         * - or the FACET is on the inside of the mesh and therefore connected to exactly TWO IG CELLS
+         */
+        MORIS_ASSERT( tNumIgCellsOnFacet == 1 || tNumIgCellsOnFacet == 2,
+                "Integration_Mesh_Generator::collect_subphases_attached_to_facet_on_cell() - "
+                "Any facet should only be connected to exactly one or two IG cells." );
+
+        // get information about the first IG cell
+        moris_index tFirstCellIndex       = aFacetConnectivity->mFacetToCell( aChildCellFacetIndex )( 0 )->get_index();
+        moris_index tFirstSubphaseIndex   = aCutIntegrationMesh->get_ig_cell_subphase_index( tFirstCellIndex );
+        moris_index tFirstParentCellIndex = aCutIntegrationMesh->get_subphase_parent_cell( tFirstSubphaseIndex )->get_index();
+
+        // get information about the second IG cell if it exists
+        moris_index tSecondCellIndex       = MORIS_INDEX_MAX;
+        moris_index tSecondSubphaseIndex   = tFirstSubphaseIndex;
+        moris_index tSecondParentCellIndex = MORIS_INDEX_MAX;
+        if ( tNumIgCellsOnFacet == 2 )
+        {
+            tSecondCellIndex       = aFacetConnectivity->mFacetToCell( aChildCellFacetIndex )( 1 )->get_index();
+            tSecondSubphaseIndex   = aCutIntegrationMesh->get_ig_cell_subphase_index( tSecondCellIndex );
+            tSecondParentCellIndex = aCutIntegrationMesh->get_subphase_parent_cell( tSecondSubphaseIndex )->get_index();
+        }
+
+        // create a sorted pair indicating which sub-phases are connected to the current facet
+        std::pair< moris_index, moris_index > tSpPair;
+        if ( tFirstSubphaseIndex < tSecondSubphaseIndex )
+        {
+            tSpPair = std::make_pair( tFirstSubphaseIndex, tSecondSubphaseIndex );
+        }
+        else
+        {
+            tSpPair = std::make_pair( tSecondSubphaseIndex, tFirstSubphaseIndex );
+        }
+
+        // add the first IG-cell if its parent and the treated Bg-cell are the same cell (otherwise the other (if any) IG-cell must be representative for current Bg-cell)
+        if ( tFirstParentCellIndex == aBGCell->get_index() )
+        {
+            // if this sub-phase has not been registered in the sub-phase map yet, then ...
+            if ( aSubphaseMap.find( tSpPair ) == aSubphaseMap.end() )
+            {
+                // ... register this sub-phase as being connected to first treated facet
+                aSubphaseIndices.push_back( tFirstSubphaseIndex );
+
+                // store first Ig-cell and its facet as representative
+                aRepresentativeIgCells.push_back( tFirstCellIndex );
+                aRepresentativeIgCellsOrdinal.push_back( aFacetConnectivity->mFacetToCellEdgeOrdinal( aChildCellFacetIndex )( 0 ) );
+
+                // register sub-phase index as being connected to the facet
+                aSubphaseMap[ tSpPair ] = 1;
+            }
+        }
+
+        // add the second IG-cell if its parent and the treated Bg-cell are the same cell (otherwise the other (if any) IG-cell must be representative for current Bg-cell)
+        if ( tSecondParentCellIndex == aBGCell->get_index() && tSecondParentCellIndex != MORIS_INDEX_MAX )
+        {
+            // if this sub-phase has not been registered in the sub-phase map yet, then ...
+            if ( aSubphaseMap.find( tSpPair ) == aSubphaseMap.end() )
+            {
+                // ... register this sub-phase as being connected to second treated facet
+                aSubphaseIndices.push_back( tSecondSubphaseIndex );
+
+                // store the second Ig-cell and its facet as representative
+                aRepresentativeIgCells.push_back( tSecondCellIndex );
+                aRepresentativeIgCellsOrdinal.push_back( aFacetConnectivity->mFacetToCellEdgeOrdinal( aChildCellFacetIndex )( 1 ) );
+
+                // register sub-phase index as being connected to the facet
+                aSubphaseMap[ tSpPair ] = 1;
+            }
+        }
+    }
+
+    // --------------------------------------------------------------------------------
+
+    Matrix< DDRMat >
+    Integration_Mesh_Generator::get_in_plane_facet_coordinates(
+            moris_index                                        aMyIGFacetIndex,
+            const std::shared_ptr< Facet_Based_Connectivity >& aFacetConnectivity,
+            moris_index                                        aFacetOrdinal )
+    {
+        // Get which directions are in plane
+        Vector< uint > tInPlaneDims;
+        switch ( aFacetOrdinal )
+        {
+            case 0:
+            case 2:
+                tInPlaneDims = { 0, 2 };
+                break;
+            case 1:
+            case 3:
+                tInPlaneDims = { 1, 2 };
+                break;
+            case 4:
+            case 5:
+                tInPlaneDims = { 0, 1 };
+                break;
+            default:
+                MORIS_ERROR( false,
+                        "Integration_Mesh_Generator::collect_subphases_of_overlapping_facets_on_cell() - "
+                        "Invalid facet ordinal %i",
+                        aFacetOrdinal );
+        }
+
+        // Get the vertices on this facet
+        Vector< mtk::Vertex* > tFacetVertices = aFacetConnectivity->mFacetVertices( aMyIGFacetIndex );
+
+        MORIS_ASSERT( tFacetVertices.size() == 3,
+                "Integration_Mesh_Generator::collect_subphases_of_overlapping_facets_on_cell() - "
+                "Facet should have 3 vertices, but has %lu",
+                tFacetVertices.size() );
+
+        // Get the in plane coordinates of the facet
+        Matrix< DDRMat > tPlanarFacetCoords( 2, 3, 0.0 );
+        // Loop through vertices of this facet
+        for ( uint iV = 0; iV < 3; iV++ )
+        {
+            // Get the coordinates of the vertex
+            Matrix< DDRMat > tVertexCoords = tFacetVertices( iV )->get_coords();
+
+            // Set in plane coordinates
+            for ( uint iPlaneDim = 0; iPlaneDim < 2; iPlaneDim++ )
+            {
+                tPlanarFacetCoords( iPlaneDim, iV ) = tVertexCoords( tInPlaneDims( iPlaneDim ) );
+            }
+        }
+
+        return tPlanarFacetCoords;
+    }
+
+    // ----------------------------------------------------------------------------------
+
+    void Integration_Mesh_Generator::collect_ig_cells_and_side_ords_on_bg_facet(
             Cut_Integration_Mesh*  aCutIntegrationMesh,
             moris::moris_index     aBackgroundFacetIndex,
             Vector< mtk::Cell* >&  aIgCell,
@@ -2774,8 +3024,7 @@ namespace moris::xtk
 
     // ----------------------------------------------------------------------------------
 
-    void
-    Integration_Mesh_Generator::create_facet_from_element_to_node(
+    void Integration_Mesh_Generator::create_facet_from_element_to_node(
             Vector< mtk::Cell* >&                              aCells,
             const std::shared_ptr< Facet_Based_Connectivity >& aFaceConnectivity,
             const Cut_Integration_Mesh*                        aCutIntegrationMesh )
@@ -2791,7 +3040,7 @@ namespace moris::xtk
             mtk::Cell_Info const * tCellInfo = aCells( 0 )->get_cell_info();
 
             // node to facet map
-            Matrix< IdMat > tElementToFacetMap = tCellInfo->get_node_to_facet_map();
+            Matrix< IdMat > tNodeToFacetMap = tCellInfo->get_node_to_facet_map();
 
             // get the number of vertices in the XTK integration mesh
             uint tNumVerticesInXtkMesh = aCutIntegrationMesh->get_num_nodes();
@@ -2834,8 +3083,8 @@ namespace moris::xtk
 
             // get some basic sizing information
             uint tNumFacesPerElem  = tCellInfo->get_num_facets();
-            uint tNumNodesPerFacet = tElementToFacetMap.n_cols();
-            uint tNumFacetsPerElem = tElementToFacetMap.n_rows();
+            uint tNumNodesPerFacet = tNodeToFacetMap.n_cols();
+            uint tNumFacetsPerElem = tNodeToFacetMap.n_rows();
 
             // set size for cell to facet map
             aFaceConnectivity->mCellToFacet.resize( tNumCells );
@@ -2870,7 +3119,7 @@ namespace moris::xtk
                 // reserve memory for storing facets on cell
                 aFaceConnectivity->mCellToFacet( iCell ).reserve( tNumFacesPerElem );
 
-                // iterate through edges of cell
+                // iterate through facets of cell
                 for ( uint iFacet = 0; iFacet < tNumFacetsPerElem; iFacet++ )
                 {
                     // initialize list of vertices on the current facet
@@ -2879,8 +3128,8 @@ namespace moris::xtk
                     // get the vertices on the facet
                     for ( uint iVertOnFace = 0; iVertOnFace < tNumNodesPerFacet; iVertOnFace++ )
                     {
-                        moris_index tVertIndexInCell              = tElementToFacetMap( iFacet, iVertOnFace );
-                        moris_index tVertIndexInMesh              = tCellVerts( tVertIndexInCell )->get_index();
+                        moris_index tVertOrdinalInCell            = tNodeToFacetMap( iFacet, iVertOnFace );
+                        moris_index tVertIndexInMesh              = tCellVerts( tVertOrdinalInCell )->get_index();
                         moris_index tLocalVertIndex               = tVertexIndexToLocalIndexMap( tVertIndexInMesh );
                         tLocalVertexIndicesOnFacet( iVertOnFace ) = tLocalVertIndex;
                     }
@@ -3272,9 +3521,6 @@ namespace moris::xtk
 
             // number of nodes per edge
             const uint tNumNodesPerEdge = 2;
-
-            MORIS_ERROR( tNumNodesPerEdge == 2,
-                    "Only works on two node edges at the moment" );
 
             MORIS_ERROR( tNumNodesPerEdge == tElementEdgeToNodeMap.n_cols(),
                     "Mismatch in number of nodes per edge (only operating on two node edges)" );
@@ -3891,8 +4137,11 @@ namespace moris::xtk
                     (moris_index)aDecompositionData->tNewNodeParentIndex( iV );
         }
 
+        // Get the cells that the algorithm decomposed
+        Vector< moris_index > tDecomposedCells = aDecompAlg->get_decomposed_cell_indices();
+
         // iterate through child meshes and commit the vertices to their respective vertex groups
-        for ( auto& iCell : aMeshGenerationData->mAllIntersectedBgCellInds )
+        for ( auto& iCell : tDecomposedCells )
         {
             MORIS_ERROR( aDecompositionData->tCMNewNodeLoc.size() == (uint)aCutIntegrationMesh->mChildMeshes.size(),
                     "Mismatch in child mesh sizes. All child meshes need to be present in the decomposition data" );
@@ -3926,7 +4175,7 @@ namespace moris::xtk
             Decomposition_Algorithm* aDecompAlg )
 
     {
-        if ( aDecompAlg->has_geometric_independent_vertices() )
+        if ( not aDecompAlg->has_geometric_dependent_vertices() )
         {
             // pass the data in decomposition data to the geometry engine so it can keep track of these newly constructed vertices
             mGeometryEngine->create_new_derived_nodes(
@@ -4820,25 +5069,24 @@ namespace moris::xtk
     {
         // Variables needed for flood-fill, consider removing these.
         // Active bins to include in flood-fill (We include all bins)
-        Matrix< IndexMat > tActiveBins( 1, aPrunedSubPhaseToSubphase.n_rows() );
+        Vector< moris_index > tActiveBins( aPrunedSubPhaseToSubphase.n_rows() );
 
         for ( moris::size_t i = 0; i < aPrunedSubPhaseToSubphase.n_rows(); i++ )
         {
-            ( tActiveBins )( 0, i ) = i;
+            ( tActiveBins )( i ) = i;
         }
 
         // Mark all as included
-        Matrix< IndexMat > tIncludedBins( 1, aSubphasesInBspCell.numel(), 1 );
+        Vector< moris_index > tIncludedBins( aSubphasesInBspCell.numel(), 1 );
 
         // Flood fill metric value (since all the subphases do not connect to dissimilar phases)
-        Matrix< IndexMat > tDummyPhase( 1, aSubphasesInBspCell.numel(), 1 );
+        Vector< moris_index > tDummyPhase( aSubphasesInBspCell.numel(), 1 );
 
-        aSubPhaseBinEnrichmentVals = flood_fill(
+        aSubPhaseBinEnrichmentVals = mtk::flood_fill(
                 aPrunedSubPhaseToSubphase,
                 tDummyPhase,
                 tActiveBins,
                 tIncludedBins,
-                mGeometryEngine->get_num_phases(),
                 MORIS_INDEX_MAX,
                 aMaxEnrichmentLevel,
                 true );
@@ -5425,8 +5673,7 @@ namespace moris::xtk
 
     // ----------------------------------------------------------------------------------
 
-    void
-    Integration_Mesh_Generator::find_material_SPGs_on_Lagrange_Cell(
+    void Integration_Mesh_Generator::find_material_SPGs_on_Lagrange_Cell(
             Cut_Integration_Mesh*  aCutIntegrationMesh,
             const moris_index      aLagrangeElementIndex,
             const moris_index      aBsplineMeshListIndex,

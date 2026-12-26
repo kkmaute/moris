@@ -182,14 +182,14 @@ namespace moris::gen
         Design_Variable tCenterX( 0.0, 0.0, 0.0 );
 
         // Set up circle 1
-        Submodule_Parameter_Lists tFieldParameterLists( "FIELDS" );
-        tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::CIRCLE ) );
+        Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
+        tFieldParameterLists.add_parameter_list( gen::Field_Type::CIRCLE );
         tFieldParameterLists.set( "center_x", tCenterX );
         tFieldParameterLists.set( "center_y", 1.0, 1.0, 1.0 );
         tFieldParameterLists.set( "radius", 1.0, 1.0, 1.0 );
 
         // Set up circle 2
-        tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::CIRCLE ) );
+        tFieldParameterLists.add_parameter_list( gen::Field_Type::CIRCLE );
         tFieldParameterLists.set( "center_x", tCenterX );
         tFieldParameterLists.set( "center_y", 2.0, 2.0, 2.0 );
         tFieldParameterLists.set( "radius", 2.0, 2.0, 2.0 );
@@ -281,8 +281,8 @@ namespace moris::gen
     TEST_CASE( "Superellipse", "[gen], [field], [superellipse]" )
     {
         // Set up field parameters
-        Submodule_Parameter_Lists tFieldParameterLists( "FIELDS" );
-        tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::SUPERELLIPSE ) );
+        Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
+        tFieldParameterLists.add_parameter_list( gen::Field_Type::SUPERELLIPSE );
         tFieldParameterLists.set( "center_x", 3.0 );
         tFieldParameterLists.set( "center_y", 4.0 );
         tFieldParameterLists.set( "semidiameter_x", 1.0 );
@@ -336,8 +336,8 @@ namespace moris::gen
                         MORIS_REAL_MAX } } ), );
 
         // Create new field parameters
-        tFieldParameterLists = Submodule_Parameter_Lists( "FIELDS" );
-        tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::SUPERELLIPSE ) );
+        tFieldParameterLists = Submodule_Parameter_Lists( "GEOMETRIES" );
+        tFieldParameterLists.add_parameter_list( gen::Field_Type::SUPERELLIPSE );
         tFieldParameterLists.set( "center_x", 2.0 );
         tFieldParameterLists.set( "center_y", 1.0 );
         tFieldParameterLists.set( "semidiameter_x", 4.0 );
@@ -485,8 +485,8 @@ namespace moris::gen
     TEST_CASE( "Sphere", "[gen], [field], [sphere]" )
     {
         // Set up geometry
-        Submodule_Parameter_Lists tFieldParameterLists( "FIELDS" );
-        tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::SPHERE ) );
+        Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
+        tFieldParameterLists.add_parameter_list( gen::Field_Type::SPHERE );
         tFieldParameterLists.set( "center_x", -1.0, -1.0, -1.0 );
         tFieldParameterLists.set( "center_y", 0.0, 0.0, 0.0 );
         tFieldParameterLists.set( "center_z", 1.0, 1.0, 1.0 );
@@ -533,8 +533,8 @@ namespace moris::gen
     TEST_CASE( "Superellipsoid", "[gen], [field], [superellipsoid]" )
     {
         // Set up field parameters
-        Submodule_Parameter_Lists tFieldParameterLists( "FIELDS" );
-        tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::SUPERELLIPSOID ) );
+        Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
+        tFieldParameterLists.add_parameter_list( gen::Field_Type::SUPERELLIPSOID );
         tFieldParameterLists.set( "center_x", 3.0 );
         tFieldParameterLists.set( "center_y", 4.0 );
         tFieldParameterLists.set( "center_z", 5.0 );
@@ -590,8 +590,8 @@ namespace moris::gen
                         0.0 } } ), );
 
         // Create new field parameters
-        tFieldParameterLists = Submodule_Parameter_Lists( "FIELDS" );
-        tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::SUPERELLIPSOID ) );
+        tFieldParameterLists = Submodule_Parameter_Lists( "GEOMETRIES" );
+        tFieldParameterLists.add_parameter_list( gen::Field_Type::SUPERELLIPSOID );
         tFieldParameterLists.set( "center_x", 2.0 );
         tFieldParameterLists.set( "center_y", 1.0 );
         tFieldParameterLists.set( "center_z", 0.0 );
@@ -711,8 +711,8 @@ namespace moris::gen
                     // Create circles
                     for ( uint tGeometryIndex = 0; tGeometryIndex < 2; tGeometryIndex++ )
                     {
-                        Submodule_Parameter_Lists tFieldParameterLists( "FIELDS" );
-                        tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::CIRCLE ) );
+                        Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
+                        tFieldParameterLists.add_parameter_list( gen::Field_Type::CIRCLE );
                         tFieldParameterLists.set( "center_x", 0.0 );
                         tFieldParameterLists.set( "center_y", 0.0 );
                         tFieldParameterLists.set( "radius", tRadii( tGeometryIndex ) );
@@ -864,8 +864,8 @@ namespace moris::gen
         mtk::Interpolation_Mesh* tMesh = create_simple_mesh( 6, 6 );
 
         // Level set circle parameter list
-        Submodule_Parameter_Lists tFieldParameterLists( "FIELDS" );
-        tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::CIRCLE ) );
+        Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
+        tFieldParameterLists.add_parameter_list( gen::Field_Type::CIRCLE );
         tFieldParameterLists.set( "center_x", 0.0, 0.0, 0.0 );
         tFieldParameterLists.set( "center_y", 0.0, 0.0, 0.0 );
         tFieldParameterLists.set( "radius", 0.5, 0.5, 0.5 );
@@ -940,7 +940,7 @@ namespace moris::gen
         Design_Variable tCenterX( 0.0, 0.0, 0.0 );
 
         // Set up 2 circles
-        Submodule_Parameter_Lists tParameterLists( "FIELDS" );
+        Submodule_Parameter_Lists tParameterLists( "GEOMETRIES" );
         tParameterLists.add_parameter_list( prm::create_field_parameter_list( Field_Type::CIRCLE ) );
         tParameterLists( 0 ).set( "center_x", tCenterX );
         tParameterLists( 0 ).set( "center_y", 1.0, 1.0, 1.0 );
@@ -953,7 +953,7 @@ namespace moris::gen
         tParameterLists( 1 ).set( "radius", 2.0, 2.0, 2.0 );
         tParameterLists( 1 ).set( "name", "Circle 2" );
 
-        tParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::COMBINED_FIELDS ) );
+        tParameterLists.add_parameter_list( gen::Field_Type::COMBINED_FIELDS );
         tParameterLists( 2 ).set( "dependencies", "Circle 1", "Circle 2" );
 
         // Create combined fields
@@ -1011,7 +1011,7 @@ namespace moris::gen
             for ( bool tUseADVs : { false, true } )
             {
                 // Create swiss cheese
-                Submodule_Parameter_Lists tFieldParameterLists( "FIELDS" );
+                Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
                 tFieldParameterLists.add_parameter_list( prm::create_field_array_parameter_list( gen::Field_Type::CIRCLE ) );
                 tFieldParameterLists.set( "lower_bound_x", -2.0 );
                 tFieldParameterLists.set( "upper_bound_x", 2.0 );
@@ -1084,7 +1084,7 @@ namespace moris::gen
         SECTION( "Superellipse Field Array (Spacing)" )
         {
             // Create swiss cheese
-            Submodule_Parameter_Lists tFieldParameterLists( "FIELDS" );
+            Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
             tFieldParameterLists.add_parameter_list( prm::create_field_array_parameter_list( gen::Field_Type::SUPERELLIPSE ) );
             tFieldParameterLists.set( "semidiameter_x", 0.2, 0.25, 0.3 );
             tFieldParameterLists.set( "semidiameter_y", 0.75, 1.0, 1.25 );
@@ -1136,7 +1136,7 @@ namespace moris::gen
         SECTION( "Superellipsoid Field Array (Number + Spacing)" )
         {
             // Create swiss cheese
-            Submodule_Parameter_Lists tFieldParameterLists( "FIELDS" );
+            Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
             tFieldParameterLists.add_parameter_list( prm::create_field_array_parameter_list( gen::Field_Type::SUPERELLIPSOID ) );
             tFieldParameterLists.set( "semidiameter_x", 0.2 );
             tFieldParameterLists.set( "semidiameter_y", 0.4 );

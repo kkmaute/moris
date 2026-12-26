@@ -79,7 +79,7 @@ namespace moris::fem
         tGI.set_coeff( tXHat, Matrix< DDRMat >{ { 0.0 }, { 1.0 } } );
         tGI.set_param_coeff();
 
-        Field_Interpolator tFI( 2, tRule, &tGI, { MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
+        Field_Interpolator tFI( 2, tRule, &tGI, Vector< MSI::Dof_Type >{ MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
         Matrix< DDRMat >   tCoefficients( 8, 2 );
         for ( uint iNode = 0; iNode < 4; ++iNode )
         {

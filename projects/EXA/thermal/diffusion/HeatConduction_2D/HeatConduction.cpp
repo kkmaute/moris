@@ -500,7 +500,7 @@ namespace moris
         // aParameterLists.set( "evaluate_new_pts_as_linear", true);
 
         // Inclusions
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::USER_DEFINED ) );
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::USER_DEFINED );
         aParameterLists.set( "field_function_name", "Func_Sphere" );
         aParameterLists.set( "sensitivity_function_name", "Func_Sphere_Deriv" );
         aParameterLists.set( "number_of_refinements", tInterfaceRefinementSphere );

@@ -550,7 +550,7 @@ namespace moris
             prepare_nonconformal_candidate_pairs();
 
             mtk::Integrator
-            prepare_nonconformal_integrator( mtk::Integration_Mesh const *aIGMesh );
+            prepare_nonconformal_integrator( mtk::Integration_Mesh const *aIGMesh, mtk::Geometry_Type aSideGeometryType = mtk::Geometry_Type::UNDEFINED );
 
             std::shared_ptr< mtk::Contact_Mesh_Editor > get_contact_mesh_editor() const
             {

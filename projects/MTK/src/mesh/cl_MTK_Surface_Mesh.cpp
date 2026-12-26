@@ -9,461 +9,1412 @@
  */
 
 #include "cl_MTK_Surface_Mesh.hpp"
-#include "cl_MTK_Mesh_DataBase_IG.hpp"
-#include "cl_MTK_Set.hpp"
-#include "cl_MTK_Cell_DataBase.hpp"
+#include "fn_MTK_Load_External_Surface_Mesh.hpp"
+#include "fn_MTK_QuadraturePointMapper_Ray_ArborX_Details.hpp"
+
+#include <random>
+#include "fn_norm.hpp"
+#include "fn_dot.hpp"
+#include "fn_cross.hpp"
 #include "fn_trans.hpp"
-#include "cl_MTK_Vertex_DataBase.hpp"
-#include "cl_Json_Object.hpp"
+#include "op_elemwise_mult.hpp"
+
+namespace moris::mtk::arborx
+{
+    template< typename T >
+    T coordinate_to_arborx_point( Matrix< moris::DDRMat > const & aMatrix )
+    {
+        // handle row vector
+        if ( aMatrix.n_cols() != 1 )
+        {
+            float tZCoord = aMatrix.n_cols() == 3 ? aMatrix( 0, 2 ) : 0.0;
+            return { static_cast< float >( aMatrix( 0, 0 ) ), static_cast< float >( aMatrix( 0, 1 ) ), tZCoord };
+        }
+        // handle column vector
+        else
+        {
+            float tZCoord = aMatrix.n_rows() == 3 ? aMatrix( 2, 0 ) : 0.0;
+            return { static_cast< float >( aMatrix( 0, 0 ) ), static_cast< float >( aMatrix( 1, 0 ) ), tZCoord };
+        }
+    }
+}    // namespace moris::mtk::arborx
 
 namespace moris::mtk
 {
-    Surface_Mesh::Surface_Mesh(
-            Integration_Mesh const      *aIGMesh,
-            const Vector< std::string > &aSideSetNames )
-            : Surface_Mesh( dynamic_cast< Integration_Mesh_DataBase_IG const * >( aIGMesh ), aSideSetNames )
+    // helper function for 2d raycast
+    real cross_2d( const Matrix< DDRMat >& aVector1, const Matrix< DDRMat >& aVector2 )
     {
+        return aVector1( 0 ) * aVector2( 1 ) - aVector1( 1 ) * aVector2( 0 );
     }
 
-    Surface_Mesh::Surface_Mesh(
-            Integration_Mesh const     *aIGMesh,
-            Vector< Side_Set const * > &aSideSets )
-            : mIGMesh( dynamic_cast< Integration_Mesh_DataBase_IG const * >( aIGMesh ) )
-    {
-        this->initialize_from_side_sets( aSideSets );
-    }
+    //--------------------------------------------------------------------------------------------------------------
 
     Surface_Mesh::Surface_Mesh(
-            Integration_Mesh_DataBase_IG const *aIGMesh,
-            const Vector< std::string >        &aSideSetNames )
+            const Matrix< DDRMat >&                aVertexCoordinates,
+            const Vector< Vector< moris_index > >& aFacetConnnectivity,
+            real                                   aIntersectionTolerance )
+            : mVertexCoordinates( aVertexCoordinates )
+            , mFacetConnectivity( aFacetConnnectivity )
+            , mIntersectionTolerance( aIntersectionTolerance )
     {
-        Vector< Side_Set const * > tSideSets;
+        // Remove the unused vertices, update the facet connectivity
+        this->clean_extraneous_vertices();
 
-        auto tSideSetFromName = [ &aIGMesh ]( std::string const &aSideSetName ) {
-            return dynamic_cast< Side_Set * >( aIGMesh->get_set_by_name( aSideSetName ) );
-        };
+        // Initialize distortion vectors/matrices
+        this->reset_coordinates();
 
-        std::transform( aSideSetNames.begin(), aSideSetNames.end(), std::back_inserter( tSideSets ), tSideSetFromName );
+        // Build vertex to facet connectivity
+        this->build_vertex_to_facet_connectivity();
 
-        initialize_from_side_sets( tSideSets );
+        // Compute facet normals, vertex normals, and facet measures
+        this->refresh_derived_quantities();
+
+#if MORIS_HAVE_ARBORX
+        // Construct the ArborX BVH
+        this->construct_bvh();
+#else
+        MORIS_LOG_WARNING( "You are using an mtk::Surface_Mesh without ArborX turned on. While all functionality is available, raycasting will be MUCH slower than you'd like." );
+#endif
     }
 
-    void Surface_Mesh::initialize_from_side_sets( Vector< Side_Set const * > const &aSideSets )
+    //--------------------------------------------------------------------------------------------------------------
+
+    Surface_Mesh::Surface_Mesh( const External_Surface_Mesh& aMesh, real aIntersectionTolerance )
+            : Surface_Mesh( aMesh.mCoordinates, aMesh.mFacets, aIntersectionTolerance )
     {
-        mSideSets = aSideSets;
-
-        // temporary map to store the neighbors of each vertex since we do not necessarily know the index of the
-        // vertex that we want to add as a neighbor at the time of creation.
-        map< moris_index, Vector< moris_index > > tTmpNeighborMap;
-
-        // loop over all side sets by name
-        for ( auto const &tSideSet : aSideSets )
-        {
-            this->initialize_side_set( tTmpNeighborMap, dynamic_cast< Set const * >( tSideSet ) );
-        }
-
-        // in a last step, the neighbors can actually be correctly assigned since all local indices are known
-        this->initialize_neighbors( tTmpNeighborMap );
-        this->initialize_vertex_coordinates();
-        this->initialize_facet_normals();
-        this->initialize_facet_measure();
-        this->initialize_vertex_normals();
     }
 
-    void Surface_Mesh::initialize_side_set(
-            map< moris_index, Vector< moris_index > > &aTmpNeighborMap,
-            Set const                                 *aSideSet )
+    //--------------------------------------------------------------------------------------------------------------
+
+    void Surface_Mesh::clean_extraneous_vertices()
     {
-        // loop over all clusters that the side set consists of
-
-        moris_index const tNumClustersOnSet = aSideSet->get_clusters_on_set().size();
-        mClusterToCellIndices.resize( tNumClustersOnSet, Vector< moris_index >() );
-        for ( moris_index tClusterIndex = 0; tClusterIndex < tNumClustersOnSet; tClusterIndex++ )
+        // A contact rank can own no facets.
+        if ( mFacetConnectivity.empty() )
         {
-            Cluster const *tCluster = aSideSet->get_clusters_by_index( tClusterIndex );
-            this->initialize_cluster( aTmpNeighborMap, tCluster, tClusterIndex );
-        }    // end loop over clusters
-    }
-
-    void Surface_Mesh::initialize_cluster(
-            map< moris_index, Vector< moris_index > > &aTmpNeighborMap,
-            Cluster const *const                      &aCluster,
-            moris_index                                aClusterIndex )
-    {
-        Vector< const Cell * > tCells    = aCluster->get_primary_cells_in_cluster();
-        Matrix< IdMat >        tCellOrds = aCluster->get_cell_side_ordinals();
-
-        // Cell ordinals define, which side of the cell is actually on the side of the cluster.
-        // Each cell should have exactly one edge/facet on the side.
-        MORIS_ASSERT( tCells.size() == tCellOrds.size( 1 ), "Number of cells and cell ordinals do not match" );
-
-        // loop over all cells to extract the vertex indices of the ordinals that are actually on the side
-        for ( uint i = 0; i < tCells.size(); i++ )
-        {
-            Cell const *tCurrentCell        = tCells( i );
-            int const   tCurrentCellOrdinal = tCellOrds( i );
-
-            this->initialize_cell( aTmpNeighborMap, tCurrentCell, tCurrentCellOrdinal, aClusterIndex );
-        }    // end loop over cells
-    }
-
-    void Surface_Mesh::initialize_cell(
-            map< moris_index, Vector< moris_index > > &aTmpNeighborMap,
-            const Cell                                *aCell,
-            int                                        aCellOrdinal,
-            moris_index                                aClusterIndex )
-    {
-        if ( mGlobalToLocalCellIndex.key_exists( aCell->get_index() ) )
-        {
-            // The cell-index lookup represents only one face and cluster per volume cell.
-            // Deduplicate identical entries, but never silently discard a different contact face.
-            moris_index const tLocalCellIndex = mGlobalToLocalCellIndex.at( aCell->get_index() );
-
-            MORIS_ERROR( mCellSideOrdinals( tLocalCellIndex ) == aCellOrdinal,
-                    "Surface_Mesh supports only one side per volume cell; distinct sides of the same cell cannot be combined." );
-
-            MORIS_ERROR( mCellToClusterIndices( tLocalCellIndex ) == aClusterIndex,
-                    "Surface_Mesh cannot assign the same cell face to different clusters." );
-
+            mVertexCoordinates.set_size( mVertexCoordinates.n_rows(), 0 );
             return;
         }
 
-        auto const tCurrentLocalCellIndex = static_cast< moris_index >( this->mCellToVertexIndices.size() );
+        // STEP 1: Check if all vertices are used in the mesh
+        // Initialize vector to store the indices of all the vertices that are connected to facets
+        Vector< moris_index > tUsedVertexIndices( mFacetConnectivity.size() * mFacetConnectivity( 0 ).size(), MORIS_INDEX_MAX );
 
-        // local index (on the surface mesh, from 0 to n_surfacemesh), global index (in the integration mesh, arbitrary numbers between 0 and n_igmesh)
-        mLocalToGlobalCellIndex.push_back( aCell->get_index() );
-        mGlobalToLocalCellIndex[ aCell->get_index() ] = tCurrentLocalCellIndex;
-
-        // one cluster per cell but one cluster can have multiple cells
-        mCellToClusterIndices.push_back( aClusterIndex );
-        mClusterToCellIndices( aClusterIndex ).push_back( tCurrentLocalCellIndex );
-
-        // prepare the cell to vertex map
-        mCellToVertexIndices.push_back( Vector< moris_index >() );
-
-        // side ordinal holds the index of the side of the cell that is actually on the surface
-        mCellSideOrdinals.push_back( aCellOrdinal );
-
-        Vector< Vertex const * > tSideVertices = aCell->get_geometric_vertices_on_side_ordinal( aCellOrdinal );
-
-        for ( unsigned int j = 0; j < tSideVertices.size(); j++ )
+        // Loop through all the facets and store the vertices they use
+        uint tIndex = 0;
+        for ( auto tFacet : mFacetConnectivity )
         {
-            Vertex const *tVertex = tSideVertices( j );
-            this->initialize_vertex( aTmpNeighborMap, tCurrentLocalCellIndex, tSideVertices, tVertex );
+            for ( moris_index tVertexIndex : tFacet )
+            {
+                tUsedVertexIndices( tIndex++ ) = tVertexIndex;
+            }
+        }
+
+        // Remove duplicates, sort in ascending order
+        std::sort( tUsedVertexIndices.begin(), tUsedVertexIndices.end() );
+        auto tLast = std::unique( tUsedVertexIndices.begin(), tUsedVertexIndices.end() );
+        tUsedVertexIndices.resize( std::distance( tUsedVertexIndices.begin(), tLast ) );
+
+        // STEP 2: Update the vertex coordinates and facet connectivity
+        if ( tUsedVertexIndices.size() < mVertexCoordinates.n_cols() )
+        {
+            // Create map to track the original vertex index to the cleaned vertex index
+            std::map< moris_index, moris_index > tVertexIndexMap;
+
+            // Get the number of used vertices
+            uint tNumUsedVertices = tUsedVertexIndices.size();
+
+            // Loop through the used vertices update the vertex coordinates
+            for ( uint iVertex = 0; iVertex < tNumUsedVertices; ++iVertex )
+            {
+                mVertexCoordinates.set_column( iVertex, mVertexCoordinates.get_column( tUsedVertexIndices( iVertex ) ) );
+
+                // Update the vertex index map
+                tVertexIndexMap[ tUsedVertexIndices( iVertex ) ] = iVertex;
+            }
+
+            // Trim the vertex coordinates matrix
+            mVertexCoordinates.resize( mVertexCoordinates.n_rows(), tNumUsedVertices );
+
+            // Loop through the facets and replace the vertex indices with the cleaned indices
+            for ( auto& tFacet : mFacetConnectivity )
+            {
+                for ( moris_index& tVertexIndex : tFacet )
+                {
+                    tVertexIndex = tVertexIndexMap[ tVertexIndex ];
+                }
+            }
         }
     }
 
-    void Surface_Mesh::initialize_vertex(
-            map< moris_index, Vector< moris_index > > &aTmpNeighborMap,
-            moris_index                                aCurrentLocalCellIndex,
-            Vector< Vertex const * >                  &aSideVertices,
-            Vertex const                              *aVertex )
+    //--------------------------------------------------------------------------------------------------------------
+
+    void Surface_Mesh::set_all_displacements( const Matrix< DDRMat >& aDisplacements )
     {
-        moris_index const tVertexIndex             = aVertex->get_index();
-        moris_index       tCurrentLocalVertexIndex = 0;
-        if ( this->mGlobalToLocalVertexIndex.key_exists( tVertexIndex ) )
-        {    // check if the vertex has already been added to the list of vertices. If so, use the local index of the vertex based on the global index.
-            tCurrentLocalVertexIndex = this->mGlobalToLocalVertexIndex[ tVertexIndex ];
+        MORIS_ASSERT( aDisplacements.n_rows() == this->get_spatial_dimension(), "Number of vertices in displacement matrix does not match number of vertices in mesh" );
+        MORIS_ASSERT( aDisplacements.n_cols() == this->get_number_of_vertices(), "Number of dimensions in displacement matrix does not match number of dimensions in mesh" );
+
+        mDisplacements = aDisplacements;
+
+        // Update the normal vector for all the facets
+        this->refresh_derived_quantities();
+
+#if MORIS_HAVE_ARBORX
+        // Update the bounding volume hierarchy
+        this->construct_bvh();
+#endif
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    void Surface_Mesh::set_vertex_displacement( const uint aVertexIndex, const Matrix< DDRMat >& aDisplacement )
+    {
+        MORIS_ASSERT( aDisplacement.n_cols() == 1 or aDisplacement.n_rows() == 1, "Displacement matrix must be a vector" );
+        if ( aDisplacement.n_rows() == 1 )
+        {
+            mDisplacements.set_column( aVertexIndex, trans( aDisplacement ) );
         }
         else
-        {    // if the vertex has not been added to the list of vertices, add it and use the local index based on the current size of the list of vertices
-            tCurrentLocalVertexIndex = static_cast< moris_index >( this->mLocalToGlobalVertexIndex.size() );
-        }
-
-        if ( this->mGlobalToLocalVertexIndex.count( tVertexIndex ) == 0 )
-        {    // check that the vertex has not already been added to the surface mesh
-            this->mGlobalToLocalVertexIndex[ tVertexIndex ] = tCurrentLocalVertexIndex;
-            this->mLocalToGlobalVertexIndex.push_back( tVertexIndex );
-            this->mVertexToCellIndices.push_back( Vector< moris_index >() );
-        }
-
-        // update the vertex to cell and cell to vertex map for this vertex
-        this->mVertexToCellIndices( tCurrentLocalVertexIndex ).push_back( aCurrentLocalCellIndex );
-        this->mCellToVertexIndices( aCurrentLocalCellIndex ).push_back( tCurrentLocalVertexIndex );
-
-        for ( auto const &tNeighbor : aSideVertices )
-        {    // update neighbors for this vertex for this cell
-            if ( tNeighbor != aVertex )
-            {
-                aTmpNeighborMap[ tVertexIndex ].push_back( tNeighbor->get_index() );
-            }
+        {
+            mDisplacements.set_column( aVertexIndex, aDisplacement );
         }
     }
 
-    void Surface_Mesh::initialize_neighbors( map< moris_index, Vector< moris_index > > &aTmpNeighborMap )
+    //--------------------------------------------------------------------------------------------------------------
+
+    Matrix< DDRMat > Surface_Mesh::get_all_vertex_coordinates() const
     {
-        // for each key (vertex in global indices) in the map, the neighbors are assigned.
-        mVertexNeighbors.resize( mLocalToGlobalVertexIndex.size() );
-        for ( auto const &[ tVertex, tNeighbor ] : aTmpNeighborMap )
-        {
-            auto const tLocalVertexIndex = mGlobalToLocalVertexIndex[ tVertex ];
-            for ( auto const &tNeighborIndex : tNeighbor )
-            {
-                this->mVertexNeighbors( tLocalVertexIndex ).push_back( mGlobalToLocalVertexIndex[ tNeighborIndex ] );
-            }
-        }
+        return mVertexCoordinates + mDisplacements;
     }
 
-    void Surface_Mesh::initialize_vertex_coordinates()
+    //--------------------------------------------------------------------------------------------------------------
+
+    const Matrix< DDRMat > Surface_Mesh::get_vertex_coordinates( uint aVertexIndex ) const
     {
-        auto const tNumVertices = static_cast< moris::size_t >( mLocalToGlobalVertexIndex.size() );
-        uint const tDim         = this->get_spatial_dimension();
-        mVertexCoordinates.resize( tDim, tNumVertices );
-        for ( moris::size_t i = 0; i < tNumVertices; i++ )
-        {
-            mVertexCoordinates.set_column( i, mIGMesh->get_node_coordinate( mLocalToGlobalVertexIndex( i ) ) );
-        }
+        return mVertexCoordinates.get_column( aVertexIndex ) + mDisplacements.get_column( aVertexIndex );
     }
 
-    void Surface_Mesh::initialize_facet_normals()
+    //--------------------------------------------------------------------------------------------------------------
+
+    const Matrix< DDRMat > Surface_Mesh::get_all_original_vertex_coordinates() const
     {
-        auto const tNumCells = static_cast< moris::size_t >( mLocalToGlobalCellIndex.size() );
-        uint const tDim      = this->get_spatial_dimension();
-
-        MORIS_ASSERT( tDim == 2, "Surface Mesh facet normals only implemented for 2D meshes (Lines)" );
-
-        mFacetNormals.resize( tDim, tNumCells );
-
-        Matrix< DDRMat > tVertexCoordinates = this->get_vertex_coordinates();
-
-        for ( moris::size_t i = 0; i < tNumCells; i++ )
-        {
-            auto const tGlobalCellIndex = mLocalToGlobalCellIndex( i );
-
-            auto tCell =
-                    dynamic_cast< mtk::Cell_DataBase const & >( mIGMesh->get_mtk_cell( tGlobalCellIndex ) );
-
-            Matrix< DDRMat > tNormal( tDim, 1 );
-
-            Vector< moris_index > tVertices = mCellToVertexIndices( i );
-            Matrix< DDRMat >      tCoords( 2, 2 );
-            tCoords.set_column( 0, tVertexCoordinates.get_column( tVertices( 0 ) ) );
-            tCoords.set_column( 1, tVertexCoordinates.get_column( tVertices( 1 ) ) );
-
-            // { { tY2 - tY1  }, { tX1 - tX2 } }
-            tNormal( 0 ) = tCoords( 1, 1 ) - tCoords( 1, 0 );
-            tNormal( 1 ) = tCoords( 0, 0 ) - tCoords( 0, 1 );
-            tNormal      = tNormal / norm( tNormal );
-
-            mFacetNormals.set_column( i, tNormal );
-        }
-    }
-
-    void Surface_Mesh::initialize_facet_measure()
-    {
-        auto const       tNumCells          = static_cast< moris::size_t >( mLocalToGlobalCellIndex.size() );
-        Matrix< DDRMat > tVertexCoordinates = this->get_vertex_coordinates();
-        mFacetMeasure.resize( tNumCells, 1 );
-
-        for ( moris::size_t i = 0; i < tNumCells; i++ )
-        {
-            MORIS_ASSERT( get_spatial_dimension() == 2, "Surface Mesh facet measure only implemented for 2D meshes (Lines)" );
-            Vector< moris_index > tVertices = mCellToVertexIndices( i );
-            Matrix< DDRMat >      tCoords( 2, 2 );
-            // int const   tGlobalCellIndex = mLocalToGlobalCellIndex( i );
-            // int         tSideOrdinal     = mCellSideOrdinals( i );
-            // Cell const &tCell            = mIGMesh->get_mtk_cell( tGlobalCellIndex );
-            // real const  tMeasure         = tCell.compute_cell_side_measure( tSideOrdinal );
-            mFacetMeasure( i ) = norm( tVertexCoordinates.get_column( tVertices( 1 ) ) - tVertexCoordinates.get_column( tVertices( 0 ) ) );
-        }
-    }
-
-    void Surface_Mesh::initialize_vertex_normals()
-    {
-        auto const       tNumVertices  = static_cast< moris::size_t >( mLocalToGlobalVertexIndex.size() );
-        uint const       tDim          = this->get_spatial_dimension();
-        Matrix< DDRMat > tFacetNormals = this->get_facet_normals();
-        Matrix< DDRMat > tFacetMeasure = this->get_facet_measure();
-        mVertexNormals.resize( tDim, tNumVertices );
-
-        auto tNormal = Matrix< DDRMat >( tDim, 1 );
-        for ( moris::size_t i = 0; i < tNumVertices; i++ )
-        {
-            Vector< moris_index > tVertexCellNeighbors = mVertexToCellIndices( i );
-            auto const            tNumNeighbors        = static_cast< moris::size_t >( tVertexCellNeighbors.size() );
-            tNormal.fill( 0.0 );    // reset the current normal to zero for each vertex normal calculation
-
-            // compute the normal as the weighted average of the facet normals of the neighboring cells
-            for ( moris::size_t j = 0; j < tNumNeighbors; j++ )
-            {
-                int const tCellIndex = tVertexCellNeighbors( j );
-                tNormal += tFacetNormals.get_column( tCellIndex ) * tFacetMeasure( tCellIndex );
-            }
-            mVertexNormals.set_column( i, tNormal / norm( tNormal ) );
-        }
-    }
-
-    Matrix< DDRMat > Surface_Mesh::get_vertex_coordinates() const
-    {
-        if ( mDisplacements.n_cols() > 0 )
-        {
-            return mVertexCoordinates + mDisplacements;
-        }
         return mVertexCoordinates;
     }
 
-    Vector< Vector< moris_index > > Surface_Mesh::get_vertex_neighbors() const
+    //--------------------------------------------------------------------------------------------------------------
+
+    const Matrix< DDRMat > Surface_Mesh::get_original_vertex_coordinates( const uint aVertexIndex ) const
     {
-        return mVertexNeighbors;
+        return mVertexCoordinates.get_column( aVertexIndex );
     }
 
-    Vector< moris_index > Surface_Mesh::get_vertex_neighbors( moris_index aLocalVertexIndex ) const
+    //--------------------------------------------------------------------------------------------------------------
+
+    const Matrix< DDRMat >& Surface_Mesh::get_vertex_displacements() const
     {
-        MORIS_ASSERT( aLocalVertexIndex < static_cast< moris_index >( mVertexNeighbors.size() ), "Vertex index out of bounds" );
-        return mVertexNeighbors( aLocalVertexIndex );
+        return mDisplacements;
     }
 
-    Matrix< DDRMat > Surface_Mesh::get_facet_normals() const
-    {
-        return mFacetNormals;
-    }
-
-    Matrix< DDRMat > Surface_Mesh::get_facet_measure() const
-    {
-        return mFacetMeasure;
-    }
+    //--------------------------------------------------------------------------------------------------------------
 
     Matrix< DDRMat > Surface_Mesh::get_vertex_normals() const
     {
         return mVertexNormals;
     }
 
-    moris_index Surface_Mesh::get_global_vertex_index( moris_index aLocalVertexIndex ) const
+    //--------------------------------------------------------------------------------------------------------------
+
+    const Vector< Vector< moris_index > >& Surface_Mesh::get_facet_connectivity() const
     {
-        return mLocalToGlobalVertexIndex( aLocalVertexIndex );
+        return mFacetConnectivity;
     }
 
-    moris_index Surface_Mesh::get_global_cell_index( moris_index aLocalCellIndex ) const
+    //--------------------------------------------------------------------------------------------------------------
+
+    const Vector< moris_index >& Surface_Mesh::get_facets_vertex_indices( const uint aFacetIndex ) const
     {
-        return mLocalToGlobalCellIndex( aLocalCellIndex );
+        return mFacetConnectivity( aFacetIndex );
     }
 
-    moris_index Surface_Mesh::get_local_vertex_index( moris_index aGlobalVertexIndex ) const
+    //--------------------------------------------------------------------------------------------------------------
+
+    const Vector< moris_index >& Surface_Mesh::get_vertexs_facet_indices( const uint aVertexIndex ) const
     {
-        return mGlobalToLocalVertexIndex.at( aGlobalVertexIndex );
+        return mVertexToFacetConnectivity( aVertexIndex );
     }
 
-    moris_index Surface_Mesh::get_local_cell_index( moris_index aGlobalCellIndex ) const
+    //--------------------------------------------------------------------------------------------------------------
+
+    Matrix< DDRMat > Surface_Mesh::get_all_vertex_coordinates_of_facet( uint aFacetIndex ) const
     {
-        return mGlobalToLocalCellIndex.at( aGlobalCellIndex );
+        // Get the facets vertex indices
+        Vector< moris_index > tVertices    = mFacetConnectivity( aFacetIndex );
+        uint                  tNumVertices = tVertices.size();
+
+        // Initialize return matrix
+        Matrix< DDRMat > tFacetCoordinates( this->get_spatial_dimension(), tNumVertices );
+
+        // Fill the return matrix with the vertex coordinates
+        for ( uint iVertexIndex = 0; iVertexIndex < tNumVertices; iVertexIndex++ )
+        {
+            tFacetCoordinates.set_column( iVertexIndex, this->get_vertex_coordinates( tVertices( iVertexIndex ) ) );
+        }
+
+        return tFacetCoordinates;
     }
 
-    void Surface_Mesh::set_displacement( Matrix< DDRMat > const &aDisplacements )
-    {
-        MORIS_ASSERT( aDisplacements.n_rows() == this->get_spatial_dimension(), "Number of vertices in displacement matrix does not match number of vertices in mesh" );
-        MORIS_ASSERT( aDisplacements.n_cols() == mLocalToGlobalVertexIndex.size(), "Number of dimensions in displacement matrix does not match number of dimensions in mesh" );
-        mDisplacements = aDisplacements;
+    //--------------------------------------------------------------------------------------------------------------
 
-        // the displacement on each vertex invalidates the facet and vertex normals as well as the facet measure.
+    uint Surface_Mesh::get_spatial_dimension() const
+    {
+        return mVertexCoordinates.n_rows();
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    const Matrix< DDRMat >& Surface_Mesh::get_all_facet_normals() const
+    {
+        return mFacetNormals;
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    const Matrix< DDRMat > Surface_Mesh::get_facet_normal( const uint aFacetIndex ) const
+    {
+        return mFacetNormals.get_column( aFacetIndex );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    const Vector< real >& Surface_Mesh::get_facet_measure() const
+    {
+        return mFacetMeasure;
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    uint Surface_Mesh::get_number_of_facets() const
+    {
+        return mFacetConnectivity.size();
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    uint Surface_Mesh::get_number_of_vertices() const
+    {
+        return mVertexCoordinates.n_cols();
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    real Surface_Mesh::get_intersection_tolerance() const
+    {
+        return mIntersectionTolerance;
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    void Surface_Mesh::reset_coordinates()
+    {
+        // Initialize distortion vectors/matrices
+        mDisplacements.set_size( this->get_spatial_dimension(), this->get_number_of_vertices(), 0.0 );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    void Surface_Mesh::build_vertex_to_facet_connectivity()
+    {
+        mVertexToFacetConnectivity.clear();
+        mVertexToFacetConnectivity.resize( this->get_number_of_vertices() );
+
+        moris_index tNumFacets = this->get_number_of_facets();
+        for ( moris_index iF = 0; iF < tNumFacets; iF++ )
+        {
+            const Vector< moris_index >& tFacetVertices = this->get_facets_vertex_indices( iF );
+
+            for ( uint iV = 0; iV < tFacetVertices.size(); iV++ )
+            {
+                mVertexToFacetConnectivity( tFacetVertices( iV ) ).push_back( iF );
+            }
+        }
+    }
+
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    Mesh_Region
+    Surface_Mesh::get_region_from_raycast( const Matrix< DDRMat >& aPoint ) const
+    {
+        uint tDim = this->get_spatial_dimension();
+
+        // Start with a fixed direction and retry only for a degenerate ray.
+        Matrix< DDRMat > tDirection( tDim, 1 );
+        if ( tDim == 2 )
+        {
+            tDirection = { { 0.6398, -0.4472 } };
+        }
+        else
+        {
+            tDirection = { { 0.4990, -0.3534, -0.7912 } };
+        }
+
+        tDirection = tDirection / norm( tDirection );
+
+        bool                tWarning       = false;
+        Intersection_Vector tIntersections = this->cast_single_ray( aPoint, tDirection, tWarning, false );
+        if ( tWarning )
+        {
+            // Initialize attempt counter
+            uint tAttemptCounter = 0;
+
+            // Cast the ray until it does not hit a warning or we reach a maximum number of attempts
+            do
+            {
+                // Get a new random direction
+                tDirection = this->random_direction();
+
+                // Cast the ray
+                tIntersections = this->cast_single_ray( aPoint, tDirection, tWarning, false );
+
+                // Increment attempt counter
+                tAttemptCounter++;
+
+                // Check if we have exceeded the maximum number of attempts
+                if ( tAttemptCounter > 100 )
+                {
+                    MORIS_LOG_WARNING( "Exceeded maximum number of attempts to resolve raycast warning. Setting to interface" );
+                    return Mesh_Region::INTERFACE;
+                }
+            } while ( tWarning );
+        }
+
+        // Determine the region based on the number of intersections or if any intersection is close to zero
+        Mesh_Region tRegion = std::any_of( tIntersections.begin(), tIntersections.end(), [ this ]( std::pair< uint, real > aIntersection ) { return std::abs( aIntersection.second ) < mIntersectionTolerance; } )
+                                    ? Mesh_Region::INTERFACE
+                                    : static_cast< Mesh_Region >( tIntersections.size() % 2 );
+
+        return tRegion;
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    Vector< Mesh_Region >
+    Surface_Mesh::batch_get_region_from_raycast( Matrix< DDRMat >& aPoint ) const
+    {
+        // Get spatial dimension and number of points
+        uint tNumPoints = aPoint.n_cols();
+        uint tDim       = this->get_spatial_dimension();
+
+        // Initialize random ray direction vector
+        Matrix< DDRMat > tDirection( tDim, 1 );
+        if ( tDim == 2 )
+        {
+            tDirection = { { 0.6398 }, { -0.4472 } };
+        }
+        else
+        {
+            tDirection = { { 0.4990 }, { -0.3534 }, { -0.7912 } };
+        }
+
+        tDirection = tDirection / norm( tDirection );
+
+        // Initialize output
+        Vector< Mesh_Region > tRegions( tNumPoints, UNDEFINED );
+
+        // Vector to track which rays have warnings
+        Vector< Vector< bool > > tWarnings;
+
+        // Preallocate for errors to minimize reallocations
+        Matrix< DDRMat > tErroredOrigins( tDim, tNumPoints );    // Initially as large as possible
+        Vector< uint >   tErroredIndices( tNumPoints );          // Tracks errored indices
+
+        // Perform initial ray casting
+        Vector< Vector< Intersection_Vector > > tIntersections = this->cast_batch_of_rays( aPoint, tDirection, tWarnings, false );
+
+        // Filter the indices of errored points
+        uint tNumWarnings = 0;
+        for ( uint iRayIndex = 0; iRayIndex < tNumPoints; ++iRayIndex )
+        {
+            if ( tWarnings( iRayIndex )( 0 ) )
+            {
+                tErroredIndices( tNumWarnings ) = iRayIndex;
+                tErroredOrigins.set_column( tNumWarnings++, aPoint.get_column( iRayIndex ) );
+            }
+        }
+
+        // Recast all the errored rays until there are no more warnings
+        if ( tNumWarnings > 0 )
+        {
+            // Initialize attempt counter
+            uint tAttemptCounter = 0;
+
+            do
+            {
+                MORIS_LOG_INFO( "%d rays failed to resolve", tNumWarnings );
+
+                // Get a new random direction
+                tDirection = this->random_direction();
+
+                // Resize preallocated structures to match the actual number of errors
+                tErroredOrigins.resize( tDim, tNumWarnings );
+
+                // Create a temporary warnings vector for this batch of errored rays
+                Vector< Vector< bool > > tNewWarnings;
+
+                // Cast the errored rays
+                Vector< Vector< Intersection_Vector > > tErroredIntersections = this->cast_batch_of_rays( tErroredOrigins, tDirection, tNewWarnings, false );
+
+                // Update intersections for resolved rays and rebuild error list
+                uint tNumNewWarnings = 0;
+                for ( uint iWarning = 0; iWarning < tNumWarnings; ++iWarning )
+                {
+                    uint tRayIndex = tErroredIndices( iWarning );
+
+                    if ( !tNewWarnings( iWarning )( 0 ) )    // No warning, means the ray was resolved
+                    {
+                        // Update intersection for resolved rays
+                        tIntersections( tRayIndex )( 0 ) = tErroredIntersections( iWarning )( 0 );
+                    }
+                    else
+                    {
+                        // Keep unresolved rays in the error list
+                        tErroredIndices( tNumNewWarnings ) = tRayIndex;
+                        tErroredOrigins.set_column( tNumNewWarnings++, aPoint.get_column( tRayIndex ) );
+                    }
+                }
+
+                // Update the number of warnings
+                tNumWarnings = tNumNewWarnings;
+
+                // Check if we have exceeded the maximum number of attempts
+                if ( ++tAttemptCounter > 10 )
+                {
+                    MORIS_LOG_WARNING( "Exceeded maximum number of attempts to resolve raycast warnings. Setting these points to interface" );
+                    for ( uint i = 0; i < tNumWarnings; ++i )
+                    {
+                        tRegions( tErroredIndices( i ) ) = Mesh_Region::INTERFACE;
+                    }
+                    break;
+                }
+            } while ( tNumWarnings > 0 );
+        }
+
+        // Loop through the intersections and determine the region for each point
+        for ( uint iPoint = 0; iPoint < tNumPoints; iPoint++ )
+        {
+            // Check if this ray has already been classified
+            if ( tRegions( iPoint ) == UNDEFINED )
+            {
+                // Get the intersections for this point FIXME: write a function that returns the distances only to avoid the std::pair overhead
+                Intersection_Vector tIntersectionsForPoint = tIntersections( iPoint )( 0 );
+
+                // Store the region for this point
+                tRegions( iPoint ) = std::any_of( tIntersectionsForPoint.begin(), tIntersectionsForPoint.end(), [ this ]( std::pair< uint, real > aIntersection ) { return std::abs( aIntersection.second ) < mIntersectionTolerance; } )
+                                           ? Mesh_Region::INTERFACE
+                                           : static_cast< Mesh_Region >( tIntersectionsForPoint.size() % 2 );
+            }
+        }
+
+        return tRegions;
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    Intersection_Vector
+    Surface_Mesh::cast_single_ray(
+            const Matrix< DDRMat >& aPoint,
+            const Matrix< DDRMat >& aDirection,
+            bool&                   aWarning,
+            bool                    aIgnoreWarnings ) const
+    {
+#if MORIS_HAVE_ARBORX
+        // Get the facets that the ray could intersect using arborx
+        Vector< uint > tCandidateFacets = this->preselect_with_arborx( aPoint, aDirection );
+#else
+        // Get all of the facets
+        Vector< uint > tCandidateFacets( this->get_number_of_facets() );
+        std::iota( tCandidateFacets.begin(), tCandidateFacets.end(), 0 );
+#endif
+
+        // Compute the intersection locations for all of the candidates, remove duplicates, and sort
+        return this->determine_valid_intersections_from_candidates( aPoint, aDirection, tCandidateFacets, aWarning, aIgnoreWarnings );
+    }
+
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    Vector< Vector< Intersection_Vector > >
+    Surface_Mesh::cast_batch_of_rays(
+            Matrix< DDRMat >&         aOrigins,
+            Matrix< DDRMat >&         aDirections,
+            Vector< Vector< bool > >& aWarnings,
+            bool                      aIgnoreWarnings ) const
+    {
+        // Get the number of origins
+        const uint tNumberOfOrigins    = aOrigins.n_cols();
+        const uint tNumberOfDirections = aDirections.n_cols();
+
+        // Prepare warning vector if needed
+        if ( not aIgnoreWarnings )
+        {
+            aWarnings.resize( tNumberOfOrigins, Vector< bool >( tNumberOfDirections, false ) );
+        }
+
+#if MORIS_HAVE_ARBORX
+        // Get the facets that the ray could intersect
+        Vector< Vector< Vector< uint > > > tCandidateFacets = this->batch_preselect_with_arborx( aOrigins, aDirections );
+#else
+        // All rays share the same candidate list when no spatial index is available.
+        Vector< uint > tAllFacetIndices( this->get_number_of_facets() );
+        std::iota( tAllFacetIndices.begin(), tAllFacetIndices.end(), 0 );
+#endif
+
+        // Initialize return variables
+        Vector< Vector< Intersection_Vector > > tAllIntersections( tNumberOfOrigins );
+
+        // Loop over every origin
+        for ( uint iOrigin = 0; iOrigin < tNumberOfOrigins; iOrigin++ )
+        {
+            // Resize the return vector
+            tAllIntersections( iOrigin ).resize( tNumberOfDirections );
+
+            // Loop over every direction (now looping over rays)
+            for ( uint iDirection = 0; iDirection < tNumberOfDirections; iDirection++ )
+            {
+                bool tWarning;
+
+                // Get the candidate facets for this ray
+#if MORIS_HAVE_ARBORX
+                const Vector< uint >& tCandidateFacetsForRay = tCandidateFacets( iOrigin )( iDirection );
+#else
+                const Vector< uint >& tCandidateFacetsForRay = tAllFacetIndices;
+#endif
+
+                // Compute which facets are intersected, remove duplicates, sort, and store in output
+                tAllIntersections( iOrigin )( iDirection ) = this->determine_valid_intersections_from_candidates(
+                        aOrigins.get_column( iOrigin ),
+                        aDirections.get_column( iDirection ),
+                        tCandidateFacetsForRay,
+                        tWarning,
+                        aIgnoreWarnings );
+
+                // Store the warning if needed
+                if ( not aIgnoreWarnings )
+                {
+                    aWarnings( iOrigin )( iDirection ) = tWarning;
+                }
+            }
+        }
+
+        return tAllIntersections;
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    Vector< Vector< Intersection_Vector > >
+    Surface_Mesh::cast_batch_of_rays(
+            Matrix< DDRMat >&           aOrigins,
+            Vector< Matrix< DDRMat > >& aDirections,
+            Vector< Vector< bool > >&   aWarnings,
+            bool                        aIgnoreWarnings ) const
+    {
+        // Get the number of origins
+        uint tNumberOfOrigins = aOrigins.n_cols();
+
+        MORIS_ASSERT( tNumberOfOrigins == aDirections.size(), "To cast a batch of rays with different directions for each ray, the size of the vector of directions (%lu) must match the columns of aOrigins (%d)", aDirections.size(), tNumberOfOrigins );
+
+        // Prepare warning vector if needed
+        if ( not aIgnoreWarnings )
+        {
+            aWarnings.resize( tNumberOfOrigins, false );
+        }
+
+#if MORIS_HAVE_ARBORX
+        // Get the facets that the ray could intersect
+        Vector< Vector< Vector< uint > > > tCandidateFacets = this->batch_preselect_with_arborx( aOrigins, aDirections );
+
+        // Resize the warnings vector
+        if ( not aIgnoreWarnings )
+        {
+            for ( uint iOrigin = 0; iOrigin < tNumberOfOrigins; iOrigin++ )
+            {
+                aWarnings( iOrigin ).resize( aDirections( iOrigin ).n_cols() );
+            }
+        }
+#else
+        // All rays share the same candidate list when no spatial index is available.
+        Vector< uint > tAllFacetIndices( this->get_number_of_facets() );
+        std::iota( tAllFacetIndices.begin(), tAllFacetIndices.end(), 0 );
+        if ( !aIgnoreWarnings )
+        {
+            for ( uint iOrigin = 0; iOrigin < tNumberOfOrigins; ++iOrigin )
+            {
+                aWarnings( iOrigin ).resize( aDirections( iOrigin ).n_cols() );
+            }
+        }
+#endif
+
+        // Initialize return variables
+        Vector< Vector< Intersection_Vector > > tAllIntersections( tNumberOfOrigins );
+
+        // Loop over every origin
+        for ( uint iOrigin = 0; iOrigin < tNumberOfOrigins; iOrigin++ )
+        {
+            // Get the number of directions for this origin
+            uint tNumberOfDirections = aDirections( iOrigin ).n_cols();
+
+            // Resize the return vector
+            tAllIntersections( iOrigin ).resize( tNumberOfDirections );
+
+            // Loop over every direction (now looping over rays)
+            for ( uint iDirection = 0; iDirection < tNumberOfDirections; iDirection++ )
+            {
+                bool tWarning;
+
+                // Get the candidate facets for this ray
+#if MORIS_HAVE_ARBORX
+                const Vector< uint >& tCandidateFacetsForRay = tCandidateFacets( iOrigin )( iDirection );
+#else
+                const Vector< uint >& tCandidateFacetsForRay = tAllFacetIndices;
+#endif
+
+                // Compute which facets are intersected, remove duplicates, sort, and store in output
+                tAllIntersections( iOrigin )( iDirection ) = this->determine_valid_intersections_from_candidates(
+                        aOrigins.get_column( iOrigin ),
+                        aDirections( iOrigin ).get_column( iDirection ),
+                        tCandidateFacetsForRay,
+                        tWarning,
+                        aIgnoreWarnings );
+
+                // Store the warning if needed
+                if ( not aIgnoreWarnings )
+                {
+                    aWarnings( iOrigin )( iDirection ) = tWarning;
+                }
+            }
+        }
+
+        return tAllIntersections;
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    Intersection_Vector Surface_Mesh::determine_valid_intersections_from_candidates(
+            const Matrix< DDRMat >& aPoint,
+            const Matrix< DDRMat >& aDirection,
+            const Vector< uint >&   aCandidateFacets,
+            bool&                   aWarning,
+            bool                    aIgnoreWarnings ) const
+    {
+        // Assume this ray will not be a pathological case
+        aWarning = false;
+
+        Intersection_Vector tIntersections( aCandidateFacets.size() );
+        uint                tNumberOfValidIntersections = 0;
+
+        for ( uint iCandidate : aCandidateFacets )
+        {
+            // Compute the intersection location
+            real tIntersection = this->moller_trumbore( iCandidate, aPoint, aDirection, aWarning );
+
+            // If we are not ignoring warnings, check for one
+            if ( not aIgnoreWarnings and aWarning )
+            {
+                // break the rest of the postprocessing
+                tNumberOfValidIntersections = 0;
+                aWarning                    = true;
+                break;
+            }
+
+            // If it is valid, add it to the list
+            if ( not std::isnan( tIntersection ) )
+            {
+                tIntersections( tNumberOfValidIntersections ).first    = iCandidate;
+                tIntersections( tNumberOfValidIntersections++ ).second = tIntersection;
+            }
+        }
+
+        if ( tNumberOfValidIntersections != 0 )
+        {
+            // Trim output vectors
+            tIntersections.resize( tNumberOfValidIntersections );
+
+            return this->sort_and_find_unique_intersections( tIntersections );
+        }
+        else
+        {
+            return {};
+        }
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    real Surface_Mesh::moller_trumbore(
+            uint                    aFacet,
+            const Matrix< DDRMat >& aPoint,
+            const Matrix< DDRMat >& aDirection,
+            bool&                   aWarning ) const
+    {
+        switch ( this->get_spatial_dimension() )
+        {
+            case 2:
+            {
+                return moller_trumbore_2D( aFacet, aPoint, aDirection, aWarning );
+            }
+            case 3:
+            {
+                return moller_trumbore_3D( aFacet, aPoint, aDirection, aWarning );
+            }
+            default:
+            {
+                MORIS_ERROR( false, "Surface Mesh moller trumbore only implemented for 2D (lines) or 3D (triangles) meshes" );
+                return std::numeric_limits< real >::quiet_NaN();
+            }
+        }
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    real Surface_Mesh::moller_trumbore_2D(
+            uint                    aFacet,
+            const Matrix< DDRMat >& aPoint,
+            const Matrix< DDRMat >& aDirection,
+            bool&                   aWarning ) const
+    {
+        // Assume this ray will not hit a vertex
+        aWarning = false;
+
+        // Get the vertex coordinates for the requested facet
+        Matrix< DDRMat > tFacetCoordinates = this->get_all_vertex_coordinates_of_facet( aFacet );
+
+        // Build the vector pointing along the facet edge
+        Matrix< DDRMat > tEdge = tFacetCoordinates.get_column( 1 ) - tFacetCoordinates.get_column( 0 );
+
+        // Vector from the origin of the ray to the origin of the first vertex
+        Matrix< DDRMat > tRayToVertex;
+        if ( aPoint.n_cols() == 1 )
+        {
+            tRayToVertex = tFacetCoordinates.get_column( 0 ) - aPoint;
+        }
+        else
+        {
+            tRayToVertex = tFacetCoordinates.get_column( 0 ) - trans( aPoint );
+        }
+
+        // Get the determinant of the edge and the cast direction
+        real tDet = cross_2d( aDirection, tEdge );
+
+        // If the determinant is close to zero, the ray is parallel or colinear to the line
+        if ( std::abs( tDet ) < mIntersectionTolerance )
+        {
+            if ( std::abs( cross_2d( tRayToVertex, aDirection ) ) >= mIntersectionTolerance )
+            {
+                return std::numeric_limits< real >::quiet_NaN();
+            }
+
+            // Project both endpoints onto the ray. The same parameter is used
+            // by the nonparallel case, including for nonunit directions.
+            const real             tDirectionSquared = dot( aDirection, aDirection );
+            const real             tFirst            = dot( tRayToVertex, aDirection ) / tDirectionSquared;
+            const Matrix< DDRMat > tSecondEndpoint   = tRayToVertex + tEdge;
+            const real             tSecond           = dot( tSecondEndpoint, aDirection ) / tDirectionSquared;
+
+            if ( std::max( tFirst, tSecond ) < -mIntersectionTolerance )
+            {
+                return std::numeric_limits< real >::quiet_NaN();
+            }
+            const real tClosest = std::min( tFirst, tSecond );
+            return tClosest <= mIntersectionTolerance ? 0.0 : tClosest;
+        }
+
+        // Compute the inverse determinant
+        real tInverseDet = 1.0 / tDet;
+
+        // Solve the 2D system
+        real tDistance = cross_2d( tRayToVertex, tEdge ) * tInverseDet;
+        real tU        = cross_2d( tRayToVertex, aDirection ) * tInverseDet;
+
+        // Check the u parameter for edge cases
+        aWarning = ( ( std::abs( tU ) < 1e-3 and std::abs( tU ) > mIntersectionTolerance )
+                           or ( std::abs( tU - 1.0 ) < 1e-3 and std::abs( tU - 1.0 ) > mIntersectionTolerance ) )
+               and std::abs( tDistance ) > mIntersectionTolerance;
+
+
+        // Check if the intersection is within the line segment
+        if ( tU < -mIntersectionTolerance or tU > 1.0 + mIntersectionTolerance or tDistance < -mIntersectionTolerance )
+        {
+            return std::numeric_limits< real >::quiet_NaN();
+        }
+
+        return ( std::abs( tDistance ) < mIntersectionTolerance ? 0.0 : tDistance );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    real Surface_Mesh::moller_trumbore_3D(
+            uint                    aFacet,
+            const Matrix< DDRMat >& aPoint,
+            const Matrix< DDRMat >& aDirection,
+            bool&                   aWarning ) const
+    {
+        // Assume this ray will not hit a vertex
+        aWarning = false;
+
+        // Get the vertex coordinates for the requested facet
+        Matrix< DDRMat > tVertexCoordinates = this->get_all_vertex_coordinates_of_facet( aFacet );
+
+        // Build the edge vectors
+        Matrix< DDRMat > tEdge1 = tVertexCoordinates.get_column( 1 ) - tVertexCoordinates.get_column( 0 );
+        Matrix< DDRMat > tEdge2 = tVertexCoordinates.get_column( 2 ) - tVertexCoordinates.get_column( 0 );
+
+        // Compute the determinant of the edges and the cast direction
+        Matrix< DDRMat > tP   = cross( aDirection, tEdge2 );
+        real             tDet = dot( tEdge1, tP );
+
+        // If the determinant is close to zero, the ray is parallel to the triangle. Return NaN
+        if ( tDet > -mIntersectionTolerance and tDet < mIntersectionTolerance )
+        {
+            return std::numeric_limits< real >::quiet_NaN();
+        }
+
+        // compute the inverse of the determinant
+        real tInverseDeterminant = 1.0 / tDet;
+
+        // Compute the vector from the origin to the first vertex
+        Matrix< DDRMat > tRayToVertex;
+        if ( aPoint.n_cols() == 1 )
+        {
+            tRayToVertex = aPoint - tVertexCoordinates.get_column( 0 );
+        }
+        else
+        {
+            tRayToVertex = trans( aPoint ) - tVertexCoordinates.get_column( 0 );
+        }
+
+        // Compute the u parameter
+        real tU = dot( tRayToVertex, tP ) * tInverseDeterminant;
+
+        // If the u parameter is < 0.0 or > 1.0, the intersection is outside the triangle
+        if ( tU < -mIntersectionTolerance or tU > 1.0 + mIntersectionTolerance )
+        {
+            return std::numeric_limits< real >::quiet_NaN();
+        }
+
+        // Compute the vector from the origin to the second vertex
+        Matrix< DDRMat > tQ = cross( tRayToVertex, tEdge1 );
+
+        // Compute the v parameter
+        real tV = dot( aDirection, tQ ) * tInverseDeterminant;
+
+        // If the v parameter is < 0.0 or > 1.0, the intersection is outside the triangle
+        if ( tV < -mIntersectionTolerance or tU + tV > 1.0 + mIntersectionTolerance )
+        {
+            return std::numeric_limits< real >::quiet_NaN();
+        }
+
+        // Compute the distance from the origin to the intersection point
+        real tDistance = dot( tEdge2, tQ ) * tInverseDeterminant;
+
+        // Return nan if the distance is negative, 0.0 if it is close to zero, or the distance otherwise
+        if ( tDistance < -mIntersectionTolerance )
+        {
+            return std::numeric_limits< real >::quiet_NaN();
+        }
+        else if ( tDistance < mIntersectionTolerance )
+        {
+            return 0.0;
+        }
+        else
+        {
+            // Check if the ray is close to any of the edges using barycentric coordinates, throw warning if so
+            aWarning = std::abs( tU ) < 1e-3
+                    or std::abs( tV ) < 1e-3
+                    or std::abs( 1.0 - tU - tV ) < 1e-3;
+
+            return tDistance;
+        }
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    Intersection_Vector Surface_Mesh::sort_and_find_unique_intersections( Intersection_Vector& aIntersections ) const
+    {
+        uint tNumIntersections = aIntersections.size();
+
+        // sort the indices of the array based on the intersection values
+        std::sort( aIntersections.begin(), aIntersections.end(), []( std::pair< uint, real > i, std::pair< uint, real > j ) {
+            return i.second < j.second;
+        } );
+
+        // make result unique
+        uint tNumberOfUniqueIntersections = 0;
+
+        // initialize return vector
+        Intersection_Vector tUniqueIntersections( tNumIntersections );
+
+        // set first entry
+        tUniqueIntersections( tNumberOfUniqueIntersections++ ) = aIntersections( 0 );
+
+        // find unique entries
+        for ( uint iIntersection = 1; iIntersection < tNumIntersections; ++iIntersection )
+        {
+            if ( std::abs( aIntersections( iIntersection ).second - aIntersections( iIntersection - 1 ).second ) > mIntersectionTolerance )
+            {
+                tUniqueIntersections( tNumberOfUniqueIntersections ).second  = aIntersections( iIntersection ).second;
+                tUniqueIntersections( tNumberOfUniqueIntersections++ ).first = aIntersections( iIntersection ).first;
+            }
+        }
+
+        // chop vector and return
+        tUniqueIntersections.resize( tNumberOfUniqueIntersections );
+
+        return tUniqueIntersections;
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    Matrix< DDRMat > Surface_Mesh::random_direction() const
+    {
+        // Random device for random number seeding
+        std::random_device tRD;
+
+        // Pseudo-random number generator (Mersenne Twister)
+        std::mt19937 tGen( tRD() );
+
+        // Define a uniform real distribution in the range [-1.0, 1.0)
+        std::uniform_real_distribution< double > tDist( -1.0, 1.0 );
+
+        uint tDim = this->get_spatial_dimension();
+
+        // Get a random number for each direction
+        Matrix< DDRMat > tDirection( tDim, 1 );
+        for ( uint iDim = 0; iDim < tDim; iDim++ )
+        {
+            tDirection( iDim ) = tDist( tGen );
+        }
+
+        // Normalize the direction
+        return tDirection / norm( tDirection );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+
+#if MORIS_HAVE_ARBORX
+    template< typename MemorySpace, typename ExecutionSpace >
+    arborx::QueryRays< MemorySpace > Surface_Mesh::build_arborx_ray_batch(
+            ExecutionSpace const &      aExecutionSpace,
+            Matrix< DDRMat >&           aOrigins,
+            Vector< Matrix< DDRMat > >& aDirections )
+    {
+        // Get the number of origins, directions, and the total number of rays
+        const uint tNumOrigins = aOrigins.n_cols();
+        uint       tNumRays    = 0;
+
+        Kokkos::View< uint*, MemorySpace > tRayOffsets( "ray_offsets", tNumOrigins );
+        auto                               tHostOffsets = Kokkos::create_mirror_view( tRayOffsets );
+
+        // Calculate the total number of rays and each origin's starting offset.
+        for ( uint iOrigin = 0; iOrigin < tNumOrigins; iOrigin++ )
+        {
+            tHostOffsets( iOrigin ) = tNumRays;
+            tNumRays += aDirections( iOrigin ).n_cols();
+        }
+
+        Kokkos::deep_copy( aExecutionSpace, tRayOffsets, tHostOffsets );
+
+        // Initialize the Kokkos View to store the rays
+        Kokkos::View< ArborX::Experimental::Ray*, MemorySpace > tRays( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:rays" ), tNumRays );
+
+        {    // Initialize the rays from the mapping result struct (preinitialized points and normals)
+            Kokkos::parallel_for(
+                    "initialize_ray_origins",
+                    Kokkos::RangePolicy< ExecutionSpace >( aExecutionSpace, 0, tNumOrigins ),
+                    KOKKOS_LAMBDA( size_t const iOrigin )    //
+                    {
+                        // Get the origin point for this group of rays
+                        const auto tOrigin = arborx::coordinate_to_arborx_point< ArborX::Point >( aOrigins.get_column( iOrigin ) );
+
+                        // Get the number of directions for this origin point
+                        const uint tNumDirections = aDirections( iOrigin ).n_cols();
+
+                        // Calculate the starting index for the rays
+                        const uint tPreviousSize = tRayOffsets( iOrigin );
+
+                        // Build a ray for every direction
+                        Kokkos::parallel_for(
+                                "initialize_ray_directions",
+                                Kokkos::RangePolicy< ExecutionSpace >( aExecutionSpace, 0, tNumDirections ),
+                                KOKKOS_LAMBDA( size_t const iDirection )    //
+                                {
+                                    size_t tIndex = tPreviousSize + iDirection;
+
+                                    tRays( tIndex ) = ArborX::Experimental::Ray{ tOrigin, arborx::coordinate_to_arborx_point< ArborX::Experimental::Vector >( aDirections( iOrigin ).get_column( iDirection ) ) };
+                                } );
+                    } );
+        }
+
+        return arborx::QueryRays< MemorySpace >{ tRays };
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    template< typename MemorySpace, typename ExecutionSpace >
+    arborx::QueryRays< MemorySpace > Surface_Mesh::build_arborx_ray_batch(
+            ExecutionSpace const & aExecutionSpace,
+            Matrix< DDRMat >&      aOrigins,
+            Matrix< DDRMat >&      aDirections )
+    {
+        // Get the number of origins, directions, and the total number of rays
+        uint const                                              tNumOrigins    = aOrigins.n_cols();
+        uint const                                              tNumDirections = aDirections.n_cols();
+        uint const                                              tNumRays       = tNumOrigins * tNumDirections;
+        Kokkos::View< ArborX::Experimental::Ray*, MemorySpace > tRays( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:rays" ), tNumRays );
+        Kokkos::View< moris_index*, MemorySpace >               tCellIndices( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:cell_indices" ), tNumRays );
+
+        // Initialize the rays from the mapping result struct (preinitialized points and normals)
+        Kokkos::parallel_for(
+                "initialize_ray_origins",
+                Kokkos::RangePolicy< ExecutionSpace >( aExecutionSpace, 0, tNumOrigins ),
+                KOKKOS_LAMBDA( size_t const iOrigin )    //
+                {
+                    // Get the origin point for this group of rays
+                    const auto tOrigin = arborx::coordinate_to_arborx_point< ArborX::Point >( aOrigins.get_column( iOrigin ) );
+
+                    // Build a ray for every direction
+                    Kokkos::parallel_for(
+                            "initialize_ray_directions",
+                            Kokkos::RangePolicy< ExecutionSpace >( aExecutionSpace, 0, tNumDirections ),
+                            KOKKOS_LAMBDA( size_t const iDirection )    //
+                            {
+                                const size_t tIndex = iOrigin * tNumDirections + iDirection;
+
+                                ArborX::Experimental::Ray tRay = ArborX::Experimental::Ray{ tOrigin, arborx::coordinate_to_arborx_point< ArborX::Experimental::Vector >( aDirections.get_column( iDirection ) ) };
+                                tRays( tIndex )                = tRay;
+                                tCellIndices( tIndex )         = 0;    // FIXME: Create new struct to remove this dummy cell index for the ray
+                            } );
+                } );
+
+        return arborx::QueryRays< MemorySpace >{ tRays };
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    Vector< uint > Surface_Mesh::preselect_with_arborx( const Matrix< DDRMat >& aPoint, const Matrix< DDRMat >& aDirection ) const
+    {
+        ExecutionSpace tExecutionSpace{};
+
+        // Dummy cell index for the ray
+        Kokkos::View< moris_index*, MemorySpace > tCellIndices( Kokkos::view_alloc( tExecutionSpace, Kokkos::WithoutInitializing, "view:cell_indices" ), 1 );
+        tCellIndices( 0 ) = 0;
+
+        // Build an ArborX ray from the origin and direction
+        Kokkos::View< ArborX::Experimental::Ray*, MemorySpace > tRay( Kokkos::view_alloc( tExecutionSpace, Kokkos::WithoutInitializing, "view:rays" ), 1 );
+        tRay( 0 ) = ArborX::Experimental::Ray{ arborx::coordinate_to_arborx_point< ArborX::Point >( aPoint ), arborx::coordinate_to_arborx_point< ArborX::Experimental::Vector >( aDirection ) };
+
+        // Build the query rays
+        arborx::QueryRays< MemorySpace > tQueryRays{ tRay };
+
+        // Initialize the results and offsets
+        Kokkos::View< arborx::QueryResult*, MemorySpace > tResults( "values", 0 );
+        Kokkos::View< int*, MemorySpace >                 tOffsets( "offsets", 0 );
+
+        // Query the BVH for the intersected facets
+        mBVH.query( tExecutionSpace, tQueryRays, arborx::RayIntersectionCallback< MemorySpace >{ tQueryRays }, tResults, tOffsets );
+
+        // Return the results as a vector of facet indices
+        Vector< uint > tFacetIndices( tResults.extent( 0 ) );
+        for ( size_t iIntersection = 0; iIntersection < tResults.extent( 0 ); ++iIntersection )
+        {
+            tFacetIndices( iIntersection ) = tResults( iIntersection ).mBoxIndex;
+        }
+
+        return tFacetIndices;
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    Vector< Vector< Vector< uint > > > Surface_Mesh::batch_preselect_with_arborx(
+            Matrix< DDRMat >&           aOrigins,
+            Vector< Matrix< DDRMat > >& aDirections ) const
+    {
+        ExecutionSpace tExecutionSpace{};
+
+        // Get the number of origins
+        const uint tNumOrigins = aOrigins.n_cols();
+
+        // Initialize the return vector
+        Vector< Vector< Vector< uint > > > tFacetIndices( tNumOrigins );
+
+        // Initialize the results and offsets
+        Kokkos::View< arborx::QueryResult*, MemorySpace > tResults( "values", 0 );
+        Kokkos::View< int*, MemorySpace >                 tOffsets( "offsets", 0 );
+
+        // Build the struct that holds the Arborx Ray information from the input matrices
+        arborx::QueryRays< MemorySpace > tQueryRays = this->build_arborx_ray_batch< MemorySpace >( tExecutionSpace, aOrigins, aDirections );
+
+        // Query the BVH for the intersected facets
+        mBVH.query( tExecutionSpace, tQueryRays, arborx::RayIntersectionCallback< MemorySpace >{ tQueryRays }, tResults, tOffsets );
+
+        if ( tResults.extent( 0 ) > 0 )
+        {
+            // Initialize counter to index the results
+            uint tOffsetIndex = 0;
+
+            // For every ray, get the intersected facets associated with each direction
+            for ( uint iOrigin = 0; iOrigin < tNumOrigins; iOrigin++ )
+            {
+                // Get the number of directions for this origin
+                const uint tNumDirections = aDirections( iOrigin ).n_cols();
+
+                // Initialize the return vector for this origin and a temporary vector to store intersection results for this ray
+                tFacetIndices( iOrigin ).resize( tNumDirections );
+
+                // Loop through the directions for this origin point
+                for ( uint iDirection = 0; iDirection < tNumDirections; iDirection++ )
+                {
+                    Vector< uint > tFacetIndicesForRay( tOffsets( tOffsetIndex + 1 ) - tOffsets( tOffsetIndex ) );
+
+                    // Loop through the results that correspond to this ray
+                    for ( moris_index iIntersection = tOffsets( tOffsetIndex ); iIntersection < tOffsets( tOffsetIndex + 1 ); iIntersection++ )
+                    {
+                        tFacetIndicesForRay( iIntersection - tOffsets( tOffsetIndex ) ) = tResults( iIntersection ).mBoxIndex;
+                    }
+
+                    // Add this result to the return
+                    tFacetIndices( iOrigin )( iDirection ) = tFacetIndicesForRay;
+
+                    // Increment the offset index
+                    tOffsetIndex++;
+                }
+            }
+        }
+
+        return tFacetIndices;
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    Vector< Vector< Vector< uint > > > Surface_Mesh::batch_preselect_with_arborx(
+            Matrix< DDRMat >& aOrigins,
+            Matrix< DDRMat >& aDirections ) const
+    {
+        ExecutionSpace tExecutionSpace{};
+
+        // Get the number of origins
+        const uint tNumOrigins    = aOrigins.n_cols();
+        const uint tNumDirections = aDirections.n_cols();
+
+        // Initialize the return vector
+        Vector< Vector< Vector< uint > > > tFacetIndices( tNumOrigins, Vector< Vector< uint > >( tNumDirections ) );
+
+        // Initialize the results and offsets for the ArborX query
+        Kokkos::View< arborx::QueryResult*, MemorySpace > tResults( "values", 0 );
+        Kokkos::View< int*, MemorySpace >                 tOffsets( "offsets", 0 );
+
+        // Build the struct that holds the Arborx Ray information from the input matrices
+        arborx::QueryRays< MemorySpace > tQueryRays = this->build_arborx_ray_batch< MemorySpace >( tExecutionSpace, aOrigins, aDirections );
+
+        // Query the BVH for the intersected facets
+        mBVH.query( tExecutionSpace, tQueryRays, arborx::RayIntersectionCallback< MemorySpace >{ tQueryRays }, tResults, tOffsets );
+
+        if ( tResults.extent( 0 ) > 0 )
+        {
+            // Initialize counter to index the results
+            uint tOffsetIndex = 0;
+
+            // For every ray, get the intersected facets associated with each direction
+            for ( uint iOrigin = 0; iOrigin < tNumOrigins; iOrigin++ )
+            {
+                // Loop through the directions for this origin point
+                for ( uint iDirection = 0; iDirection < tNumDirections; iDirection++ )
+                {
+                    Vector< uint > tFacetIndicesForRay( tOffsets( tOffsetIndex + 1 ) - tOffsets( tOffsetIndex ) );
+
+                    // Loop through the results that correspond to this ray
+                    for ( moris_index iIntersection = tOffsets( tOffsetIndex ); iIntersection < tOffsets( tOffsetIndex + 1 ); iIntersection++ )
+                    {
+                        tFacetIndicesForRay( iIntersection - tOffsets( tOffsetIndex ) ) = tResults( iIntersection ).mBoxIndex;
+                    }
+
+                    // Add this result to the return
+                    tFacetIndices( iOrigin )( iDirection ) = tFacetIndicesForRay;
+
+                    // Increment the offset index
+                    tOffsetIndex++;
+                }
+            }
+        }
+
+        return tFacetIndices;
+    }
+
+    void Surface_Mesh::construct_bvh()
+    {
+        // Create dummy pair for surface mesh
+        Vector< std::pair< moris_index, Surface_Mesh > > tSurfaceMesh = { std::pair< moris_index, Surface_Mesh >( { 0, *this } ) };
+
+        // Construct the ArborX boxes from this mesh
+        ExecutionSpace                    tExecutionSpace{};
+        arborx::QueryBoxes< MemorySpace > tQueryBoxes = arborx::construct_query_boxes< MemorySpace >( tExecutionSpace, tSurfaceMesh );
+
+        // Build the bounding volume hierarchy from the boxes
+        mBVH = ArborX::BVH< MemorySpace >( tExecutionSpace, tQueryBoxes );
+    }
+
+#endif
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    void Surface_Mesh::write_to_file( const std::string& aFilePath ) const
+    {
+        // Open file for writing
+        std::ofstream tFile;
+        tFile.open( aFilePath );
+
+        // Write vertices
+        for ( uint iVertex = 0; iVertex < this->get_number_of_vertices(); iVertex++ )
+        {
+            tFile << "v ";
+            for ( uint iDimension = 0; iDimension < this->get_spatial_dimension(); iDimension++ )
+            {
+                tFile << this->get_vertex_coordinates( iVertex )( iDimension ) << " ";
+            }
+            tFile << "\n";
+        }
+
+        for ( uint iFacet = 0; iFacet < this->get_number_of_facets(); iFacet++ )
+        {
+            tFile << "f ";
+            const Vector< moris_index > tVertexIndices = this->get_facets_vertex_indices( iFacet );
+            for ( uint iVertexIndex = 0; iVertexIndex < tVertexIndices.size(); iVertexIndex++ )
+            {
+                tFile << tVertexIndices( iVertexIndex ) + 1 << " ";
+            }
+            tFile << "\n";
+        }
+
+        // close file
+        tFile.close();
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    void Surface_Mesh::set_vertex_coordinates( const uint aVertexIndex, const Matrix< DDRMat >& aCoordinates )
+    {
+        mVertexCoordinates.set_column( aVertexIndex, aCoordinates );
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    void Surface_Mesh::refresh_derived_quantities()
+    {
         this->initialize_facet_normals();
         this->initialize_facet_measure();
         this->initialize_vertex_normals();
     }
 
-    moris_index Surface_Mesh::get_cluster_of_cell( moris_index aLocalCellIndex ) const
-    {
-        return mCellToClusterIndices( aLocalCellIndex );
-    }
+    // --------------------------------------------------------------------------------------------------------------
 
-    Vector< moris_index > Surface_Mesh::get_vertices_of_cell( moris_index aLocalCellIndex ) const
+    void Surface_Mesh::initialize_facet_normals()
     {
-        return mCellToVertexIndices( aLocalCellIndex );
-    }
+        auto const tNumFacets = static_cast< moris::size_t >( mFacetConnectivity.size() );
+        uint const tDim       = this->get_spatial_dimension();
 
-    Vector< moris_index > Surface_Mesh::get_cells_of_vertex( moris_index aLocalVertexIndex ) const
-    {
-        return mVertexToCellIndices( aLocalVertexIndex );
-    }
+        mFacetNormals.resize( tDim, tNumFacets );
 
-    uint Surface_Mesh::get_number_of_cells() const
-    {
-        return static_cast< uint >( mLocalToGlobalCellIndex.size() );
-    }
-
-    uint Surface_Mesh::get_number_of_vertices() const
-    {
-        return static_cast< uint >( mLocalToGlobalVertexIndex.size() );
-    }
-
-    uint Surface_Mesh::get_spatial_dimension() const
-    {
-        return mIGMesh->get_spatial_dim();
-    }
-
-    Matrix< DDRMat > Surface_Mesh::get_vertex_coordinates_of_cell( moris_index aLocalCellIndex ) const
-    {
-        Matrix< DDRMat >      tVertexCoordinates = this->get_vertex_coordinates();
-        Vector< moris_index > tVertexIndices     = this->get_vertices_of_cell( aLocalCellIndex );
-        size_t const          tDim               = tVertexCoordinates.n_rows();
-        size_t const          tNumVertices       = tVertexIndices.size();
-        Matrix< DDRMat >      tCellVertexCoordinates{ tDim, tNumVertices };
-        for ( moris::size_t i = 0; i < tNumVertices; i++ )
+        switch ( tDim )
         {
-            tCellVertexCoordinates.set_column( i, tVertexCoordinates.get_column( tVertexIndices( i ) ) );
-        }
-        return tCellVertexCoordinates;
-    }
-
-    Matrix< DDRMat > Surface_Mesh::get_vertex_normals_of_cell( moris_index aLocalCellIndex ) const
-    {
-        Matrix< DDRMat >      tVertexNormals = this->get_vertex_normals();
-        Vector< moris_index > tVertexIndices = this->get_vertices_of_cell( aLocalCellIndex );
-        size_t const          tDim           = tVertexNormals.n_rows();
-        size_t const          tNumVertices   = tVertexIndices.size();
-        Matrix< DDRMat >      tCellVertexNormals{ tDim, tNumVertices };
-        for ( moris::size_t i = 0; i < tNumVertices; i++ )
-        {
-            tCellVertexNormals.set_column( i, tVertexNormals.get_column( tVertexIndices( i ) ) );
-        }
-        return tCellVertexNormals;
-    }
-
-    Json Surface_Mesh::to_json() const
-    {
-        Json tMesh;
-
-        Json tVertexMap;
-        for ( moris::size_t i = 0; i < mLocalToGlobalVertexIndex.size(); i++ )
-        {
-            moris_index const tGlobalIndex = mLocalToGlobalVertexIndex( i );
-            moris_id const    tGlobalID    = mIGMesh->get_mtk_vertex( tGlobalIndex ).get_id();
-            tVertexMap.add( std::to_string( tGlobalID ), i );
-        }
-        tMesh.put_child( "vertex_map", tVertexMap );
-
-        Json             tCoordinatesJson;
-        Matrix< DDRMat > tCoords = get_vertex_coordinates();
-        for ( size_t iVertex = 0; iVertex < get_number_of_vertices(); iVertex++ )
-        {
-            Json tArray;
-            for ( size_t iDim = 0; iDim < tCoords.n_rows(); ++iDim )
+            case 2:
             {
-                Json tObj;
-                tObj.put( "", tCoords( iDim, iVertex ) );
-                tArray.push_back( { "", tObj } );
+                for ( moris::size_t iFacetIndex = 0; iFacetIndex < tNumFacets; iFacetIndex++ )
+                {
+                    Matrix< DDRMat > tNormal( 2, 1 );
+
+                    Matrix< DDRMat > tCoords = this->get_all_vertex_coordinates_of_facet( iFacetIndex );
+
+                    // { { tY2 - tY1  }, { tX1 - tX2 } }
+                    tNormal( 0 ) = tCoords( 1, 1 ) - tCoords( 1, 0 );
+                    tNormal( 1 ) = tCoords( 0, 0 ) - tCoords( 0, 1 );
+                    tNormal      = tNormal / norm( tNormal );
+
+                    mFacetNormals.set_column( iFacetIndex, tNormal );
+                }
+                break;
             }
-            tCoordinatesJson.put_child( std::to_string( iVertex ), tArray );
-        }
-        tMesh.put_child( "coordinates", tCoordinatesJson );
+            case 3:
+            {
+                for ( moris::size_t iFacetIndex = 0; iFacetIndex < tNumFacets; iFacetIndex++ )
+                {
+                    Matrix< DDRMat > tCoords = this->get_all_vertex_coordinates_of_facet( iFacetIndex );
 
-        Json tCellMap;
-        for ( moris::size_t i = 0; i < mLocalToGlobalCellIndex.size(); i++ )
-        {
-            moris_index const tGlobalIndex = mLocalToGlobalCellIndex( i );
-            moris_id const    tGlobalID    = mIGMesh->get_mtk_cell( tGlobalIndex ).get_id();
-            tCellMap.add( std::to_string( tGlobalID ), i );
-        }
-        tMesh.put_child( "cell_map", tCellMap );
+                    Matrix< DDRMat > tNormal = cross( tCoords.get_column( 1 ) - tCoords.get_column( 0 ), tCoords.get_column( 2 ) - tCoords.get_column( 0 ) );
+                    tNormal                  = tNormal / norm( tNormal );
 
-        Json tSideSetMap;
-        for ( auto const &tSideSet : mSideSets )
-        {
-            Json tObj;
-            tObj.put( "", tSideSet->get_set_name() );
-            tSideSetMap.push_back( { "", tObj } );
+                    mFacetNormals.set_column( iFacetIndex, tNormal );
+                }
+                break;
+            }
+            default:
+            {
+                MORIS_ERROR( false, "Surface Mesh facet normals only implemented for 2D (lines) or 3D (triangles) meshes" );
+            }
         }
-        tMesh.put_child( "side_sets", tSideSetMap );
-
-        return tMesh;
     }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    void Surface_Mesh::initialize_facet_measure()
+    {
+        // Compute facet measures using deformed vertex coordinates.
+        const uint tNumFacets = this->get_number_of_facets();
+        const uint tDim       = this->get_spatial_dimension();
+        mFacetMeasure.resize( tNumFacets, 1 );
+        for ( uint iF = 0; iF < tNumFacets; iF++ )
+        {
+            Matrix< DDRMat > tCoords = this->get_all_vertex_coordinates_of_facet( iF );
+            if ( tDim == 2 )
+            {
+                // 2D: length of line segment
+                mFacetMeasure( iF ) = norm( tCoords.get_column( 1 ) - tCoords.get_column( 0 ) );
+            }
+            else    // 3D
+            {
+                // 3D: area using cross product (for triangles/quads this is approximate)
+                Matrix< DDRMat > tEdge1 = tCoords.get_column( 1 ) - tCoords.get_column( 0 );
+                Matrix< DDRMat > tEdge2 = tCoords.get_column( 2 ) - tCoords.get_column( 0 );
+                Matrix< DDRMat > tCross( 3, 1 );
+                tCross( 0 )         = tEdge1( 1 ) * tEdge2( 2 ) - tEdge1( 2 ) * tEdge2( 1 );
+                tCross( 1 )         = tEdge1( 2 ) * tEdge2( 0 ) - tEdge1( 0 ) * tEdge2( 2 );
+                tCross( 2 )         = tEdge1( 0 ) * tEdge2( 1 ) - tEdge1( 1 ) * tEdge2( 0 );
+                mFacetMeasure( iF ) = 0.5 * norm( tCross );    // Triangle area
+                // For quads with 4 vertices, would need to sum two triangles
+            }
+        }
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    void Surface_Mesh::initialize_vertex_normals()
+    {
+        const uint tNumVertices = this->get_number_of_vertices();
+        const uint tDim         = this->get_spatial_dimension();
+        mVertexNormals.resize( tDim, tNumVertices );
+        Matrix< DDRMat > tNormal( tDim, 1 );
+        for ( uint iV = 0; iV < tNumVertices; iV++ )
+        {
+            const Vector< moris_index >& tVertexFacetNeighbors = this->get_vertexs_facet_indices( iV );
+            uint                         tNumConnectedFacets   = tVertexFacetNeighbors.size();
+            tNormal.fill( 0.0 );
+            // compute the normal as the weighted average of the facet normals of the neighboring cells
+            for ( uint iF = 0; iF < tNumConnectedFacets; iF++ )
+            {
+                const moris_index tFacetIndex = tVertexFacetNeighbors( iF );
+                // Use deformed facet measure and normals
+                tNormal += mFacetNormals.get_column( tFacetIndex ) * mFacetMeasure( tFacetIndex );
+            }
+            mVertexNormals.set_column( iV, tNormal / norm( tNormal ) );
+        }
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
 }    // namespace moris::mtk

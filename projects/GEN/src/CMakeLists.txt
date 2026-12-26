@@ -76,6 +76,9 @@ set(HEADERS
     PDV/cl_GEN_Intersection_Node_Bilinear.hpp
     PDV/cl_GEN_Intersection_Node_Surface_Mesh.hpp
     PDV/cl_GEN_Intersection_Node_Voxel.hpp
+    ADV/fn_GEN_Find_Cells_Containing_Points.hpp
+    PDV/cl_GEN_Floating_Node.hpp
+    PDV/cl_GEN_Floating_Node_Surface_Mesh.hpp
 )
 
 # Library sources.
@@ -134,6 +137,9 @@ set(LIB_SOURCES
     PDV/cl_GEN_Intersection_Node_Bilinear.cpp
     PDV/cl_GEN_Intersection_Node_Surface_Mesh.cpp
     PDV/cl_GEN_Intersection_Node_Voxel.cpp
+    ADV/fn_GEN_Find_Cells_Containing_Points.cpp
+    PDV/cl_GEN_Floating_Node.cpp
+    PDV/cl_GEN_Floating_Node_Surface_Mesh.cpp
 )
 
 # MORIS library dependencies.

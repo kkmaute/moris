@@ -134,8 +134,8 @@ namespace
                 : rule( mtk::Geometry_Type::QUAD, mtk::Interpolation_Type::LAGRANGE, mtk::Interpolation_Order::LINEAR, mtk::Interpolation_Type::LAGRANGE, mtk::Interpolation_Order::LINEAR )
                 , geometry( rule )
                 , previous_geometry( rule )
-                , current( 2, rule, &geometry, { MSI::Dof_Type::UX, MSI::Dof_Type::UY } )
-                , previous( 2, rule, &previous_geometry, { MSI::Dof_Type::UX, MSI::Dof_Type::UY } )
+                , current( 2, rule, &geometry, Vector< MSI::Dof_Type >{ MSI::Dof_Type::UX, MSI::Dof_Type::UY } )
+                , previous( 2, rule, &previous_geometry, Vector< MSI::Dof_Type >{ MSI::Dof_Type::UX, MSI::Dof_Type::UY } )
                 , manager( types, {}, {}, &set )
                 , previous_manager( types, {}, {}, &set )
         {
@@ -389,7 +389,7 @@ TEST_CASE( "Time DG mass retains linear-time restriction", "[FEM][TimeDG][IWG]" 
                 mtk::Interpolation_Order::LINEAR,
                 tOrder == mtk::Interpolation_Order::CONSTANT ? mtk::Interpolation_Type::CONSTANT : mtk::Interpolation_Type::LAGRANGE,
                 tOrder );
-        Field_Interpolator            tField( 2, tRule, &tFixture.geometry, { MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
+        Field_Interpolator            tField( 2, tRule, &tFixture.geometry, Vector< MSI::Dof_Type >{ MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
         tField.set_coeff( Matrix< DDRMat >( 4 * tField.get_number_of_time_bases(), 2, 0.01 ) );
         tFixture.manager.mFI = { &tField };
         tFixture.manager.set_space_time( { { 0.23 }, { -0.31 }, { -1.0 } } );

@@ -25,6 +25,7 @@ namespace moris::gen
             , mDiscretizationLowerBound( aParameterList.get< real >( "discretization_lower_bound" ) )
             , mDiscretizationUpperBound( aParameterList.get< real >( "discretization_upper_bound" ) )
             , mUseMultilinearInterpolation( aParameterList.get< bool >( "use_multilinear_interpolation" ) )
+            , mDelaunay( aParameterList.get< bool >( "delaunay" ) )
     {
     }
 
@@ -111,7 +112,7 @@ namespace moris::gen
     //--------------------------------------------------------------------------------------------------------------
 
     real Design_Field::get_field_value(
-            uint                    aNodeIndex,
+            const uint              aNodeIndex,
             const Matrix< DDRMat >& aCoordinates ) const
     {
         if ( mNodeManager->is_background_node( aNodeIndex ) )

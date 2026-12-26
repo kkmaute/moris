@@ -78,6 +78,8 @@ option(MORIS_HAVE_LBFGS "Build MORIS with support for LBFGS." ON)
 
 option(MORIS_HAVE_ARBORX "Build MORIS with support for ArborX." ON)
 
+option(MORIS_HAVE_GEOMPACK "Build MORIS with support for Geompack Delaunay subdivision." OFF)
+
 option(MORIS_USE_TESTS "Compile unit tests." ON)
 
 option(MORIS_USE_PERF_TESTS " Build the performance tests" OFF)

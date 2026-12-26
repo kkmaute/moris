@@ -601,7 +601,7 @@ namespace moris
         aParameterLists.set( "print_phase_table", true );
 
         // outer frame
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::USER_DEFINED ) );
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::USER_DEFINED );
         aParameterLists.set( "field_function_name", "Box_2D3D" );
         aParameterLists.set( "number_of_refinements", 1, 0 );
         aParameterLists.set( "refinement_mesh_index", 0, 1 );
@@ -609,7 +609,7 @@ namespace moris
         aParameterLists.set( "name", "Box" );
 
         // initialize fins as swiss cheese geometry
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::USER_DEFINED ) );
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::USER_DEFINED );
         aParameterLists.set( "field_function_name", "Hole_Pattern_2D3D" );
         aParameterLists.set( "name", "Level_Set_Field" );
         aParameterLists.set( "number_of_refinements", 1, 0 );

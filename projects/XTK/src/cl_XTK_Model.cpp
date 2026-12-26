@@ -174,7 +174,7 @@ namespace moris::xtk
         mEnrichment         = nullptr;
         mGhostStabilization = nullptr;
         mEnrichedInterpMesh = Vector< Enriched_Interpolation_Mesh * >( 0, nullptr );
-        mEnrichedIntegMesh  = Vector< Enriched_Integration_Mesh  *>( 0, nullptr );
+        mEnrichedIntegMesh  = Vector< Enriched_Integration_Mesh * >( 0, nullptr );
         mConvertedToTet10s  = false;
     }
 
@@ -341,7 +341,7 @@ namespace moris::xtk
 
             this->perform_unenrichment( tUnenrichedBsplineMeshIndices );
 
-        } // end: enrichment
+        }    // end: enrichment
 
         if ( mParameterList.get< bool >( "identify_hanging_nodes" ) )
         {
@@ -642,12 +642,17 @@ namespace moris::xtk
         {
             MORIS_ERROR( 0, "Invalid decomposition_type provided. Recognized Options: Conformal and Non-conformal" );
         }
-
         if ( tSpatialDimension == 2 )
         {
             if ( tBGCellTopo == mtk::Geometry_Type::QUAD && tConformal )
             {
+#ifdef MORIS_HAVE_GEOMPACK
+
+                Vector< enum Subdivision_Method > tMethods = { Subdivision_Method::NC_REGULAR_SUBDIVISION_QUAD4, Subdivision_Method::C_DELAUNAY_QUAD4, Subdivision_Method::C_TRI3 };
+#else
                 Vector< enum Subdivision_Method > tMethods = { Subdivision_Method::NC_REGULAR_SUBDIVISION_QUAD4, Subdivision_Method::C_TRI3 };
+
+#endif
                 tSubdivisionMethods.append( tMethods );
             }
             else if ( tBGCellTopo == mtk::Geometry_Type::QUAD && !tConformal )
@@ -656,11 +661,16 @@ namespace moris::xtk
                 tSubdivisionMethods.append( tMethods );
             }
         }
+
         else if ( tSpatialDimension == 3 )
         {
             if ( tBGCellTopo == mtk::Geometry_Type::HEX && tConformal )
             {
+#ifdef MORIS_HAVE_GEOMPACK
+                Vector< enum Subdivision_Method > tMethods = { Subdivision_Method::NC_REGULAR_SUBDIVISION_HEX8, Subdivision_Method::C_DELAUNAY_HEX8, Subdivision_Method::C_HIERARCHY_TET4 };
+#else
                 Vector< enum Subdivision_Method > tMethods = { Subdivision_Method::NC_REGULAR_SUBDIVISION_HEX8, Subdivision_Method::C_HIERARCHY_TET4 };
+#endif
                 tSubdivisionMethods.append( tMethods );
             }
             else if ( tBGCellTopo == mtk::Geometry_Type::HEX && !tConformal )
@@ -1410,7 +1420,7 @@ namespace moris::xtk
         // if there is any elements in the matrix
         if ( aUnenrichedBsplineMeshIndices.numel() )
         {
-            Tracer tTracer( "XTK",  "Unenrichment" );
+            Tracer tTracer( "XTK", "Unenrichment" );
 
             // set the mesh indices
             mEnrichedInterpMesh( 0 )->set_unenriched_mesh_indices( aUnenrichedBsplineMeshIndices );

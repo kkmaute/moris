@@ -28,13 +28,10 @@ namespace moris::sdf
 
         const moris_index mIndex;
 
-        bool mIsTransformed = false;
-
         //-------------------------------------------------------------------------------
 
-        Matrix< DDRMat > mNodeCoords;
+        Matrix< DDRMat > mNodeCoords;    // can be changed through coordinate transformations in raycasts and design iterations
 
-        const Matrix< DDRMat > mOriginalNodeCoords;
         //-------------------------------------------------------------------------------
 
       public:
@@ -46,7 +43,7 @@ namespace moris::sdf
 
         //-------------------------------------------------------------------------------
 
-        ~Facet_Vertex() override{};
+        ~Facet_Vertex() override {};
 
         //-------------------------------------------------------------------------------
         // Special SDF functions
@@ -59,47 +56,64 @@ namespace moris::sdf
         //-------------------------------------------------------------------------------
 
         void
-        scale_node_coords( const Vector< real >& aScaling )
-        {
-            for ( uint iAxis = 0; iAxis < mNodeCoords.numel(); iAxis++ )
-            {
-                mNodeCoords( iAxis ) *= aScaling( iAxis );
-            }
-            mIsTransformed = true;
-        }
+        scale_node_coords( const Vector< real >& aScaling );
+
 
         //-------------------------------------------------------------------------------
 
+        /**
+         * Sets the coordinates of this node from a vector.
+         *
+         * @param aCoordinates new coordinates to be set to
+         */
         void
-        shift_node_coords( const Vector< real >& aShift )
-        {
-            for ( uint iAxis = 0; iAxis < mNodeCoords.numel(); iAxis++ )
-            {
-                mNodeCoords( iAxis ) += aShift( iAxis );
-            }
-            mIsTransformed = true;
-        }
+        set_node_coords( const Vector< real >& aCoordinates );
 
         //-------------------------------------------------------------------------------
 
+        /**
+         * Sets the coordinates of this node from a matrix.
+         *
+         * @param aCoordinates new coordinates to be set to
+         */
+        void
+        set_node_coords( const Matrix< DDRMat >& aCoordinates );
+
+        //-------------------------------------------------------------------------------
+
+        /**
+         * Sets the coordinate of this node along aDimension.
+         *
+         * @param aCoordinate new coordinates to be set to
+         * @param aDimension spatial dimension of the coordinate to be set
+         */
+        void
+        set_node_coord( const real aCoordinate, uint aDimension );
+
+
+        //-------------------------------------------------------------------------------
+
+        /**
+         * Shifts only the node coordinates. Used for raycasts and coordinate transformations
+         *
+         * @param aShift Perturbation applied to the coordinates. size of mNodeCoords
+         */
+        void shift_node_coords_from_current( const moris::Vector< real >& aShift );
+
+        //-------------------------------------------------------------------------------
+
+        /**
+         * Sets the coordinates of the node back to the coordinates at the start of the design iteration
+         *
+         */
         void
         reset_node_coords();
 
         //-------------------------------------------------------------------------------
 
-        void
-        reset_transformed_flag()
-        {
-            mIsTransformed = false;
-        }
+        Matrix< DDRMat > const &
+        get_coords_reference() const;
 
-        //-------------------------------------------------------------------------------
-
-        bool
-        is_transformed()
-        {
-            return mIsTransformed;
-        }
 
         //-------------------------------------------------------------------------------
         // MTK API functions
@@ -111,6 +125,11 @@ namespace moris::sdf
             MORIS_ASSERT( aAxis <= mNodeCoords.numel(), "SDF_Facet_Vertex::get_coord() - Provided axis of %u exceeds the dimension of the vertex.", aAxis );
             return mNodeCoords( aAxis );
         }
+
+        //-------------------------------------------------------------------------------
+
+        Matrix< DDRMat >
+        get_coords() const override;
 
         //-------------------------------------------------------------------------------
 

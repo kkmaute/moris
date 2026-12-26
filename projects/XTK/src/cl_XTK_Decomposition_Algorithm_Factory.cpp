@@ -15,13 +15,17 @@
 #include "cl_XTK_Octree_Interface.hpp"
 #include "cl_XTK_Elevate_Order_Interface.hpp"
 
+#ifdef MORIS_HAVE_GEOMPACK
+#include "cl_XTK_Delaunay_Subdivision_Interface.hpp"
+#endif
+
 namespace moris::xtk
 {
     // free function
     std::shared_ptr< xtk::Decomposition_Algorithm >
     create_decomposition_algorithm(
             enum Subdivision_Method aSubdivisionMethod,
-            moris::Parameter_List&   aParameterList )
+            moris::Parameter_List&  aParameterList )
     {
         switch ( aSubdivisionMethod )
         {
@@ -32,6 +36,16 @@ namespace moris::xtk
             case Subdivision_Method::NC_REGULAR_SUBDIVISION_HEX8:
                 return std::make_shared< xtk::Regular_Subdivision_Interface >( aParameterList, mtk::CellTopology::HEX8 );
                 break;
+
+#ifdef MORIS_HAVE_GEOMPACK
+            case Subdivision_Method::C_DELAUNAY_QUAD4:
+                return std::make_shared< xtk::Delaunay_Subdivision_Interface >( aParameterList, mtk::CellTopology::QUAD4 );
+                break;
+
+            case Subdivision_Method::C_DELAUNAY_HEX8:
+                return std::make_shared< xtk::Delaunay_Subdivision_Interface >( aParameterList, mtk::CellTopology::HEX8 );
+                break;
+#endif
 
             case Subdivision_Method::C_TRI3:
                 return std::make_shared< xtk::Node_Hierarchy_Interface >( aParameterList );
@@ -69,4 +83,4 @@ namespace moris::xtk
                 break;
         }
     }
-}
+}    // namespace moris::xtk

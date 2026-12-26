@@ -156,6 +156,14 @@ option is absent. The ``moris::gperftools`` target propagates headers, allocatio
 compiler flags, and the combined ``tcmalloc_and_profiler`` library. Its finder
 and wrapper are installed so downstream consumers can rediscover the dependency.
 
+``MORIS_HAVE_GEOMPACK=ON`` enables XTK's Delaunay subdivision support (default
+``OFF``). Set ``GEOPK_DIR`` or ``GEOPK_PATH`` in the environment to the Geompack
+installation prefix or library directory, or set ``GEOPK_LIBRARIES`` directly.
+Discovery accepts ``geompack3.gcc``, ``geompack3``, and ``geompack`` library names.
+The ``moris::geompack`` target carries ``MORIS_HAVE_GEOMPACK`` and its library/runtime
+requirements to XTK and installed consumers. Enabling support requires the library;
+its finder and wrapper are installed for downstream dependency discovery.
+
 Unit tests always retain one-process coverage when
 ``MORIS_HAVE_PARALLEL_TESTS=OFF``. Enabling it restores each module's established
 process counts, including HMR's 12-process case. Tests declare their processor

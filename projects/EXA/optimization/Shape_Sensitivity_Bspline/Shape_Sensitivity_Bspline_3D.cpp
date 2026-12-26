@@ -8,6 +8,7 @@
  *
  */
 
+#include "paths.hpp"
 #include <string>
 #include <iostream>
 #include "moris_typedefs.hpp"
@@ -32,8 +33,7 @@
 // case 4: var: 0-8 + b-spline  |  var: na
 // case 5: na                   |  var: 0-8  + b-spline
 // case 6: var: 0-8 + b-spline  |  var: 9-15 + b-spline
-
-extern uint tGeoModel;
+extern std::shared_ptr< moris::Vector< std::string > > tGeometrySetup;
 
 // Standalone inputs use their local filename; EXA supplies the target path.
 #ifndef MORIS_EXAMPLE_INPUT_LIBRARY
@@ -49,11 +49,44 @@ namespace moris
 
     std::string tMeshSets = "HMR_dummy_n_p0,HMR_dummy_c_p0";
 
+    // Analytic function for surface mesh
+    Vector< real > SM_Perturbation( const Matrix< DDRMat >& aFacetVertexCoordinates,
+            const Vector< real >&                           aADVs )
+    {
+        // ADV only affects x coordinates
+        return { aADVs( 0 ), 0.0, 0.0 };
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    void SM_Perturbation_Sensitivity( const Matrix< DDRMat >& aFacetVertexCoordinates,
+            const Vector< real >&                             aADVs,
+            Matrix< DDRMat >&                                 aSensitivity )
+    {
+        // Sensitivity of the coordinate perturbation by the ADV
+        aSensitivity = { { 1.0 }, { 0.0 }, { 0.0 } };
+    }
+
+    Vector< real >
+    Facet_Vertex_Factor( const Matrix< DDRMat >& aCoordinates )
+    {
+        // Select the upper vertex near x = 0.2 using its original coordinates.
+        // GEN's scaling callback receives coordinates, not a vertex index.
+        if ( aCoordinates( 0 ) < 0.3 && aCoordinates( 2 ) > 0.0 )
+        {
+            return { 0.5, 1.0, 1.0 };
+        }
+        else
+        {
+            return { 1.2, 1.2, 1.2 };
+        }
+    }
+
     // Constant function for properties
     void
-    Func_Const( moris::Matrix< moris::DDRMat >&            aPropMatrix,
+    Func_Const( moris::Matrix< moris::DDRMat >&       aPropMatrix,
             Vector< moris::Matrix< moris::DDRMat > >& aParameters,
-            moris::fem::Field_Interpolator_Manager*        aFIManager )
+            moris::fem::Field_Interpolator_Manager*   aFIManager )
     {
         aPropMatrix = aParameters( 0 );
     }
@@ -140,9 +173,9 @@ namespace moris
 
     void
     Func_Traction_U(
-            moris::Matrix< moris::DDRMat >&                aPropMatrix,
+            moris::Matrix< moris::DDRMat >&           aPropMatrix,
             Vector< moris::Matrix< moris::DDRMat > >& aParameters,
-            moris::fem::Field_Interpolator_Manager*        aFIManager )
+            moris::fem::Field_Interpolator_Manager*   aFIManager )
     {
         if ( aFIManager->get_IG_geometry_interpolator()->valx()( 1 ) < 0.2 )
         {
@@ -205,58 +238,114 @@ namespace moris
     GENParameterList( Module_Parameter_Lists& aParameterLists )
     {
         aParameterLists.set( "IQI_types", "IQIBulkStrainEnergy", "IQIBulkVolume" );
-        aParameterLists.set( "output_mesh_file", "gen_shape_sensitivities_3D.exo" );
+        aParameterLists.set( "output_mesh_file", "gen_shape_sensitivities.exo" );
 
         // Geometry parameter lists
 
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::PLANE ) );
-        aParameterLists.set( "center_y", -1.0 );
-        aParameterLists.set( "center_z", -1.0 );
-        aParameterLists.set( "normal_x", 1.0 );
-        aParameterLists.set( "normal_y", 0.0 );
-        aParameterLists.set( "normal_z", 0.0 );
-        switch ( tGeoModel )
+        // Create geometries based on the keys in tGeometrySetup
+        for ( const auto& tGeom : *tGeometrySetup )
         {
-            case 0:
-            case 2:
-                aParameterLists.set( "center_x", 0.0, 0.2, 1.0 );
-                break;
-            case 1:
-            case 4:
-                aParameterLists.set( "center_x", 0.2 );
-                break;
-            case 3:
-            case 5:
-                aParameterLists.set( "center_x", 0.2 );
-                aParameterLists.set( "discretization_mesh_index", 0 );
-                break;
-            default:
-                MORIS_ERROR( false, "geometric model not implemented in test case" );
-        }
+            // Get which geometry to create
+            size_t      tNamePos = tGeom.find( "-" );
+            std::string tName    = tGeom.substr( 0, tNamePos );
 
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::PLANE ) );
-        aParameterLists.set( "center_y", -1.0 );
-        aParameterLists.set( "center_z", -1.0 );
-        aParameterLists.set( "normal_x", 0.707106781 );
-        aParameterLists.set( "normal_y", 0.707106781 );
-        aParameterLists.set( "normal_z", 0.0 );
-        switch ( tGeoModel )
-        {
-            case 0:
-            case 3:
-                aParameterLists.set( "center_x", 0.65 );
-                break;
-            case 1:
-            case 2:
-                aParameterLists.set( "center_x", 0.0, 0.65, 1.0 );
-                break;
-            case 4:
-            case 5:
-                aParameterLists.set( "center_x", 0.65 );
-                aParameterLists.set( "discretization_mesh_index", 0 );
-                break;
-            default:
-                MORIS_ERROR( false, "geometric model not implemented in test case" );
+            // Get the ADV dependency type
+            size_t      tADVPos = tGeom.find( "-", tNamePos + 1 );
+            std::string tADV    = tGeom.substr( tNamePos + 1, tADVPos - tNamePos - 1 );
+
+            // Get the delaunay type
+            std::string tDelaunay = tGeom.substr( tADVPos + 1, tGeom.size() - tADVPos - 1 );
+
+            if ( tName == "VL" )    // make vertical line geometry
+            {
+                aParameterLists( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::LINE );
+                aParameterLists.set( "center_y", -1.0 );
+                aParameterLists.set( "normal_x", 1.0 );
+                aParameterLists.set( "normal_y", 0.0 );
+
+                // Set the ADV dependency
+                if ( tADV == "A" )
+                {
+                    aParameterLists.set( "center_x", 0.0, 0.65, 1.0 );
+                }
+                else if ( tADV == "D" )
+                {
+                    aParameterLists.set( "center_x", 0.65 );
+                    aParameterLists.set( "discretization_mesh_index", 0 );
+                }
+            }
+            else if ( tName == "OL" )    // make oblique line geometry
+            {
+                aParameterLists( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::LINE );
+                aParameterLists.set( "center_y", -0.52 );
+                aParameterLists.set( "normal_x", -.707106781 );
+                aParameterLists.set( "normal_y", -.707106781 );
+
+                // Set the ADV dependency
+                if ( tADV == "A" )
+                {
+                    aParameterLists.set( "center_x", 0.0, 0.65, 1.0 );
+                }
+                else if ( tADV == "D" )
+                {
+                    aParameterLists.set( "center_x", 0.65 );
+                    aParameterLists.set( "discretization_mesh_index", 0 );
+                }
+            }
+            else if ( tName == "SM" )    // make surface mesh geometry
+            {
+                aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_surface_mesh_geometry_parameter_list() );
+                aParameterLists.set( "file_path", moris::get_base_moris_dir() + "projects/GEN/test/data/tetra.obj" );
+                aParameterLists.set( "offset", -0.8, -0.8, -1.0 );
+                aParameterLists.set( "name", "SM1" );
+
+                // Set the ADV dependency
+                if ( tADV == "A" )
+                {
+                    aParameterLists.insert( "x_pos", Design_Variable( -1.0, 0.0, 1.0 ) );
+                    aParameterLists.set( "field_function_name", "SM_Perturbation" );
+                    aParameterLists.set( "sensitivity_function_name", "SM_Perturbation_Sensitivity" );
+                }
+                else if ( tADV == "D" )
+                {
+                    aParameterLists.set( "discretization_mesh_index", 0 );
+                    aParameterLists.set( "discretization_factor_function_name", "Facet_Vertex_Factor" );
+                }
+            }
+            else if ( tName == "SM2" )    // make surface mesh geometry
+            {
+                aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_surface_mesh_geometry_parameter_list() );
+                aParameterLists.set( "file_path", moris::get_base_moris_dir() + "projects/GEN/test/data/tetra.obj" );
+                aParameterLists.set( "offset", -.8, -1.1, -0.5 );
+                aParameterLists.set( "name", "SM2" );
+
+                // Set the ADV dependency
+                if ( tADV == "A" )
+                {
+                    aParameterLists.insert( "x_pos", Design_Variable( -1.0, 0.0, 1.0 ) );
+                    aParameterLists.set( "field_function_name", "SM_Perturbation" );
+                    aParameterLists.set( "sensitivity_function_name", "SM_Perturbation_Sensitivity" );
+                }
+                else if ( tADV == "D" )
+                {
+                    aParameterLists.set( "discretization_mesh_index", 0 );
+                    aParameterLists.set( "discretization_factor_function_name", "Facet_Vertex_Factor" );
+                }
+            }
+            else
+            {
+                MORIS_ERROR( false, "Geometry model not implemented in test case, available keys are VL, OL, and SM - provided key is %s", tName.c_str() );
+            }
+
+            // Set delaunay if needed
+            if ( tDelaunay == "D" )
+            {
+                aParameterLists.set( "delaunay", true );
+            }
+            else
+            {
+                aParameterLists.set( "delaunay", false );
+            }
         }
     }
 
@@ -311,7 +400,7 @@ namespace moris
         // create parameter list for constitutive model 1
         aParameterLists( FEM::CONSTITUTIVE_MODELS ).add_parameter_list();
         aParameterLists.set( "constitutive_name", "CMStrucLinIso1" );
-        aParameterLists.set( "constitutive_type",  fem::Constitutive_Type::STRUC_LIN_ISO ) ;
+        aParameterLists.set( "constitutive_type", fem::Constitutive_Type::STRUC_LIN_ISO );
         aParameterLists.set( "dof_dependencies", std::pair< std::string, std::string >( "UX,UY,UZ", "Displacement" ) );
         aParameterLists.set( "properties", "PropYoungs,YoungsModulus;PropPoisson,PoissonRatio" );
 
@@ -320,7 +409,7 @@ namespace moris
         // create parameter list for stabilization parameter 1
         aParameterLists( FEM::STABILIZATION ).add_parameter_list();
         aParameterLists.set( "stabilization_name", "SPNitscheTemp" );
-        aParameterLists.set( "stabilization_type",  fem::Stabilization_Type::DIRICHLET_NITSCHE ) ;
+        aParameterLists.set( "stabilization_type", fem::Stabilization_Type::DIRICHLET_NITSCHE );
         aParameterLists.set( "function_parameters", "100.0" );
         aParameterLists.set( "leader_properties", "PropYoungs,Material" );
 
@@ -328,7 +417,7 @@ namespace moris
         // create parameter list for IWG 1
         aParameterLists( FEM::IWG ).add_parameter_list();
         aParameterLists.set( "IWG_name", "IWGBulkU_1" );
-        aParameterLists.set( "IWG_type",  fem::IWG_Type::STRUC_LINEAR_BULK ) ;
+        aParameterLists.set( "IWG_type", fem::IWG_Type::STRUC_LINEAR_BULK );
         aParameterLists.set( "dof_residual", "UX,UY,UZ" );
         aParameterLists.set( "leader_dof_dependencies", "UX,UY,UZ" );
         aParameterLists.set( "leader_constitutive_models", "CMStrucLinIso1,ElastLinIso" );
@@ -337,7 +426,7 @@ namespace moris
         // create parameter list for IWG 2
         aParameterLists( FEM::IWG ).add_parameter_list();
         aParameterLists.set( "IWG_name", "IWGDirichletU" );
-        aParameterLists.set( "IWG_type",  fem::IWG_Type::STRUC_LINEAR_DIRICHLET_SYMMETRIC_NITSCHE ) ;
+        aParameterLists.set( "IWG_type", fem::IWG_Type::STRUC_LINEAR_DIRICHLET_SYMMETRIC_NITSCHE );
         aParameterLists.set( "dof_residual", "UX,UY,UZ" );
         aParameterLists.set( "leader_dof_dependencies", "UX,UY,UZ" );
         aParameterLists.set( "leader_properties", "PropDirichletU,Dirichlet" );
@@ -348,7 +437,7 @@ namespace moris
         // create parameter list for IWG 3
         aParameterLists( FEM::IWG ).add_parameter_list();
         aParameterLists.set( "IWG_name", "IWGTraction" );
-        aParameterLists.set( "IWG_type",  fem::IWG_Type::STRUC_LINEAR_NEUMANN ) ;
+        aParameterLists.set( "IWG_type", fem::IWG_Type::STRUC_LINEAR_NEUMANN );
         aParameterLists.set( "dof_residual", "UX,UY,UZ" );
         aParameterLists.set( "leader_dof_dependencies", "UX,UY,UZ" );
         aParameterLists.set( "leader_properties", "PropTraction,Traction" );
@@ -358,7 +447,7 @@ namespace moris
         // create parameter list for IQI 4
         aParameterLists( FEM::IQI ).add_parameter_list();
         aParameterLists.set( "IQI_name", "IQIDispX" );
-        aParameterLists.set( "IQI_type",  fem::IQI_Type::DOF ) ;
+        aParameterLists.set( "IQI_type", fem::IQI_Type::DOF );
         aParameterLists.set( "dof_quantity", "UX,UY,UZ" );
         aParameterLists.set( "leader_dof_dependencies", "UX,UY,UZ" );
         aParameterLists.set( "vectorial_field_index", 0 );
@@ -366,7 +455,7 @@ namespace moris
 
         aParameterLists( FEM::IQI ).add_parameter_list();
         aParameterLists.set( "IQI_name", "IQIDispY" );
-        aParameterLists.set( "IQI_type",  fem::IQI_Type::DOF ) ;
+        aParameterLists.set( "IQI_type", fem::IQI_Type::DOF );
         aParameterLists.set( "dof_quantity", "UX,UY,UZ" );
         aParameterLists.set( "leader_dof_dependencies", "UX,UY,UZ" );
         aParameterLists.set( "vectorial_field_index", 1 );
@@ -374,7 +463,7 @@ namespace moris
 
         aParameterLists( FEM::IQI ).add_parameter_list();
         aParameterLists.set( "IQI_name", "IQIDispZ" );
-        aParameterLists.set( "IQI_type",  fem::IQI_Type::DOF ) ;
+        aParameterLists.set( "IQI_type", fem::IQI_Type::DOF );
         aParameterLists.set( "dof_quantity", "UX,UY,UZ" );
         aParameterLists.set( "leader_dof_dependencies", "UX,UY,UZ" );
         aParameterLists.set( "vectorial_field_index", 2 );
@@ -383,7 +472,7 @@ namespace moris
         // create parameter list for IQI 4
         aParameterLists( FEM::IQI ).add_parameter_list();
         aParameterLists.set( "IQI_name", "IQIBulkStrainEnergy" );
-        aParameterLists.set( "IQI_type",  fem::IQI_Type::STRAIN_ENERGY ) ;
+        aParameterLists.set( "IQI_type", fem::IQI_Type::STRAIN_ENERGY );
         aParameterLists.set( "leader_dof_dependencies", "UX,UY,UZ" );
         aParameterLists.set( "leader_constitutive_models", "CMStrucLinIso1,Elast" );
         aParameterLists.set( "mesh_set_names", tMeshSets );
@@ -391,7 +480,7 @@ namespace moris
         // create parameter list for IQI 4
         aParameterLists( FEM::IQI ).add_parameter_list();
         aParameterLists.set( "IQI_name", "IQIBulkVolume" );
-        aParameterLists.set( "IQI_type",  fem::IQI_Type::VOLUME ) ;
+        aParameterLists.set( "IQI_type", fem::IQI_Type::VOLUME );
         aParameterLists.set( "leader_properties", "PropDensity,Density" );
         aParameterLists.set( "mesh_set_names", tMeshSets );
 
@@ -427,7 +516,7 @@ namespace moris
         aParameterLists.set( "TSA_Output_Indices", "0" );
         aParameterLists.set( "TSA_Output_Criteria", "Output_Criterion" );
 
-        aParameterLists( SOL::PRECONDITIONERS ).add_parameter_list(  sol::PreconditionerType::NONE );
+        aParameterLists( SOL::PRECONDITIONERS ).add_parameter_list( sol::PreconditionerType::NONE );
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -443,7 +532,7 @@ namespace moris
     VISParameterList( Module_Parameter_Lists& aParameterLists )
     {
         aParameterLists.set( "File_Name", std::pair< std::string, std::string >( "./", "shape_sensitivities_3D.exo" ) );
-        aParameterLists.set( "Mesh_Type",  vis::VIS_Mesh_Type::STANDARD ) ;
+        aParameterLists.set( "Mesh_Type", vis::VIS_Mesh_Type::STANDARD );
         aParameterLists.set( "Set_Names", tMeshSets );
         aParameterLists.set( "Field_Names", "UX,UY,UZ" );
         aParameterLists.set( "Field_Type", "NODAL,NODAL,NODAL" );

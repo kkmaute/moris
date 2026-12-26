@@ -203,6 +203,11 @@ set(HEADERS
     stk_impl/cl_MTK_Side_Cluster_STK.hpp
     stk_impl/cl_MTK_Vertex_Interpolation_STK.hpp
     stk_impl/cl_MTK_Vertex_STK.hpp
+    fn_MTK_Param_Assert.hpp
+    contact/fn_MTK_Gather_Surface_Mesh_Arrays.hpp
+    mesh/cl_MTK_Integration_Surface_Mesh.hpp
+    mesh/fn_MTK_Load_External_Surface_Mesh.hpp
+    mesh/fn_MTK_Integration_Surface_Mesh_Factory.hpp
 )
 
 # mtk Library
@@ -283,15 +288,19 @@ set(LIB_SOURCES
     stk_impl/cl_MTK_Mesh_Core_STK.cpp
     stk_impl/cl_MTK_Side_Cluster_STK.cpp
     stk_impl/cl_MTK_Vertex_Interpolation_STK.cpp
+    contact/fn_MTK_Gather_Surface_Mesh_Arrays.cpp
+    mesh/cl_MTK_Integration_Surface_Mesh.cpp
+    mesh/fn_MTK_Load_External_Surface_Mesh.cpp
+    mesh/fn_MTK_Integration_Surface_Mesh_Factory.cpp
 )
 
 # if ArborX is used, add the respective files to the lists
 if(MORIS_HAVE_ARBORX)
     list(APPEND LIB_SOURCES contact/cl_MTK_QuadraturePointMapper_Ray_ArborX.cpp
-         contact/cl_MTK_QuadraturePointMapper_Ray_ArborX_Details.cpp
+         contact/fn_MTK_QuadraturePointMapper_Ray_ArborX_Details.cpp
     )
     list(APPEND HEADERS contact/cl_MTK_QuadraturePointMapper_Ray_ArborX.hpp
-         contact/cl_MTK_QuadraturePointMapper_Ray_ArborX_Details.hpp
+         contact/fn_MTK_QuadraturePointMapper_Ray_ArborX_Details.hpp
     )
 endif()
 

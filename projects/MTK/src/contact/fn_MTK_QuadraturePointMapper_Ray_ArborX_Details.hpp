@@ -4,14 +4,15 @@
  *
  * ------------------------------------------------------------------------------------
  *
- * cl_MTK_QuadraturePointMapper_Ray_ArborX_Details.hpp
+ * fn_MTK_QuadraturePointMapper_Ray_ArborX_Details.hpp
  *
  */
+#if MORIS_HAVE_ARBORX
+
 #pragma once
 #include "moris_typedefs.hpp"
 #include "cl_Vector.hpp"
 #include "cl_MTK_MappingResult.hpp"
-#include "cl_MTK_Surface_Mesh.hpp"
 
 #include <ArborX.hpp>
 #include <ArborX_Box.hpp>
@@ -20,7 +21,6 @@
 #include <decl/Kokkos_Declare_SERIAL.hpp>
 #include <sys/types.h>
 #include <unordered_map>
-#include <utility>
 
 using moris::moris_index;
 
@@ -37,13 +37,19 @@ namespace moris::mtk::arborx
     using cell_locator_map = index_map< index_map< moris::Vector< moris_index > > >;
 
     /**
-     * @brief Converts a moris::Matrix< moris::DDRMat > to an ArborX::Point or ArborX::Vector.
-     * @tparam T The type of the ArborX object to be returned (Point or Vector)
-     * @param aMatrix The matrix to be converted (either 3x1 or 2x1)
-     * @return The converted ArborX object
+     * @brief Lightweight container holding the arrays produced by gather_surface_mesh_arrays
+     * for one surface mesh. Used to perform global raytracing against assembled arrays.
      */
-    template< typename T >
-    T coordinate_to_arborx_point( moris::Matrix< moris::DDRMat > const &aMatrix );
+    struct GatheredSurfaceMesh
+    {
+        moris_index                  mMeshIndex = -1;
+        Vector< Matrix< IndexMat > > mGlobalCells;                  // cell -> compacted vertex indices
+        Matrix< IndexMat >           mGlobalCellIds;                // original global cell ids
+        Matrix< IndexMat >           mGlobalCellOwners;             // owning proc for each cell
+        Matrix< IndexMat >           mGlobalVertexIds;              // original global vertex ids for compacted coords
+        Matrix< DDRMat >             mGlobalVertexCoords;           // (d x n) coords
+        Matrix< DDRMat >             mGlobalVertexDisplacements;    // (d x n) displacements
+    };
 
     template< typename MemorySpace >
     struct QueryBoxes
@@ -52,14 +58,13 @@ namespace moris::mtk::arborx
                 Kokkos::View< ArborX::Box *, MemorySpace > aBoxes,
                 Kokkos::View< moris_index *, MemorySpace > aMeshIndices,
                 Kokkos::View< moris_index *, MemorySpace > aCellIndices )
-                : mBoxes( std::move( aBoxes ) )
-                , mMeshIndices( std::move( aMeshIndices ) )
-                , mCellIndices( std::move( aCellIndices ) )
+                : mBoxes( aBoxes )
+                , mMeshIndices( aMeshIndices )
+                , mCellIndices( aCellIndices )
         {
         }
-        [[nodiscard]] KOKKOS_FUNCTION
-                std::size_t
-                size() const
+        KOKKOS_FUNCTION
+        [[nodiscard]] std::size_t size() const
         {
             return mBoxes.extent( 0 );
         }
@@ -78,15 +83,14 @@ namespace moris::mtk::arborx
     struct QueryRays
     {
         explicit QueryRays( Kokkos::View< ArborX::Experimental::Ray *, MemorySpace > aRays,
-                Kokkos::View< moris_index *, MemorySpace >                           aCellIndices )
-                : mRays( std::move( aRays ) )
-                , mCellIndices( std::move( aCellIndices ) )
+                Kokkos::View< moris_index *, MemorySpace >                           aCellIndices = {} )
+                : mRays( aRays )
+                , mCellIndices( aCellIndices )
         {
         }
 
-        [[nodiscard]] KOKKOS_FUNCTION
-                std::size_t
-                size() const
+        KOKKOS_FUNCTION
+        [[nodiscard]] std::size_t size() const
         {
             return mRays.extent( 0 );
         }
@@ -107,8 +111,9 @@ namespace moris::mtk::arborx
         moris_index mBoxIndex;
     };
 
+
     template< typename MemorySpace >
-    struct IntersectionCallback
+    struct RayIntersectionCallback
     {
         template< typename Predicate, typename OutputFunctor >
         KOKKOS_FUNCTION void operator()( Predicate const &predicate, int const primitive_index, OutputFunctor const &out ) const
@@ -118,31 +123,18 @@ namespace moris::mtk::arborx
             //            uint const tBoxMeshIndex   = mQueryBoxes.mMeshIndices( primitive_index );
             //            uint const tRayCellIndex   = mQueryRays.mCellIndices( predicate_index );
 
-            /**
-             * since ArborX treats Rays as directional objects (i.e. they can only hit on the positive side of the normal), the rays are doubled. The first ray is the original ray and the second ray is the negative ray.
-             * Therefore, the indices 0 and 1 both belong to the first point, 2 and 3 to the second point and so on...
-             * Since the detailed check if and where the ray actually intersects the box does not depend on the direction, we are only interested in the index of the point, not the direction (i.e. which of the two rays hit).
-             *
-             * The index of the ray is the index of the predicate with the direction in either positive (p) or negative (n) direction.
-             *   index:    0   1   2   3   4   5   6   7   8   9
-             *   rays:     0p  0n  1p  1n  2p  2n  3p  3n  4p  4n
-             *   points:   0   0   1   1   2   2   3   3   4   4
-             *
-             *  The point index can therefore be easily calculated from the ray index by dividing by 2 and rounding down (which happens automatically in C++!).
-             */
-            moris_index const tPointIndex = predicate_index / 2;
+            moris_index const tPointIndex = predicate_index;
             //            std::cout << "Intersection found between ray " << predicate_index << " (" << tRayCellIndex << ") and box " << primitive_index << " (" << tBocCellIndex << " on mesh " << tBoxMeshIndex << ")" << std::endl;
             out( QueryResult{ tPointIndex, primitive_index } );
         }
-        QueryBoxes< MemorySpace > mQueryBoxes;    // TODO @ff: Not used. Remove?
-        QueryRays< MemorySpace >  mQueryRays;
+        QueryRays< MemorySpace > mQueryRays;
     };
 
     template< typename MemorySpace, typename ExecutionSpace >
-    QueryBoxes< MemorySpace > construct_query_boxes( ExecutionSpace const &aExecutionSpace, moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes );
+    QueryBoxes< MemorySpace > construct_query_boxes( ExecutionSpace const &aExecutionSpace, Vector< std::pair< moris_index, Surface_Mesh > > const &aTargetSurfaceMeshes );
 
     template< typename MemorySpace, typename ExecutionSpace >
-    QueryRays< MemorySpace > construct_query_rays( ExecutionSpace const &iRay, moris::mtk::MappingResult const &aMappingResult );
+    QueryRays< MemorySpace > construct_query_rays( ExecutionSpace const &iRay, MappingResult const &aMappingResult );
 
     //    /**
     //     * @brief To be able to use the tuple as a key in the unordered_map, we need to define a hash function for it.
@@ -161,11 +153,23 @@ namespace moris::mtk::arborx
     //        }
     //    };
 
-    //    std::unordered_map< cell_locator_tuple, moris::Vector< moris_index >, cell_locator_hash >
+    //    std::unordered_map< cell_locator_tuple, Vector< moris_index >, cell_locator_hash >
     cell_locator_map
     map_rays_to_boxes(
-            moris::mtk::MappingResult const                                           &aMappingResult,
-            moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes );
+            MappingResult const                                                &aMappingResult,
+            Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes );
+
+    // // Overload that accepts pre-gathered global arrays for target meshes.
+    // cell_locator_map
+    // map_rays_to_boxes(
+    //         MappingResult const                 &aMappingResult,
+    //         Vector< GatheredSurfaceMesh > const &aGatheredTargetMeshes );
+
+    // Overload that accepts pre-gathered global arrays for target meshes.
+    cell_locator_map
+    map_rays_to_boxes(
+            moris::mtk::MappingResult const            &aMappingResult,
+            moris::Vector< GatheredSurfaceMesh > const &aGatheredTargetMeshes );
 
 }    // namespace moris::mtk::arborx
 
@@ -210,3 +214,5 @@ namespace ArborX
         }
     };
 }    // namespace ArborX
+
+#endif    // MORIS_HAVE_ARBORX

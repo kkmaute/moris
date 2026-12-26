@@ -3,11 +3,19 @@
 //
 
 #include "cl_MTK_Ray_Line_Intersection.hpp"
-#include "cl_Matrix.hpp"
-#include "fn_norm.hpp"
-
+#include "armadillo"
+#include "cl_MTK_Space_Interpolator.hpp"
+#include "cl_MTK_Side_Set.hpp"
+#include "cl_MTK_Interpolation_Rule.hpp"
+#include "cl_MTK_QuadraturePointMapper.hpp"
+#include "cl_MTK_QuadraturePointMapper_Ray.hpp"
+#include "cl_Logger.hpp"
+#include <chrono>
+#include <cstdio>
+#include "fn_MTK_Param_Assert.hpp"
 namespace moris::mtk
 {
+    // NOT NEEDED ANYMORE
     /**
      * @brief Implementation according to https://stackoverflow.com/a/2932601
      */
@@ -68,9 +76,245 @@ namespace moris::mtk
         mHasIntersection = false;
     }
 
+
+    void Ray_Line_Intersection::perform_nonlinear_raytracing(
+            Space_Interpolator&     tGeomSpaceInterpolator,
+            Space_Interpolator&     tFieldSpaceInterpolator,
+            Matrix< DDRMat >&       mOrigin,
+            Matrix< DDRMat >&       mDirection,
+            const Matrix< DDRMat >& tTargetLocalCoordinates )
+    {
+        // Newton solve for ray/line intersection in nonlinearly deformed configuration.
+        uint             tSpaceDim = mOrigin.n_rows();
+        Matrix< DDRMat > tSolRay( tSpaceDim, 1, 0.0 );
+        Matrix< DDRMat > tSolRayPrev( tSpaceDim, 1, 1.0 );
+        real             tRayResRefNorm   = 0.0;
+        bool             tNewtonConverged = false;
+        // Matrix< DDRMat > tTargetParamPoint( tSpaceDim - 1, 1, 0.0 );
+        Matrix< DDRMat > tJacRayInv;
+        const real       tRayResRefNormTol    = 1e-10;
+        const real       tStagnationNormTol   = 1e-12;
+        const real       tStagnationAcceptTol = 1e-6;
+        const uint       tMaxNewtonSteps      = 100;
+
+
+        for ( uint inew = 0; inew < tMaxNewtonSteps; inew++ )
+        {
+            Matrix< DDRMat > tJacRay( tSpaceDim, tSpaceDim );
+            if ( tSpaceDim == 2 )
+            {
+                // tSolRay( 0 ) = std::min( 1.0, std::max( -1.0, tSolRay( 0 ) ) );
+                tSolRay( 1 ) = std::min( 1.0, std::max( -1.0, tSolRay( 1 ) ) );    // tSolRay = (s,eta)
+
+                Matrix< DDRMat > tTargetEtagp = { { tSolRay( 1 ) } };
+
+                if ( tTargetEtagp.n_rows() == 2 )
+                {
+                    assert_param_in_bounds_box( tTargetEtagp, "Ray_Line_Intersection::perform_nonlinear_2D_postclamp (box)" );
+                }
+                else if ( tTargetEtagp.n_rows() == 3 )
+                {
+                    assert_param_in_bounds_simplex( tTargetEtagp, "Ray_Line_Intersection::perform_nonlinear_2D_postclamp (simplex)" );
+                }
+
+
+                // Build a Lagrange interpolator along the target local coordinates on the side
+                Interpolation_Rule tFacetInterpRule(
+                        Geometry_Type::LINE,
+                        Interpolation_Type::LAGRANGE,
+                        Interpolation_Order::LINEAR,
+                        Interpolation_Type::UNDEFINED,
+                        Interpolation_Order::UNDEFINED );
+                Space_Interpolator tFacetInterpolator( tFacetInterpRule );
+
+                // tTargetLocalCoordinates has rows = nodes, cols = parametric dims; transpose to (dim x nNodes)
+                Matrix< DDRMat > tTargetLocalCoordsTrans = trans( tTargetLocalCoordinates );
+
+                tFacetInterpolator.set_space_param_coeff( tTargetLocalCoordsTrans );
+                tFacetInterpolator.set_space( tTargetEtagp );
+
+                // Evaluate shape functions and interpolate the parametric coordinate along the side
+                Matrix< DDRMat > tTargetNRsgp = trans( tFacetInterpolator.NXi() );
+                Matrix< DDRMat > tTargetRsgp  = tTargetLocalCoordsTrans * tTargetNRsgp;
+                tGeomSpaceInterpolator.set_space( tTargetRsgp );
+                tFieldSpaceInterpolator.set_space( tTargetRsgp );
+
+                // Get geometry and displacements for Target quadrature point
+                const Matrix< DDRMat >& tTargetYgp      = tGeomSpaceInterpolator.valx();
+                const Matrix< DDRMat >& tTargetdNYgpdrs = tGeomSpaceInterpolator.dNdXi();
+                const Matrix< DDRMat >& tTargetVgp      = tFieldSpaceInterpolator.valx();
+
+                // Chain rule for derivatives
+                Matrix< DDRMat > tTargetdNrsdeta = trans( tFacetInterpolator.dNdXi() );
+                Matrix< DDRMat > tTargetdrsdeta  = tTargetLocalCoordsTrans * tTargetdNrsdeta;
+
+                // Derivatives with respect to r,s
+                Matrix< DDRMat > tTargetdYgpdrs = tTargetdNYgpdrs * tGeomSpaceInterpolator.get_space_coeff();
+                Matrix< DDRMat > tTargetdVgpdrs = tTargetdNYgpdrs * tFieldSpaceInterpolator.get_space_coeff();
+                // Chain rule: dY/dxi = [dY/dr, dY/ds] * dxi/dxi_hat
+                Matrix< DDRMat > tTargetdYgpdeta = tTargetdYgpdrs * tTargetdrsdeta;
+                Matrix< DDRMat > tTargetdVgpdeta = tTargetdVgpdrs * tTargetdrsdeta;
+
+                // Compute the residual
+                Matrix< DDRMat > tResRay = mOrigin - trans( tTargetYgp ) + tSolRay( 0 ) * mDirection - trans( tTargetVgp );
+
+                real tResRayNorm = norm( tResRay );
+                if ( inew == 0 ) tRayResRefNorm = tResRayNorm;
+
+                // Compute jacobian and its inverse
+                tJacRay( { 0, tSpaceDim - 1 }, { 0, 0 } )             = mDirection.matrix_data();
+                tJacRay( { 0, tSpaceDim - 1 }, { 1, tSpaceDim - 1 } ) = -tTargetdVgpdeta - tTargetdYgpdeta;
+                if ( std::abs( det( tJacRay ) ) < MORIS_REAL_EPS ) break;
+                tJacRayInv = inv( tJacRay );
+
+                const real tConvThresh = std::max( tRayResRefNormTol * tRayResRefNorm, tRayResRefNormTol );
+                if ( tResRayNorm < tConvThresh )
+                {
+                    tNewtonConverged = true;
+                    break;
+                }
+
+                if ( norm( tSolRay - tSolRayPrev ) < tStagnationNormTol )
+                {
+                    if ( tResRayNorm < tStagnationAcceptTol )
+                    {
+                        tNewtonConverged = true;
+                    }
+                    break;
+                }
+                tSolRayPrev = tSolRay;
+                tSolRay -= tJacRayInv * tResRay;
+            }
+            else if ( tSpaceDim == 3 )
+            {
+
+                real tEta  = tSolRay( 1 );
+                real tZeta = tSolRay( 2 );
+
+                // Project onto the triangular simplex:
+                // eta >= 0, zeta >= 0, eta + zeta <= 1
+                tEta  = std::max( 0.0, tEta );
+                tZeta = std::max( 0.0, tZeta );
+
+                if ( tEta + tZeta > 1.0 )
+                {
+                    real tSum = tEta + tZeta;
+                    tEta /= tSum;
+                    tZeta /= tSum;
+                }
+
+                tSolRay( 1 )                  = tEta;
+                tSolRay( 2 )                  = tZeta;
+                Matrix< DDRMat > tTargetEtagp = { { tSolRay( 1 ) }, { tSolRay( 2 ) } };    // eta and zeta
+                assert_param_in_bounds_simplex( tTargetEtagp, "Ray_Line_Intersection::perform_nonlinear_3D_postclamp" );
+
+
+                // Build a Lagrange interpolator along the target local coordinates on the side
+                Interpolation_Rule tTriangleInterpRule(
+                        Geometry_Type::TRI,
+                        Interpolation_Type::LAGRANGE,
+                        Interpolation_Order::LINEAR,
+                        Interpolation_Type::UNDEFINED,
+                        Interpolation_Order::UNDEFINED );
+                Space_Interpolator tTriangleInterpolator( tTriangleInterpRule );
+
+                // tTargetLocalCoordinates has rows = nodes, cols = parametric dims; transpose to (dim x nNodes)
+                Matrix< DDRMat > tTargetLocalCoordsTrans = trans( tTargetLocalCoordinates );
+                tTriangleInterpolator.set_space_param_coeff( tTargetLocalCoordsTrans );
+                tTriangleInterpolator.set_space( tTargetEtagp );
+
+                // Evaluate shape functions and interpolate the parametric coordinate along the side
+                Matrix< DDRMat > tTargetNRsgp = trans( tTriangleInterpolator.NXi() );
+                Matrix< DDRMat > tTargetRsgp  = tTargetLocalCoordsTrans * tTargetNRsgp;
+                tGeomSpaceInterpolator.set_space( tTargetRsgp );
+                tFieldSpaceInterpolator.set_space( tTargetRsgp );
+
+                // Get geometry and displacements for Target quadrature point
+                const Matrix< DDRMat >& tTargetYgp      = tGeomSpaceInterpolator.valx();
+                const Matrix< DDRMat >& tTargetdNYgpdrs = tGeomSpaceInterpolator.dNdXi();
+                const Matrix< DDRMat >& tTargetVgp      = tFieldSpaceInterpolator.valx();
+
+                // Chain rule for derivatives
+                Matrix< DDRMat > tTargetdNrsdeta = trans( tTriangleInterpolator.dNdXi() );
+                Matrix< DDRMat > tTargetdrsdeta  = tTargetLocalCoordsTrans * tTargetdNrsdeta;
+
+                // Derivatives with respect to r,s
+                Matrix< DDRMat > tTargetdYgpdrs = tTargetdNYgpdrs * tGeomSpaceInterpolator.get_space_coeff();
+                Matrix< DDRMat > tTargetdVgpdrs = tTargetdNYgpdrs * tFieldSpaceInterpolator.get_space_coeff();
+                // Chain rule: dY/dxi = [dY/dr, dY/ds] * dxi/dxi_hat
+
+                Matrix< DDRMat > tTargetdYgpdeta = trans( tTargetdYgpdrs ) * tTargetdrsdeta;
+                Matrix< DDRMat > tTargetdVgpdeta = trans( tTargetdVgpdrs ) * tTargetdrsdeta;
+
+                // Compute the residual
+                Matrix< DDRMat > tResRay = mOrigin - trans( tTargetYgp ) + tSolRay( 0 ) * mDirection - trans( tTargetVgp );
+
+                // DEBUG OUTPUT
+                // PRINT( tTargetdVgpdeta );
+                // PRINT( tTargetdYgpdeta );
+                // PRINT( tTargetVgp );
+                // PRINT( tTargetYgp );
+                // PRINT( tResRay );
+                real tResRayNorm = norm( tResRay );
+                if ( inew == 0 ) tRayResRefNorm = tResRayNorm;
+                // Compute jacobian and its inverse
+
+                tJacRay( { 0, tSpaceDim - 1 }, { 0, 0 } )             = mDirection.matrix_data();
+                tJacRay( { 0, tSpaceDim - 1 }, { 1, tSpaceDim - 1 } ) = -tTargetdVgpdeta - tTargetdYgpdeta;
+                if ( std::abs( det( tJacRay ) ) < MORIS_REAL_EPS ) break;
+                tJacRayInv = inv( tJacRay );
+
+                const real tConvThresh = std::max( tRayResRefNormTol * tRayResRefNorm, tRayResRefNormTol );
+                if ( tResRayNorm < tConvThresh )
+                {
+                    tNewtonConverged = true;
+                    break;
+                }
+
+                if ( norm( tSolRay - tSolRayPrev ) < tStagnationNormTol )
+                {
+                    if ( tResRayNorm < tStagnationAcceptTol )
+                    {
+                        tNewtonConverged = true;
+                    }
+                    break;
+                }
+                tSolRayPrev = tSolRay;
+                tSolRay -= tJacRayInv * tResRay;
+            }
+        }
+
+        // Check if Newton converged
+        if ( !tNewtonConverged )
+        {
+            // return a point with eta set to -2.0
+            // mParametricCoordinate.fill( -2.0 );
+            mHasIntersection = false;
+        }
+        else
+        {
+            // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+            mHasIntersection   = true;
+            mRayDirectionParam = tSolRay( 0 ) * mDirection;
+            // Store signed scalar ray length (same convention as linear raytrace).
+            mSignedRayLength      = norm( mRayDirectionParam ) * ( tSolRay( 0 ) > 0.0 ? 1.0 : -1.0 );
+            mParametricCoordinate = tSolRay( { 1, tSpaceDim - 1 }, { 0, 0 } );
+
+            if ( tSpaceDim == 3 )
+            {
+                assert_param_in_bounds_simplex( mParametricCoordinate, "Ray_Line_Intersection::perform_nonlinear_3D_final" );
+            }
+            else
+            {
+                assert_param_in_bounds_box( mParametricCoordinate, "Ray_Line_Intersection::perform_nonlinear_2D_final" );
+            }
+        }
+    }
+
+
     Matrix< DDRMat > Ray_Line_Intersection::get_intersection_parametric() const
     {
-        return Matrix< DDRMat >( { { mParametricCoordinate } } );
+        return mParametricCoordinate;
     }
 
     real Ray_Line_Intersection::get_signed_ray_length() const

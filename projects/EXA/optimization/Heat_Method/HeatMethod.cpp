@@ -473,7 +473,7 @@ namespace moris
         aParameterLists.set( "time_offset", 10.0 );
 
         // Levelset geometry
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::USER_DEFINED ) );
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::USER_DEFINED );
         aParameterLists.set( "name", "ADVfield" );
         aParameterLists.set( "field_function_name", "Inclusion" );
 

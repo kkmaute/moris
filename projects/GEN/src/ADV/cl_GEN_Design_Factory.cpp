@@ -182,7 +182,24 @@ namespace moris::gen
                         }
                         else if ( tGeometryType == "surface_mesh" )
                         {
-                            mGeometries( tGeometryIndex++ ) = std::make_shared< Surface_Mesh_Geometry >( Surface_Mesh_Parameters( iParameterList ) );
+                            // Loop over parameters to create ADVs
+                            Vector< ADV > tADVs;
+                            for ( const auto& iParameter : iParameterList )
+                            {
+                                // Determine if parameter is design variable
+                                if ( iParameter.get_parameter().index() == variant_index< Design_Variable >() )
+                                {
+                                    // Get design variable from parameter list
+                                    tADVs.push_back( aADVManager.create_adv( iParameterList.get< Design_Variable >( iParameter.get_name() ) ) );
+                                }
+                            }
+
+                            mGeometries( tGeometryIndex++ ) = std::make_shared< Surface_Mesh_Geometry >(
+                                    Surface_Mesh_Parameters( iParameterList ),
+                                    aNodeManager,
+                                    tADVs,
+                                    aADVManager,
+                                    aLibrary );
                             tSomethingHasBeenBuilt = true;
                         }
                         else

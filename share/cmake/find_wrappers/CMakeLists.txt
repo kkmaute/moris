@@ -22,6 +22,7 @@ set(MORIS_FIND_WRAPPERS
     suitesparse_new.cmake
     superlu_new.cmake
     viennacl_new.cmake
+    geompack_new.cmake
 )
 
 install(FILES ${MORIS_FIND_WRAPPERS} DESTINATION ${CONFIG_INSTALL_DIR}/find_wrappers)

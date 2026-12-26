@@ -55,22 +55,22 @@ namespace moris::gen
             mtk::Interpolation_Mesh* tMesh = create_simple_mesh( 2, 2 );
 
             // Circle
-            Submodule_Parameter_Lists tFieldParameterLists( "FIELDS" );
-            tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::CIRCLE ) );
+            Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
+            tFieldParameterLists.add_parameter_list( gen::Field_Type::CIRCLE );
             tFieldParameterLists.set( "center_x", -0.25 );
             tFieldParameterLists.set( "center_y", 0.0 );
             tFieldParameterLists.set( "radius", 0.7499999999 );
             tFieldParameterLists.set( "discretization_mesh_index", 0 );
 
             // Plane 1
-            tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::LINE ) );
+            tFieldParameterLists.add_parameter_list( gen::Field_Type::LINE );
             tFieldParameterLists.set( "center_x", 0.25, 0.25, 0.25 );
             tFieldParameterLists.set( "center_y", 0.0, 0.0, 0.0 );
             tFieldParameterLists.set( "normal_x", 1.0, 1.0, 1.0 );
             tFieldParameterLists.set( "normal_y", 0.0, 0.0, 0.0 );
 
             // Plane 2
-            tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::LINE ) );
+            tFieldParameterLists.add_parameter_list( gen::Field_Type::LINE );
             tFieldParameterLists.set( "center_x", 1.0 );
             tFieldParameterLists.set( "center_y", 0.0 );
             tFieldParameterLists.set( "normal_x", 1.0 );
@@ -78,8 +78,8 @@ namespace moris::gen
 
             // Create geometry engine
             Geometry_Engine_Parameters tGeometryEngineParameters;
-            ADV_Manager tADVManager;
-            Design_Factory tDesignFactory( tFieldParameterLists, tADVManager );
+            ADV_Manager                tADVManager;
+            Design_Factory             tDesignFactory( tFieldParameterLists, tADVManager );
             tGeometryEngineParameters.mADVManager = tADVManager;
             tGeometryEngineParameters.mGeometries = tDesignFactory.get_geometries();
             Geometry_Engine_Test tGeometryEngine( tMesh, tGeometryEngineParameters );
@@ -194,10 +194,11 @@ namespace moris::gen
                             CHECK( tGeometryEngine.queued_intersection_first_parent_on_interface() == tFirstParentOnInterface );
                             CHECK( tGeometryEngine.queued_intersection_second_parent_on_interface() == tSecondParentOnInterface );
 
-                            // See if local coordinate is a number
-                            real tLocalCoordinate = tGeometryEngine.get_queued_intersection_local_coordinate();
-                            if ( not std::isnan( tLocalCoordinate ) )
+                            // Intersection only valid if one parent not on interface
+                            if ( not( tFirstParentOnInterface and tSecondParentOnInterface ) )
                             {
+                                real tLocalCoordinate = tGeometryEngine.get_queued_intersection_local_coordinate();
+
                                 // Check local coordinate; note reference values are for radius of exactly 0.75; thus higher margin needed
                                 CHECK( tLocalCoordinate == Approx( tIntersectionLocalCoordinates( tIntersectionCount ) ).margin( 1e-9 ) );
 
@@ -217,7 +218,7 @@ namespace moris::gen
                     }
 
                     // Check with solution
-                    bool tIsIntersected = tGeometryEngine.is_intersected( tGeometryIndex, tSignedNodeIndices, tNodeCoordinates );
+                    bool tIsIntersected = tGeometryEngine.is_intersected( tGeometryIndex, tSignedNodeIndices );
                     CHECK( tIsIntersected == tIsElementIntersected( tGeometryIndex )( tElementIndex ) );
                 }
 
@@ -306,7 +307,7 @@ namespace moris::gen
 
             // Test that the new intersections have been added to the PDV host manager, but ONLY for the circle
             Vector< Matrix< DDRMat > > tPDVValues( 0 );
-            Vector< Vector< bool > >     tIsActive( 0 );
+            Vector< Vector< bool > >   tIsActive( 0 );
             tPDVHostManager->get_ig_pdv_value(
                     { { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28 } },
                     { PDV_Type::X_COORDINATE, PDV_Type::Y_COORDINATE },
@@ -388,8 +389,14 @@ namespace moris::gen
                         tHostADVSensitivities,
                         tIntersectionSensitivities( iNodeIndex - 9 ),
                         1E8, );
-                CHECK_EQUAL(
-                        tNodeManager.get_coordinate_determining_adv_ids_from_derived_node( iNodeIndex ),
+
+                // A chain-rule factor must propagate through both parents of nested intersections.
+                Matrix< DDRMat > tFactor = { { 2.0, 0.3 }, { -0.4, 1.5 } };
+                Matrix< DDRMat > tScaledSensitivities;
+                tNodeManager.append_dcoordinate_dadv_from_derived_node( iNodeIndex, tScaledSensitivities, tFactor );
+                Matrix< DDRMat > tExpectedScaledSensitivities = tFactor * tHostADVSensitivities;
+                CHECK_EQUAL( tScaledSensitivities, tExpectedScaledSensitivities, 1E8, );
+                CHECK_EQUAL( tNodeManager.get_coordinate_determining_adv_ids_from_derived_node( iNodeIndex ),
                         tIntersectionIDs( iNodeIndex - 9 ), );
             }
 
@@ -496,10 +503,12 @@ namespace moris::gen
                             CHECK( tGeometryEngine.queued_intersection_first_parent_on_interface() == tFirstParentOnInterface );
                             CHECK( tGeometryEngine.queued_intersection_second_parent_on_interface() == tSecondParentOnInterface );
 
-                            // See if local coordinate is a number
-                            real tLocalCoordinate = tGeometryEngine.get_queued_intersection_local_coordinate();
-                            if ( not std::isnan( tLocalCoordinate ) )
+                            // Local coordinate only valid if one parent node not on interface
+                            if ( not( tFirstParentOnInterface and tSecondParentOnInterface ) )
                             {
+                                // Get the local coordinate
+                                real tLocalCoordinate = tGeometryEngine.get_queued_intersection_local_coordinate();
+
                                 // Check local coordinate
                                 CHECK( tLocalCoordinate == Approx( tIntersectionLocalCoordinates( tIntersectionCount ) ) );
 
@@ -519,7 +528,7 @@ namespace moris::gen
                     }
 
                     // Check with solution
-                    CHECK( tGeometryEngine.is_intersected( tGeometryIndex, tSignedNodeIndices, tNodeCoordinates ) == tIsElementIntersected( tGeometryIndex )( tElementIndex ) );
+                    CHECK( tGeometryEngine.is_intersected( tGeometryIndex, tSignedNodeIndices ) == tIsElementIntersected( tGeometryIndex )( tElementIndex ) );
                 }
 
                 // Advance geometry index
@@ -553,8 +562,8 @@ namespace moris::gen
             mtk::Interpolation_Mesh* tMesh = create_simple_mesh( 2, 2 );
 
             // Set up circle
-            Submodule_Parameter_Lists tFieldParameterLists( "FIELDS" );
-        tFieldParameterLists.add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::CIRCLE ) );
+            Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
+            tFieldParameterLists.add_parameter_list( gen::Field_Type::CIRCLE );
             tFieldParameterLists.set( "center_x", -0.25 );
             tFieldParameterLists.set( "center_y", 0.0 );
             tFieldParameterLists.set( "radius", 0.7499999999 );
@@ -563,8 +572,8 @@ namespace moris::gen
 
             // Create geometry engine
             Geometry_Engine_Parameters tGeometryEngineParameters;
-            ADV_Manager tADVManager;
-            Design_Factory tDesignFactory( tFieldParameterLists, tADVManager );
+            ADV_Manager                tADVManager;
+            Design_Factory             tDesignFactory( tFieldParameterLists, tADVManager );
             tGeometryEngineParameters.mGeometries = tDesignFactory.get_geometries();
             Geometry_Engine_Test tGeometryEngine( tMesh, tGeometryEngineParameters );
 
@@ -655,7 +664,7 @@ namespace moris::gen
 
                         // Finite difference sensitivities by queueing dummy nodes
                         Matrix< DDRMat > tFDSensitivities( tHostADVSensitivities.n_rows(), tHostADVSensitivities.n_cols(), 0.0 );
-                        Vector< real > tADVs = tGeometryEngine.get_advs();
+                        Vector< real >   tADVs = tGeometryEngine.get_advs();
                         for ( uint iADVIndex = 0; iADVIndex < tADVIDs.size(); iADVIndex++ )
                         {
                             // Get ADV ID
@@ -717,8 +726,8 @@ namespace moris::gen
             CHECK( tGeometryEngine.get_geometric_region( 0, 16, { {} } ) == Geometric_Region::INTERFACE );
 
             // Get full element info for element 0
-            Matrix< IndexMat >       tSignedNodeIndices = tMesh->get_nodes_connected_to_element_loc_inds( 0 );
-            Matrix< DDUMat >         tNodeIndices( 4, 1 );
+            Matrix< IndexMat >         tSignedNodeIndices = tMesh->get_nodes_connected_to_element_loc_inds( 0 );
+            Matrix< DDUMat >           tNodeIndices( 4, 1 );
             Vector< Matrix< DDRMat > > tNodeCoordinates( 4 );
             for ( uint tNodeNumber = 0; tNodeNumber < 4; tNodeNumber++ )
             {
@@ -810,7 +819,7 @@ namespace moris::gen
             tMeshData->add_mesh_field_real_scalar_data_loc_inds( tLSFName, mtk::EntityRank::NODE, tLevelsetVal );
 
             Vector< std::shared_ptr< gen::Geometry > > tGeometry( 1 );
-            Level_Set_Parameters                     tLevelSetParameters;
+            Level_Set_Parameters                       tLevelSetParameters;
             tLevelSetParameters.mUseMultilinearInterpolation = true;
             tLevelSetParameters.mIsocontourThreshold         = 0.5;
             tLevelSetParameters.mIsocontourTolerance         = 1E-13;
@@ -826,7 +835,7 @@ namespace moris::gen
             moris::mtk::Cell& tCell = tMeshData->get_mtk_cell( 0 );
 
             // verify that it says that the cell is intersected
-            bool tIsIntersected = tGeometryEngine.is_intersected( 0, tCell.get_vertex_inds(), tCell.get_vertex_coords() );
+            bool tIsIntersected = tGeometryEngine.is_intersected( 0, tCell.get_vertex_inds() );
 
             CHECK( tIsIntersected );
 

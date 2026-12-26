@@ -47,6 +47,7 @@ get_property(INT_SRC_LIST GLOBAL PROPERTY INT_SRC_LIST)
 get_property(MTK_SRC_LIST GLOBAL PROPERTY MTK_SRC_LIST)
 
 set(SO_INCLUDES
+    ${CMAKE_BINARY_DIR}/generated/
     ${MORIS_BOOST_INCLUDE_DIRS}
     ${MORIS_TRILINOS_INCLUDE_DIRS}
     ${MORIS_PACKAGE_DIR}/ALG/src
@@ -76,6 +77,7 @@ endforeach()
 
 # create dynamically linked .so files
 foreach(EXAMPLE_FILE ${EXAMPLE_FILES})
+    message(STATUS "Creating dynamic link for ${EXAMPLE_FILE}")
     dynamic_link_input(${EXAMPLE_FILE} ${EXAMPLE_FILE} ${EXAMPLE_FILE}.cpp ${SO_INCLUDES})
 endforeach()
 

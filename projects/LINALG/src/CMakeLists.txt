@@ -78,6 +78,7 @@ set(HEADERS
     fn_rank.hpp
     fn_join_horiz.hpp
     fn_join_vert.hpp
+    fn_concatenate_vector_of_mats.hpp
 )
 
 if(MORIS_USE_EIGEN)

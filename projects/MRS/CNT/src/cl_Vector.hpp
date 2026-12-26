@@ -66,8 +66,8 @@ namespace moris
          * Vector copy constructor
          */
         Vector( const Vector< T >& aVector )
+                : mVector( aVector.data() )
         {
-            mVector = aVector.data();
         }
 
         //------------------------------------------------------------------
@@ -80,8 +80,7 @@ namespace moris
          */
 
         template< typename A >
-        Vector(
-                moris::uint const aSize,
+        Vector( moris::uint const aSize,
                 A const &         aValue )
                 : mVector( aSize, aValue )
         {
@@ -92,13 +91,24 @@ namespace moris
 
         //------------------------------------------------------------------
 
-        Vector(
-                moris::uint const aSize )
+        Vector( moris::uint const aSize )
                 : mVector( aSize )
         {
             MORIS_CHECK_MEMORY( sizeof( T ) * aSize < MORIS_MAX_CELL_CAPACITY,
                     "Vector: Maximum allowable capacity exceeded: %f MB.\n",
                     sizeof( T ) * aSize / 1e6 );
+        }
+
+        //------------------------------------------------------------------
+
+        template< typename InputIt,
+                typename = typename std::enable_if< !std::is_integral< InputIt >::value >::type >
+        Vector( InputIt aBegin, InputIt aEnd )
+                : mVector( aBegin, aEnd )
+        {
+            MORIS_CHECK_MEMORY( sizeof( T ) * mVector.size() < MORIS_MAX_CELL_CAPACITY,
+                    "Vector: Maximum allowable capacity exceeded: %f MB.\n",
+                    sizeof( T ) * mVector.size() / 1e6 );
         }
 
         //------------------------------------------------------------------
@@ -493,6 +503,21 @@ namespace moris
         //------------------------------------------------------------------
 
         /**
+         * @brief Removes specified element from the container
+         *
+         * @param[in] it Iterator to the element to be removed
+         * @return std::iterator to the element following the last removed element
+         */
+
+        typename std::vector< value_type >::iterator
+        erase( typename std::vector< value_type >::iterator const & it )
+        {
+            return mVector.erase( it );
+        }
+
+        //------------------------------------------------------------------
+
+        /**
          * @brief Removes specified element from the container lying in the range
          *        [ pos1, pos2 ).
          *
@@ -500,13 +525,28 @@ namespace moris
          * @param[in] pos2 Position(not index) of last element to be removed + 1
          *
          */
-
         void
         erase_range(
                 moris::size_t const & pos1,
                 moris::size_t const & pos2 )
         {
             mVector.erase( mVector.begin() + pos1, mVector.begin() + pos2 );
+        }
+
+        //------------------------------------------------------------------
+
+        /**
+         * @brief Removes specified element from the container lying in the range
+         *        [ it1, it2 ).
+         *
+         * @param[in] it1 iterator of first element to be removed
+         * @param[in] it2 iterator of last element to be removed + 1
+         *
+         */
+        void erase_by_iterators( typename std::vector< value_type >::iterator const & it1,
+                typename std::vector< value_type >::iterator const &                  it2 )
+        {
+            mVector.erase( it1, it2 );
         }
 
         //------------------------------------------------------------------

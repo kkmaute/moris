@@ -1089,6 +1089,17 @@ namespace moris::fem
 
         //------------------------------------------------------------------------------
 
+        // Preserve the current-state-only surface-contact call interface.
+        Matrix< DDRMat > remap_nonconformal_rays(
+                const bool                     aUseDeformedGeometryForGap,
+                const Vector< MSI::Dof_Type >& aDisplDofTypes,
+                Field_Interpolator_Manager*    aLeaderFieldInterpolatorManager,
+                Field_Interpolator_Manager*    aFollowerFieldInterpolatorManager,
+                std::unique_ptr< GapData >&    aGapData ) const
+        {
+            return remap_nonconformal_rays( aUseDeformedGeometryForGap, aDisplDofTypes, aLeaderFieldInterpolatorManager, aFollowerFieldInterpolatorManager, nullptr, nullptr, aGapData );
+        }
+
         // Compatibility entry points; contact geometry is implemented by
         // Contact_Geometry. Keep the per-IWG cache and FD invalidation contract.
         Matrix< DDRMat > remap_nonconformal_rays(

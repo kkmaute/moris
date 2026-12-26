@@ -16,8 +16,6 @@
 #include "cl_GEN_Design.hpp"
 #include "cl_MTK_Mesh_Pair.hpp"
 
-#include "cl_Vector.hpp"    // TODO remove
-
 // Forward declarations
 namespace moris
 {
@@ -34,6 +32,7 @@ namespace moris::gen
 {
     // Forward declare intersection node classes
     class Intersection_Node;
+    class Floating_Node;
     class Parent_Node;
 
     // Geometric location, for determining where a node is relative to a specific geometry
@@ -41,21 +40,20 @@ namespace moris::gen
     {
         NEGATIVE  = -1,
         INTERFACE = 0,
-        POSITIVE  = 1
+        POSITIVE  = 1,
+        UNDEFINED = 2    // This should only be returned if the region is being determined by disambiguation
     };
 
     class Geometry : public Design
     {
+      private:
+        real mIntersectionTolerance;
+
       public:
         /**
          * Constructor
          */
-        explicit Geometry( Design_Parameters aParameters );
-
-        /**
-         * Default destructor
-         */
-        ~Geometry() override = default;
+        explicit Geometry( Design_Parameters aParameters, real aIntersectionTolerance );
 
         /**
          * Sets a new node manager (from the geometry engine, if it was created after this geometry).
@@ -84,6 +82,27 @@ namespace moris::gen
                 const Matrix< DDRMat >& aNodeCoordinates ) = 0;
 
         /**
+         * Gets the geometric region of an arbitrary point in space
+         * NOTE: Only to be used when get_geometric_region() cannot be used to get the region of an element
+         * WARNING: For some geometries (discretized level sets), the region may still not be resolved
+         *
+         * @param aNodeCoordinates Global coordinates
+         * @return Region for this geometry at the query location
+         */
+        virtual Geometric_Region disambiguate_geometric_region(
+                const Matrix< DDRMat >& aNodeCoordinates ) = 0;
+
+        /**
+         * Checks if there are surface points inside the given cell
+         */
+        virtual bool has_surface_points( mtk::Cell* aCell );
+
+        /**
+         * Gets local coordinates of surface points on the interface of the geometry for a given cell
+         */
+        virtual Matrix< DDRMat > get_surface_points( mtk::Cell* aCell );
+
+        /**
          * Creates an intersection node based on the given information. The intersection node may or may not represent an intersection;
          * that is, its position may lie outside of the edge definition based on the given nodal coordinates. This information can be
          * requested from the created intersection node.
@@ -97,25 +116,29 @@ namespace moris::gen
          * @return New intersection node
          */
         virtual Intersection_Node* create_intersection_node(
-                uint                     aNodeIndex,
+                uint                              aNodeIndex,
                 const Vector< Background_Node* >& aBackgroundNodes,
-                const Parent_Node&       aFirstParentNode,
-                const Parent_Node&       aSecondParentNode,
-                mtk::Geometry_Type       aBackgroundGeometryType,
-                mtk::Interpolation_Order aBackgroundInterpolationOrder ) = 0;
+                const Parent_Node&                aFirstParentNode,
+                const Parent_Node&                aSecondParentNode,
+                mtk::Geometry_Type                aBackgroundGeometryType,
+                mtk::Interpolation_Order          aBackgroundInterpolationOrder ) = 0;
 
         /**
-         * Computes the local coordinate along a parent edge of an intersection node created using this geometry.
+         * Creates a floating node based on the given information.
          *
-         * @param aBackgroundNodes Background nodes of the element where the intersection lies
-         * @param aFirstParentNode Node marking the starting point of the intersection edge
-         * @param aSecondParentNode Node marking the ending point of the intersection edge
-         * @return Parent edge local coordinate, between -1 and 1
+         * @param aNodeIndex Node index to be assigned to the new floating node
+         * @param aBackgroundNodes Background nodes of the element where the floating node lies
+         * @param aParametricCoordinates Parametric coordinates inside the background element
+         * @param aBackgroundGeometryType Geometry type of the background element
+         * @param aBackgroundInterpolationOrder Interpolation order of the background element
+         * @return New floating node
          */
-        virtual real compute_intersection_local_coordinate(
+        virtual Floating_Node* create_floating_node(
+                uint                              aNodeIndex,
                 const Vector< Background_Node* >& aBackgroundNodes,
-                const Parent_Node&   aFirstParentNode,
-                const Parent_Node&   aSecondParentNode ) = 0;
+                const Matrix< DDRMat >&           aParametricCoordinates,
+                mtk::Geometry_Type                aBackgroundGeometryType,
+                mtk::Interpolation_Order          aBackgroundInterpolationOrder ) = 0;
 
         /**
          * Gets an MTK field, if this geometry uses one that needs to be remapped to a new mesh
@@ -145,13 +168,10 @@ namespace moris::gen
          * @param aMeshPair The mesh pair where the discretization information can be obtained
          * @param aOwnedADVs Pointer to the owned distributed ADVs
          * @param aSharedADVIds All owned and shared ADV IDs for this B-spline field
-         * @param aADVOffsetID Offset in the owned ADV IDs for pulling ADV IDs
          */
         virtual void discretize(
-                mtk::Mesh_Pair          aMeshPair,
-                sol::Dist_Vector*       aOwnedADVs,
-                const Vector< sint >& aSharedADVIds,
-                uint                    aADVOffsetID ) = 0;
+                mtk::Mesh_Pair    aMeshPair,
+                sol::Dist_Vector* aOwnedADVs ) = 0;
 
         /**
          * If intended for this field, maps the field to B-spline coefficients or stores the nodal field values in a stored field object.
@@ -159,13 +179,33 @@ namespace moris::gen
          * @param aMTKField Input MTK field to map based on
          * @param aOwnedADVs Pointer to the owned distributed ADVs
          * @param aSharedADVIds All owned and shared ADV IDs for this B-spline field
-         * @param aADVOffsetID Offset in the owned ADV IDs for pulling ADV IDs
          */
         virtual void discretize(
                 std::shared_ptr< mtk::Field > aMTKField,
                 mtk::Mesh_Pair                aMeshPair,
-                sol::Dist_Vector*             aOwnedADVs,
-                const Vector< sint >&       aSharedADVIds,
-                uint                          aADVOffsetID ) = 0;
+                sol::Dist_Vector*             aOwnedADVs ) = 0;
+
+        /**
+         * Used to print geometry information to exodus files and print debug information.
+         *
+         * @param aNodeIndex decides the point at which the field value is printed. If the node is a derived node, the value is interpolated from the parents.
+         * @param aCoordinates The field location to get the value from.
+         * @param aOutputDesignInfo return variable. The design info for every field
+         * @return the value of the geometry field at the requested location
+         */
+        virtual void get_design_info(
+                const uint              aNodeIndex,
+                const Matrix< DDRMat >& aCoordinates,
+                Vector< real >&         aOutputDesignInfo ) = 0;
+
+        /**
+         * Gets the intersection tolerance for this geometry
+         *
+         * @return tolerance for creating intersection nodes
+         */
+        virtual real get_intersection_tolerance()
+        {
+            return mIntersectionTolerance;
+        }
     };
 }    // namespace moris::gen

@@ -7,7 +7,9 @@
 set(${MIG}_VERSION ${MORIS_VERSION})
 
 # Public headers.
-set(HEADERS cl_MIG_Periodic_2D.hpp cl_MIG_Periodic_3D.hpp cl_MIG_Mesh_Editor.hpp cl_MIG.cpp)
+set(HEADERS cl_MIG_Periodic_2D.hpp cl_MIG_Periodic_3D.hpp cl_MIG_Mesh_Editor.hpp cl_MIG.cpp
+            fn_MIG_Triangle_Intersect.hpp
+)
 
 include_directories(${MORIS_PACKAGE_DIR}/include)
 
@@ -21,7 +23,9 @@ endforeach()
 # MIG Library
 
 # Library sources.
-set(LIB_SOURCES cl_MIG_Periodic_2D.cpp cl_MIG_Periodic_3D.cpp cl_MIG_Mesh_Editor.cpp cl_MIG.cpp)
+set(LIB_SOURCES cl_MIG_Periodic_2D.cpp cl_MIG_Periodic_3D.cpp cl_MIG_Mesh_Editor.cpp cl_MIG.cpp
+                fn_MIG_Triangle_Intersect.cpp
+)
 
 # MORIS library dependencies.
 set(LIB_DEPENDENCIES ${GEN}-lib ${COM}-lib ${LINALG}-lib ${HMR}-lib ${TOL}-lib)

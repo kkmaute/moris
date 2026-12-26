@@ -162,13 +162,6 @@ namespace moris::fem
 
         //--------------------------------------------------------------------------------------------------------------
         /**
-         * evaluate the traction based on cauchy stress t = sigma n
-         * @param[ in ] aNormal normal in the reference configuration
-         */
-        void eval_traction_cauchy( const Matrix< DDRMat > &aNormal ) override;
-
-        //--------------------------------------------------------------------------------------------------------------
-        /**
          * evaluate the derivative of traction based on the first Piola-Kirchhoff stress wrt. dof
          * @param[ in ] aNormal normal in the reference configuration
          * @param[ in ] aDofTypes a dof type wrt which the derivative is evaluated

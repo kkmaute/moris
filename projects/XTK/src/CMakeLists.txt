@@ -74,7 +74,6 @@ set(HEADERS
     fn_create_faces_from_element_to_node.hpp
     fn_generate_element_to_element.hpp
     fn_local_child_mesh_flood_fill.hpp
-    fn_mesh_flood_fill.hpp
     fn_prune_element_to_element.hpp
     fn_write_element_ownership_as_field.hpp
     fn_generate_element_to_element_2D.hpp
@@ -153,6 +152,12 @@ set(LIB_SOURCES
     cl_XTK_HMR_Helper.cpp
 )
 
+# Compile and install the optional Delaunay interface with its Geompack dependency.
+if(MORIS_HAVE_GEOMPACK)
+    list(APPEND LIB_SOURCES cl_XTK_Delaunay_Subdivision_Interface.cpp)
+    list(APPEND HEADERS cl_XTK_Delaunay_Subdivision_Interface.hpp)
+endif()
+
 # MORIS library dependencies.
 set(LIB_DEPENDENCIES
     ${GEN}-lib
@@ -166,6 +171,7 @@ set(LIB_DEPENDENCIES
     ${HMR}-lib
     ${TOL}-lib
     ${ENM}-lib
+    ${MIG}-lib
 )
 
 # Library output directories.

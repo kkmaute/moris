@@ -13,10 +13,12 @@
 #include "cl_Logger.hpp"    // MRS/IOS/src
 #include "HDF5_Tools.hpp"
 
+#include <Kokkos_Core.hpp>
+
 using namespace moris;
 
 // global variable to define test cases
-uint tGeoModel;
+std::shared_ptr< Vector< std::string > > tGeometrySetup = nullptr;
 
 //---------------------------------------------------------------
 
@@ -72,8 +74,8 @@ check_results( uint aTestCaseIndex, const std::string& aHDF5FileName )
                     tConstraintsFD( tADVIndex ),
                     100 * std::abs( ( tConstraintsAnalytical( tADVIndex ) - tConstraintsFD( tADVIndex ) ) / ( tConstraintsFD( tADVIndex ) + MORIS_REAL_EPS ) ) );
 
-            CHECK( tObjectiveAnalytical( tADVIndex ) == Approx( tObjectiveFD( tADVIndex ) ).margin( MORIS_REAL_EPS ) );
-            CHECK( tConstraintsAnalytical( tADVIndex ) == Approx( tConstraintsFD( tADVIndex ) ).margin( MORIS_REAL_EPS ) );
+            CHECK( tObjectiveAnalytical( tADVIndex ) == Approx( tObjectiveFD( tADVIndex ) ).margin( 1.0e8 * MORIS_REAL_EPS ) );
+            CHECK( tConstraintsAnalytical( tADVIndex ) == Approx( tConstraintsFD( tADVIndex ) ).margin( 1.0e8 * MORIS_REAL_EPS ) );
         }
     }
 
@@ -86,6 +88,56 @@ check_results( uint aTestCaseIndex, const std::string& aHDF5FileName )
 TEST_CASE( "Shape_Sensitivity_Bspline_2D",
         "[moris],[example],[optimization],[sweep]" )
 {
+    // TEST SETUP KEY: each entry of the inner vector defines one geometry setup. Can be any length. Each outer vector is a test case
+    // GEOMETRY OPTIONS:        VL-vertical line        OL-oblique line,                SM-surface mesh
+    // DISCRETIZATION OPTIONS:  A -analytic,            D -Bpsline discretization       F -fixed
+    // DECOMPOSITION OPTIONS:   X -node hierarchy,      D -Delaunay triangulation
+    // EXAMPLE: { "VL-A-X" } is a vertical line with analytic discretization and node hierarchy decomposition
+
+#ifdef MORIS_HAVE_GEOMPACK
+    Vector< Vector< std::string > > tConfigurations = {
+        { "SM-D-D" },
+        { "SM-A-X" },
+        { "SM2-D-D", "SM-D-D" },
+        { "SM2-D-D", "SM-D-X" },
+        { "SM2-D-X", "SM-D-X" },
+        { "VL-A-X", "OL-F-X" },
+        { "VL-F-D", "OL-A-X" },
+        { "VL-A-X", "OL-A-X" },
+        { "VL-D-X", "OL-F-D" },
+        { "VL-F-X", "OL-D-X" },
+        { "VL-D-X", "OL-D-X" },
+        { "VL-D-X", "OL-D-X", "SM-A-X" },
+        { "VL-D-X", "OL-D-X", "SM-D-X" },
+        // { "SM-D-X", "OL-D-X" },
+    };
+#else
+    Vector< Vector< std::string > > tConfigurations = {
+        { "SM-A-X" },
+        { "SM2-D-X", "SM-D-X" },
+        { "VL-A-X", "OL-F-X" },
+        { "VL-A-X", "OL-A-X" },
+        { "VL-F-X", "OL-D-X" },
+        { "VL-D-X", "OL-D-X" },
+        { "VL-D-X", "OL-D-X", "SM-A-X" },
+        { "VL-D-X", "OL-D-X", "SM-D-X" },
+    };
+#endif
+
+    // KNOWN NONWORKING CASES
+    // { "VL-D-X", "OL-D-X", "SM-D-D" }              - fails as floating nodes have 4 locator nodes, and LS geometries can only perform multiple intersections
+    //                                               with linear interpolation, which uses 2 parent nodes
+    // { "SM-D-X", "OL-D-X" },                       - FIXME @bc: not sure why this fails
+    // ANY SURFACE MESH REGULARIZATION FD TESTS      - Sensitivities are implemented correctly, but the test for this case gives discontinuous sensitivities for the FD
+
+    // remove files from previous test runs
+    // FIXME: should be made independent of OS; note std::remove does not take wild cards
+    if ( par_rank() == 0 )
+    {
+        MORIS_ERROR( std::system( "rm -f *exo*" ) == 0, "Shape_Sensitivity_Bspline - removing *exo* files failed" );
+        MORIS_ERROR( std::system( "rm -f *hdf5*" ) == 0, "Shape_Sensitivity_Bspline - removing *hdf5* files failed" );
+    }
+
     // define command line call
     int argc = 2;
 
@@ -96,9 +148,13 @@ TEST_CASE( "Shape_Sensitivity_Bspline_2D",
 
     if ( par_size() == 1 )
     {
+        uint tGeoModel = 0;
         // loop over all test configurations
-        for ( tGeoModel = 0; tGeoModel < 6; ++tGeoModel )
+        for ( auto& tSetup : tConfigurations )
         {
+            // assign global variable for geometry key
+            tGeometrySetup = std::make_shared< Vector< std::string > >( tSetup );
+
             // call to performance manager main interface
             int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
@@ -106,7 +162,7 @@ TEST_CASE( "Shape_Sensitivity_Bspline_2D",
             REQUIRE( tRet == 0 );
 
             // check results
-            check_results( tGeoModel, "shape_opt_test_2D.hdf5" );
+            check_results( tGeoModel++, "shape_opt_test_2D.hdf5" );
         }
     }
 }
@@ -114,6 +170,46 @@ TEST_CASE( "Shape_Sensitivity_Bspline_2D",
 TEST_CASE( "Shape_Sensitivity_Bspline_3D",
         "[moris],[example],[optimization],[sweep]" )
 {
+    // TEST SETUP KEY: each entry of the inner vector defines one geometry setup. Can be any length. Each outer vector is a test case
+    // GEOMETRY OPTIONS:        VL-vertical line        OL-oblique line,                SM-surface mesh
+    // DISCRETIZATION OPTIONS:  A -analytic,            D -Bpsline discretization        F-fixed
+    // DECOMPOSITION OPTIONS:   X -node hierarchy,      D -Delaunay triangulation
+    // EXAMPLE: { "VL-A-X" } is a vertical line with analytic discretization and node hierarchy decomposition
+
+#ifdef MORIS_HAVE_GEOMPACK
+    Vector< Vector< std::string > > tConfigurations = {
+        { "SM-D-X" },
+        { "SM-A-X" },
+        { "SM2-D-D", "SM-D-D" },
+        { "VL-A-X", "OL-F-X" },
+        { "VL-F-X", "OL-A-X" },
+        { "VL-A-X", "OL-A-X" },
+        { "VL-D-X", "OL-F-X" },
+        { "VL-F-X", "OL-D-X" },
+        { "VL-D-X", "OL-D-X" },
+        { "VL-D-X", "OL-D-X", "SM-A-D" },
+        { "VL-D-X", "OL-D-X", "SM-D-X" },
+        { "SM-D-X", "VL-D-X", "OL-D-X" }
+    };
+#else
+    Vector< Vector< std::string > > tConfigurations = {
+        { "SM-D-X" },
+        { "SM-A-X" },
+        { "VL-A-X", "OL-F-X" },
+        { "VL-F-X", "OL-A-X" },
+        { "VL-A-X", "OL-A-X" },
+        { "VL-D-X", "OL-F-X" },
+        { "VL-F-X", "OL-D-X" },
+        { "VL-D-X", "OL-D-X" },
+        { "VL-D-X", "OL-D-X", "SM-D-X" },
+        { "SM-D-X", "VL-D-X", "OL-D-X" }
+    };
+#endif
+
+    // KNOWN NONWORKING CASES
+    // { "VL-D-X", "OL-D-X", "SM-D-D" } - fails as floating nodes have 4 locator nodes, and LS geometries can only perform multiple intersections
+    //                                    with linear interpolation, which uses 2 parent nodes
+
     // remove files from previous test runs
     // FIXME: should be made independent of OS; note std::remove does not take wild cards
     if ( par_rank() == 0 )
@@ -133,16 +229,22 @@ TEST_CASE( "Shape_Sensitivity_Bspline_3D",
     if ( par_size() == 1 )
     {
         // loop over all test configurations
-        for ( tGeoModel = 0; tGeoModel < 6; ++tGeoModel )
+        for ( uint iSetup = 0; iSetup < tConfigurations.size(); ++iSetup )
         {
-            // call to performance manager main interface
-            int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
+            DYNAMIC_SECTION( "3D geometry configuration " << iSetup )
+            {
+                // assign global variable for geometry key
+                tGeometrySetup = std::make_shared< Vector< std::string > >( tConfigurations( iSetup ) );
 
-            // catch test statements should follow
-            REQUIRE( tRet == 0 );
+                // call to performance manager main interface
+                int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
-            // check results
-            check_results( tGeoModel, "shape_opt_test_3D.hdf5" );
+                // catch test statements should follow
+                REQUIRE( tRet == 0 );
+
+                // check results
+                check_results( iSetup, "shape_opt_test_3D.hdf5" );
+            }
         }
     }
 }

@@ -298,7 +298,7 @@ namespace moris
     GENParameterList( Module_Parameter_Lists& aParameterLists )
     {
         // Dummy plane
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::USER_DEFINED ) );
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::USER_DEFINED );
         aParameterLists.set( "field_function_name", "Func_Dummy_Plane" );
     }
 

@@ -115,7 +115,7 @@ TEST_CASE( "SDF raycast overloads agree for intersecting and empty surfaces", "[
     for ( bool tOutside : { false, true } )
     {
         const real         tOffset = tOutside ? 100.0 : 0.0;
-        sdf::Object        tObject( tDataPath + "tetrahedron.obj", { tOffset, tOffset, tOffset } );
+        sdf::Object        tObject( tDataPath + "tetrahedron.obj", 1e-8, { tOffset, tOffset, tOffset } );
         sdf::Core          tCore( tMesh, tObject );
         Matrix< IndexMat > tSurfaceOnly;
         Matrix< IndexMat > tSurface;

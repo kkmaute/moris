@@ -247,7 +247,7 @@ namespace moris
         aParameterLists.set( "output_mesh_file", tGENOutputFile );
 
         // Dummy Geometry
-        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::USER_DEFINED ) );
+        aParameterLists( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::USER_DEFINED );
         aParameterLists.set( "field_function_name", "Back_Wall" );
     }
 

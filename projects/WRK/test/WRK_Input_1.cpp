@@ -316,10 +316,10 @@ namespace moris
     GENParameterList( Module_Parameter_Lists& aParameterList )
     {
         // Geometry parameter lists
-        aParameterList( 1 ).add_parameter_list( prm::create_level_set_geometry_parameter_list( gen::Field_Type::USER_DEFINED ) );
-        aParameterList( 1 ).set( "field_function_name", "Lvl_set_1" );
-        aParameterList( 1 ).set( "number_of_refinements", 2u );
-        aParameterList( 1 ).set( "refinement_mesh_index", 0u );
+        aParameterList( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::USER_DEFINED );
+        aParameterList.set( "field_function_name", "Lvl_set_1" );
+        aParameterList.set( "number_of_refinements", 2u );
+        aParameterList.set( "refinement_mesh_index", 0u );
     }
 
     void

@@ -11,6 +11,9 @@
 #include "fn_trans.hpp"
 #include "cl_Json_Object.hpp"
 
+#include "fn_assert.hpp"
+#include "fn_MTK_Param_Assert.hpp"
+
 namespace moris::mtk
 {
     MappingResult::MappingResult(
@@ -29,14 +32,28 @@ namespace moris::mtk
             , mNormals( aPhysicalDimension, aNumberOfPoints )
             , mReferenceNormals( aPhysicalDimension, aNumberOfPoints )
             , mSignedDistance( aNumberOfPoints )
+            , mNormalsNonlinear( aPhysicalDimension, aNumberOfPoints )
+            , mSourcePhysicalCoordinateNonlinear( aPhysicalDimension, aNumberOfPoints )
     {
+        // Assert all parametric coordinates are in bounds at construction
+        for ( uint i = 0; i < aNumberOfPoints; ++i )
+        {
+            if ( mTargetParametricCoordinate.n_rows() == 2 )
+            {
+                assert_param_in_bounds_box( mTargetParametricCoordinate.get_column( i ), "MappingResult::MappingResult (box)" );
+            }
+            else if ( mTargetParametricCoordinate.n_rows() == 3 )
+            {
+                assert_param_in_bounds_simplex( mTargetParametricCoordinate.get_column( i ), "MappingResult::MappingResult (simplex)" );
+            }
+        }
     }
 
     Json MappingResult::to_json()
     {
         Json tMappingResult;
 
-        auto &tResults = tMappingResult.add_child( "results", Json() );
+        auto& tResults = tMappingResult.add_child( "results", Json() );
         for ( size_t iPoint = 0; iPoint < mTargetCellIndices.size(); iPoint++ )
         {
             Json tPoint;

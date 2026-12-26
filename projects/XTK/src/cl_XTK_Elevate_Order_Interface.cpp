@@ -65,9 +65,17 @@ namespace moris::xtk
     // ----------------------------------------------------------------------------------
 
     bool
-    Elevate_Order_Interface::has_geometric_independent_vertices() const
+    Elevate_Order_Interface::has_geometric_dependent_vertices() const
     {
-        return false;
+        return true;
+    }
+
+    // ----------------------------------------------------------------------------------
+
+    Vector< moris_index >
+    Elevate_Order_Interface::get_decomposed_cell_indices()
+    {
+        return mMeshGenerationData->mRegularSubdivisionBgCellInds;
     }
 
     // ----------------------------------------------------------------------------------

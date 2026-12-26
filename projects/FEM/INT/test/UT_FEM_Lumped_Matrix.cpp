@@ -166,8 +166,8 @@ namespace moris::fem
                     tOrder == mtk::Interpolation_Order::CONSTANT ? mtk::Interpolation_Type::CONSTANT : mtk::Interpolation_Type::LAGRANGE,
                     tOrder );
 
-            Field_Interpolator tCurrent( 2, tFieldRule, &tGeometry, { MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
-            Field_Interpolator tPrevious( 2, tFieldRule, &tGeometry, { MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
+            Field_Interpolator tCurrent( 2, tFieldRule, &tGeometry, Vector< MSI::Dof_Type >{ MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
+            Field_Interpolator tPrevious( 2, tFieldRule, &tGeometry, Vector< MSI::Dof_Type >{ MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
 
             const uint tNumTime  = tCurrent.get_number_of_time_bases();
             const uint tNumSpace = tCurrent.get_number_of_space_bases();

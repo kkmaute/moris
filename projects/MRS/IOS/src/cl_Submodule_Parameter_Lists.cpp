@@ -136,24 +136,47 @@ namespace moris
 
     //--------------------------------------------------------------------------------------------------------------
 
-    //    void Submodule_Parameter_Lists::add_parameter_list( uint aGeometryType, gen::Field_Type aFieldType )
-    //    {
-    //        // Check for correct submodule type
-    //        this->check_submodule_type( GEN_Submodule_String::values( static_cast< uint >( GEN::GEOMETRIES ) ) );
-    //
-    //        // Add new parameter list TODO BRENDAN: add overall GEN function for this
-    //        MORIS_ERROR( false, "GEN geometries cannot be created automatically yet" );
-    //    }
+    void Submodule_Parameter_Lists::add_parameter_list( gen::Geometry_Type aGeometryType )
+    {
+        // Check for correct submodule type
+        this->check_submodule_type( GEN_Submodule_String::values( static_cast< uint >( GEN::GEOMETRIES ) ) );
+
+        switch ( aGeometryType )
+        {
+            case gen::Geometry_Type::LEVEL_SET:
+            {
+                MORIS_ERROR( false, "If creating a Level-Set geometry, you must use a Field_Type enum to specify the field type." );
+                break;
+            }
+            case gen::Geometry_Type::SURFACE_MESH:
+            {
+                mParameterLists.push_back( prm::create_surface_mesh_geometry_parameter_list() );
+                break;
+            }
+            case gen::Geometry_Type::VOXEL:
+            {
+                mParameterLists.push_back( prm::create_voxel_geometry_parameter_list() );
+                break;
+            }
+        }
+    }
 
     //--------------------------------------------------------------------------------------------------------------
 
     void Submodule_Parameter_Lists::add_parameter_list( gen::Field_Type aFieldType )
     {
-        // Check for correct submodule type
-        this->check_submodule_type( GEN_Submodule_String::values( static_cast< uint >( GEN::PROPERTIES ) ) );
-
-        // Add new parameter list
-        mParameterLists.push_back( prm::create_gen_property_parameter_list( aFieldType ) );
+        if ( mType == GEN_Submodule_String::values( static_cast< uint >( GEN::GEOMETRIES ) ) )
+        {
+            mParameterLists.push_back( prm::create_level_set_geometry_parameter_list( aFieldType ) );
+        }
+        else if ( mType == GEN_Submodule_String::values( static_cast< uint >( GEN::PROPERTIES ) ) )
+        {
+            mParameterLists.push_back( prm::create_gen_property_parameter_list( aFieldType ) );
+        }
+        else
+        {
+            MORIS_ERROR( false, "A %s submodule cannot create a geometries or properties parameter list.", mType.c_str() );
+        }
     }
 
     //--------------------------------------------------------------------------------------------------------------

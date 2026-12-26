@@ -10,6 +10,7 @@ set(MORIS_FIND_MODULES
     FindEigen3.cmake
     FindGperftools.cmake
     FindGCMMA.cmake
+    FindGEOPK.cmake
     FindHDF5.cmake
     FindLBFGSB.cmake
     FindMKL.cmake

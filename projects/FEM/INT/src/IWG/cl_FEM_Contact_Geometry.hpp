@@ -25,6 +25,18 @@ namespace moris::fem
     class Contact_Geometry
     {
       public:
+        static Matrix< DDRMat > compute_eta_pair_hessian_weights(
+                const Matrix< DDRMat >& aDqgByEta,
+                const Matrix< DDRMat >& aCompactHessian,
+                const uint              aEtaIndexI,
+                const uint              aEtaIndexJ );
+
+        static Matrix< DDRMat > remap_nonconformal_rays_3d(
+                const Vector< MSI::Dof_Type >& aDisplDofTypes,
+                Field_Interpolator_Manager*    aLeaderFieldInterpolatorManager,
+                Field_Interpolator_Manager*    aFollowerFieldInterpolatorManager,
+                std::unique_ptr< GapData >&    aGapData );
+
         static Matrix< DDRMat > remap_nonconformal_rays(
                 const bool                     aUseDeformedGeometryForGap,
                 const Vector< MSI::Dof_Type >& aDisplDofTypes,
