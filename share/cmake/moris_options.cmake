@@ -27,6 +27,11 @@ option(MORIS_USE_32BIT "Use 32bit numbers for identifiers and sizes." ON)
 
 option(MORIS_USE_LTO "Use LTO optimization." ON)
 
+set(MORIS_LTO_JOBS "2" CACHE STRING "Maximum GNU LTO workers per link (positive integer).")
+if(NOT MORIS_LTO_JOBS MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "MORIS_LTO_JOBS must be a positive integer.")
+endif()
+
 option(MORIS_HAVE_DEBUG "Use the debug version of the code." OFF)
 
 option(MORIS_LOGGER_PRINT_TIME "Report CPU timing for logger scopes." OFF)

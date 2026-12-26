@@ -42,6 +42,7 @@ endmacro()
 # Retain the legacy user-supplied MORIS_CXX_FLAGS alongside standard CMake flags.
 separate_arguments(moris_compile_options NATIVE_COMMAND "${MORIS_CXX_FLAGS}")
 set(moris_link_options ${moris_compile_options})
+set(moris_ipo_link_options)
 if(MORIS_HAVE_PEDANTIC)
     foreach(flag IN ITEMS -pedantic -pedantic-errors -Wall -Werror -Wno-unused-parameter)
         moris_append_cxx_flag("${flag}")
@@ -71,6 +72,17 @@ if(MORIS_USE_LTO AND NOT MORIS_HAVE_SYMBOLIC)
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL ON)
+
+        # GCC's automatic LTO can lose Make's jobserver through the link wrapper
+        # and spawn a full worker pool per link. Override only its worker count;
+        # keep CMake's IPO flags and matching archive tools intact.
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            foreach(configuration IN ITEMS Release RelWithDebInfo MinSizeRel)
+                list(APPEND moris_ipo_link_options
+                     "$<$<CONFIG:${configuration}>:-flto=${MORIS_LTO_JOBS}>"
+                )
+            endforeach()
+        endif()
     else()
         message(WARNING "MORIS_USE_LTO requested but unavailable: ${moris_ipo_error}")
     endif()
@@ -182,7 +194,7 @@ list(REMOVE_DUPLICATES moris_compile_options)
 foreach(flag IN LISTS moris_compile_options)
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:${flag}>")
 endforeach()
-add_link_options(${moris_link_options})
+add_link_options(${moris_link_options} ${moris_ipo_link_options})
 # Legacy package config variables remain available to non-target consumers.
 set(moris_legacy_flags ${moris_compile_options} ${moris_link_options}
                        ${CMAKE_CXX17_STANDARD_COMPILE_OPTION} ${CMAKE_CXX_COMPILE_OPTIONS_PIC}

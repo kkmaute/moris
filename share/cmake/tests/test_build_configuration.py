@@ -5,6 +5,7 @@ Run: python3 share/cmake/tests/test_build_configuration.py [path/to/cmake]
 """
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,32 @@ import textwrap
 
 def run(*args):
     subprocess.run(args, check=True)
+
+
+def build_and_check_lto(cmake, build, config, workers=2):
+    result = subprocess.run(
+        [cmake, "--build", str(build), "--config", config, "--parallel", "2", "--verbose"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    print(result.stdout, end="")
+    result.check_returncode()
+
+    compiler, ipo = (build / "compiler-policy.txt").read_text().splitlines()
+    expect_limit = compiler == "GNU" and ipo == "1" and config != "Debug"
+    links = []
+    for line in result.stdout.splitlines():
+        if " -o " not in line:
+            continue
+        arguments = shlex.split(line)
+        if "-c" not in arguments:
+            links.append(arguments)
+    assert len(links) >= 2, "Expected both the executable and shared-plugin link commands"
+    for arguments in links:
+        flags = [arg for arg in arguments if arg == "-flto" or arg.startswith("-flto=")]
+        if expect_limit:
+            # CMake can emit -flto=auto first; the final setting controls GCC.
+            assert flags and flags[-1] == f"-flto={workers}", arguments
+        else:
+            assert not any(flag in ("-flto=1", "-flto=2") for flag in flags), arguments
 
 
 def main():
@@ -46,12 +73,17 @@ def main():
             include_directories("${MORIS_CMAKE_DIR}/../../projects/MRS/COR/src"
                 "${MORIS_CMAKE_DIR}/../../projects/MRS/IOS/src")
             include("${MORIS_CMAKE_DIR}/moris_compiler.cmake")
+            file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/compiler-policy.txt" CONTENT
+                "${CMAKE_CXX_COMPILER_ID}\\n$<BOOL:${moris_ipo_supported}>\\n")
             include("${MORIS_CMAKE_DIR}/utilities/dynamic_link_input.cmake")
             if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE STREQUAL EXPECTED_CONFIG)
                 message(FATAL_ERROR "Unexpected build configuration: ${CMAKE_BUILD_TYPE}")
             endif()
             if(NOT CMAKE_CXX_FLAGS STREQUAL "-DUSER_CMAKE_FLAG=7")
                 message(FATAL_ERROR "The toolchain/user flags were overwritten")
+            endif()
+            if(MORIS_CXX_FLAGS MATCHES "\\\\$<")
+                message(FATAL_ERROR "Legacy compiler flags contain a generator expression")
             endif()
             add_library(payload STATIC payload.cpp)
             set(MORIS moris)
@@ -116,9 +148,14 @@ def main():
         (source / "main.cpp").write_text('int plugin_value();\nint main() { return plugin_value() == 42 ? 0 : 1; }\n')
         cases = [
             ("debug", "Debug", ["-DCMAKE_BUILD_TYPE=Debug", "-DMORIS_USE_LTO=OFF"]),
+            ("debug-ipo-enabled", "Debug", ["-DCMAKE_BUILD_TYPE=Debug", "-DMORIS_USE_LTO=ON"]),
             ("debug-native-eigen", "Debug", ["-DCMAKE_BUILD_TYPE=Debug", "-DMORIS_USE_LTO=OFF", "-DMORIS_USE_EIGEN_BLAS=OFF", "-DMORIS_LOGGER_PRINT_TIME=ON"]),
             ("symbolic", "Debug", ["-DMORIS_HAVE_SYMBOLIC=ON", "-DMORIS_HAVE_SYMBOLIC_STRONG=ON", "-DMORIS_LOGGER_PRINT_WALL_TIME=ON"]),
             ("release-ipo", "Release", ["-DCMAKE_BUILD_TYPE=Release", "-DMORIS_USE_LTO=ON", "-DMORIS_LOGGER_PRINT_MEMORY_USAGE=ON"]),
+            ("release-ipo-one-worker", "Release", ["-DCMAKE_BUILD_TYPE=Release", "-DMORIS_USE_LTO=ON", "-DMORIS_LTO_JOBS=1"]),
+            ("relwithdebinfo-ipo", "RelWithDebInfo", ["-DCMAKE_BUILD_TYPE=RelWithDebInfo", "-DMORIS_USE_LTO=ON"]),
+            ("minsizerel-ipo", "MinSizeRel", ["-DCMAKE_BUILD_TYPE=MinSizeRel", "-DMORIS_USE_LTO=ON"]),
+            ("release-no-ipo", "Release", ["-DCMAKE_BUILD_TYPE=Release", "-DMORIS_USE_LTO=OFF"]),
         ]
         if shutil.which("ninja"):
             cases.append(("multi-config", "Release", ["-G", "Ninja Multi-Config", "-DMORIS_USE_LTO=OFF",
@@ -132,15 +169,24 @@ def main():
                 "-DCMAKE_CXX_FLAGS=-DUSER_CMAKE_FLAG=7",
                 "-DMORIS_CXX_FLAGS=-DUSER_MORIS_FLAG=11",
                 "-DEXPECTED_CONFIG=" + config, *options)
-            run(cmake, "--build", str(build), "--config", config, "--parallel", "2")
+            build_and_check_lto(cmake, build, config, workers=1 if name == "release-ipo-one-worker" else 2)
             executable = build / config / "check" if name == "multi-config" else build / "check"
             run(str(executable))
             if name == "release-ipo":
-                # Reusing a cache must remove reporting definitions when disabled.
-                run(cmake, "-S", str(source), "-B", str(build), "-DMORIS_LOGGER_PRINT_MEMORY_USAGE=OFF")
-                run(cmake, "--build", str(build), "--config", config, "--parallel", "2")
+                # Cache reuse must update the worker cap and remove disabled reporting.
+                run(cmake, "-S", str(source), "-B", str(build),
+                    "-DMORIS_LOGGER_PRINT_MEMORY_USAGE=OFF", "-DMORIS_LTO_JOBS=1")
+                build_and_check_lto(cmake, build, config, workers=1)
                 run(str(executable))
-    print("Compiler flags, C++17, PIC, IPO, configurations, logger options, and plugin include checks passed.")
+
+        for invalid in ("0", "-1", "auto", "1.5", ""):
+            result = subprocess.run(
+                [cmake, "-S", str(source), "-B", str(root / "invalid-workers"),
+                 "-DMORIS_CMAKE_DIR=" + str(cmake_dir), "-DMORIS_LTO_JOBS=" + invalid],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+            assert result.returncode != 0, f"Accepted invalid MORIS_LTO_JOBS={invalid!r}"
+            assert "MORIS_LTO_JOBS must be a positive integer" in result.stdout, result.stdout
+    print("Compiler flags, C++17, PIC, IPO worker limits, configurations, logger options, and plugin include checks passed.")
 
 
 if __name__ == "__main__":

@@ -108,8 +108,23 @@ when comparing performance measurements. CTest's overall test durations remain
 available with these options disabled.
 
 ``MORIS_USE_LTO`` uses CMake's IPO capability check and compiler-specific tools
-for optimized configurations. Static libraries remain position-independent
-because input-file plugins can link them. MPI remains a build dependency in
+for optimized configurations. For GNU builds, ``MORIS_LTO_JOBS`` limits LTO
+workers per link and defaults to ``2``. Set it to a positive integer, for example
+``-DMORIS_LTO_JOBS=2``, to permit two workers in each link. This retains LTO
+optimization while avoiding GCC's automatic CPU-count fallback when the link
+wrapper cannot access GNU Make's jobserver. The limit applies to Release,
+RelWithDebInfo, and MinSizeRel when IPO is available; other compilers retain their
+native IPO behavior. With ``make -j3`` and ``MORIS_LTO_JOBS=2``, three concurrent
+links can therefore launch up to six LTO workers. Debug and LTO-disabled builds
+receive no worker-limit flag.
+
+After an existing build finishes, reconfigure it to activate the limit::
+
+    cmake -S . -B build_opt -DMORIS_LTO_JOBS=2
+    cmake --build build_opt --parallel 3
+
+Static libraries remain position-independent because input-file plugins can link
+them. MPI remains a build dependency in
 serial mode because current logger headers use MPI directly; the
 ``MORIS_HAVE_PARALLEL`` definition still controls MORIS parallel behavior.
 
