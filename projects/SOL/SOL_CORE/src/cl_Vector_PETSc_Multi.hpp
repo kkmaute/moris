@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "cl_Matrix.hpp"
 #include "linalg_typedefs.hpp"
 
@@ -55,6 +57,12 @@ namespace moris
 
         /** @brief Configured dense RHS-column count used by this implementation. */
         uint mNumVectors = 1;
+
+        struct Import_Plan;
+        std::unique_ptr< Import_Plan > mImportPlan;
+
+        /** @brief Copy all RHS columns using a cached, layout-compatible scatter. */
+        void copy_from( MultiVector_PETSc& aSource, bool aRequireAllIds = true );
 
         /**
          * @brief Propagate constrained application DOFs into a replicated PETSc-row mask.
@@ -226,29 +234,27 @@ namespace moris
          */
         void add_vector( sol::Dist_Vector& aSourceVec, sol::Dist_Vector& aWorkspace ) override;
 
-        /**
-         * @brief Scale every entry in every RHS column of the native matrix.
-         * @param[in] aValue Multiplier applied to the complete multivector.
-         * @param[in] aVecIndex Unused compatibility argument; it does not select a column.
-         * @note Participate consistently on the native matrix communicator.
-         */
+        /** @brief Scale every RHS column. */
+        void scale_vector( const moris::real& aValue ) override;
+
+        /** @brief Scale the selected zero-based RHS column. */
         void scale_vector(
                 const moris::real& aValue,
-                const moris::uint& aVecIndex = 0 ) override;
+                const moris::uint& aVecIndex ) override;
 
         /**
          * @brief Import source values into the destination without summing ghost copies.
          *
-         * Supports full-to-owned and owned-to-full transfers for every configured
-         * RHS column, with INSERT_VALUES. Same-kind source/destination map pairs
-         * have no transfer branch in this implementation and leave values unchanged.
-         * @param[in] aSourceVec PETSc source with a compatible RHS count and opposite map kind.
-         * @pre For full-to-owned transfer, each rank's full source contains its destination
-         *      owned IDs. For owned-to-full transfer, the full destination contains the
-         *      source map's locally listed owned/shared IDs.
+         * Copies every RHS column by MORIS ID, including same-kind maps. Reuses
+         * scatter metadata while the native source and destination layouts remain
+         * unchanged; constructing a new source invalidates the cached plan.
+         * @param[in] aSourceVec PETSc source with the same RHS count.
+         * Owned subsystem imports into a full vector replace matching IDs and
+         * preserve unrelated fields. Other transfers require every destination
+         * ID in the source; full sources supply their local copy only.
+         * @pre Maps remain immutable for the lifetime of their vectors.
          * @note Collective across the world/scatter communicator, including empty ranks.
-         *       Use add_vector() for validated map-aware addition rather than importing
-         *       a same-kind layout through this compatibility path.
+         *       Use add_vector() for addition rather than replacement.
          */
         void import_local_to_global(
                 sol::Dist_Vector& aSourceVec ) override;

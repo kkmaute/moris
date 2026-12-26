@@ -16,6 +16,7 @@
 #include "Amesos_Umfpack.h"
 
 #include "cl_Tracer.hpp"
+#include "cl_Communication_Tools.hpp"
 
 using namespace moris;
 using namespace dla;
@@ -49,6 +50,24 @@ Linear_Solver_Amesos::~Linear_Solver_Amesos()
 
 //-----------------------------------------------------------------------------
 
+sint Linear_Solver_Amesos::check_solver_status( sint aStatus, const char* aPhase )
+{
+    // Native failures can be reported only by the rank performing factorization.
+    // All ranks must leave together before the manager enters another backend.
+    if ( max_all( static_cast< sint >( aStatus != 0 ) ) == 0 )
+    {
+        return 0;
+    }
+
+    MORIS_LOG_INFO( "Amesos %s failed; local status = %i.", aPhase, aStatus );
+    delete mAmesosSolver;
+    mAmesosSolver     = nullptr;
+    mIsPastFirstSolve = false;
+    return 1;
+}
+
+//-----------------------------------------------------------------------------
+
 moris::sint
 Linear_Solver_Amesos::solve_linear_system()
 {
@@ -66,17 +85,26 @@ Linear_Solver_Amesos::solve_linear_system()
     // Perform symbolic factorization
     if ( !mParameterList.get< bool >( "symbolic_factorization" ) || !mIsPastFirstSolve )
     {
-        error = mAmesosSolver->SymbolicFactorization();
-        MORIS_ERROR( error == 0, "SYMBOLIC FACTORIZATION in Linear Solver Trilinos Amesos returned an error %i. Exiting linear solve", error );
+        error = this->check_solver_status( mAmesosSolver->SymbolicFactorization(), "symbolic factorization" );
+        if ( error != 0 )
+        {
+            return error;
+        }
     }
 
     // Perform numeric factorization
-    error = mAmesosSolver->NumericFactorization();
-    MORIS_ERROR( error == 0, "NUMERIC FACTORIZATION in Linear Solver Trilinos Amesos returned an error %i. Exiting linear solve", error );
+    error = this->check_solver_status( mAmesosSolver->NumericFactorization(), "numeric factorization" );
+    if ( error != 0 )
+    {
+        return error;
+    }
 
     // Solve linear system
-    error = mAmesosSolver->Solve();
-    MORIS_ERROR( error == 0, "Error in solving linear system with Amesos" );
+    error = this->check_solver_status( mAmesosSolver->Solve(), "solve" );
+    if ( error != 0 )
+    {
+        return error;
+    }
 
     mIsPastFirstSolve = true;
 
@@ -127,28 +155,32 @@ Linear_Solver_Amesos::solve_linear_system(
     moris::real startSymFactTime = 0.0;
     moris::real startNumFactTime = 0.0;
 
-    // Set all Aztec options
+    // Set native Amesos options
     this->set_solver_internal_parameters();
 
     // Get timing info
     Teuchos::ParameterList timingsList;
 
-    // Perform symbolic factorization
-    //    if ( !mParameterList.get< bool >( "symbolic_factorization" ) || !mIsPastFirstSolve )
-    //    {
-    // FIXME Symbilic factorization only if matrix graph changes
-    error = mAmesosSolver->SymbolicFactorization();
-
-    MORIS_ERROR( error == 0, "SYMBOLIC FACTORIZATION in Linear Solver Trilinos Amesos returned an error %i. Exiting linear solve", error );
-    //    }
+    // Each call currently creates a new native solver, so symbolic setup is required.
+    error = this->check_solver_status( mAmesosSolver->SymbolicFactorization(), "symbolic factorization" );
+    if ( error != 0 )
+    {
+        return error;
+    }
 
     // Perform numeric factorization // FIXME only if values of matrix change
-    error = mAmesosSolver->NumericFactorization();
-    MORIS_ERROR( error == 0, "NUMERIC FACTORIZATION in Linear Solver Trilinos Amesos returned an error %i. Exiting linear solve", error );
+    error = this->check_solver_status( mAmesosSolver->NumericFactorization(), "numeric factorization" );
+    if ( error != 0 )
+    {
+        return error;
+    }
 
     // Solve linear system
-    error = mAmesosSolver->Solve();
-    MORIS_ERROR( error == 0, "Error in solving linear system with Amesos" );
+    error = this->check_solver_status( mAmesosSolver->Solve(), "solve" );
+    if ( error != 0 )
+    {
+        return error;
+    }
 
     // compute exact residuals
     if ( mParameterList.get< bool >( "ComputeTrueResidual" ) )

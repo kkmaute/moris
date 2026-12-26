@@ -31,6 +31,9 @@ namespace moris::dla
 
         moris::uint mCallCounter = 0;
 
+        //! Status of the last solve, including configured fallback algorithms.
+        moris::sint mLastSolveStatus = 0;
+
         std::string mLhsOutputFileName;
 
       protected:
@@ -73,6 +76,13 @@ namespace moris::dla
          */
         void solver_linear_system( dla::Linear_Problem* aLinearProblem,
                 const moris::sint                       aIter );
+
+        /** @brief Return zero after convergence, otherwise the backend failure status. */
+        moris::sint
+        get_last_solve_status() const
+        {
+            return mLastSolveStatus;
+        }
 
         //--------------------------------------------------------------------------------------------------
 

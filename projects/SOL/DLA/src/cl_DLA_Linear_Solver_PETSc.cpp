@@ -99,6 +99,9 @@ Linear_Solver_PETSc::solve_linear_system(
     Mat tRHSVecs = static_cast< MultiVector_PETSc * >( aLinearSystem->get_solver_RHS() )->get_petsc_vector();
     Mat tLHSVecs = static_cast< MultiVector_PETSc * >( aLinearSystem->get_free_solver_LHS() )->get_petsc_vector();
 
+    sint tStatus = 0;
+    mSolNumIters = 0;
+
     for ( uint iNumRHS = 0; iNumRHS < mSolverInterface->get_num_rhs(); iNumRHS++ )
     {
         Vec tRHSVec, tLHSVec;
@@ -111,6 +114,20 @@ Linear_Solver_PETSc::solve_linear_system(
         VecAssemblyEnd( tLHSVec );
 
         PetscCallAbort( PETSC_COMM_WORLD, KSPSolve( mPetscKSPProblem, tRHSVec, tLHSVec ) );
+
+        // PETSc API success does not imply that the iteration converged. Keep
+        // a failure from any RHS so the solver manager can select a fallback.
+        KSPConvergedReason tReason;
+        PetscInt           tIterations;
+        PetscCallAbort( PETSC_COMM_WORLD, KSPGetConvergedReason( mPetscKSPProblem, &tReason ) );
+        PetscCallAbort( PETSC_COMM_WORLD, KSPGetIterationNumber( mPetscKSPProblem, &tIterations ) );
+        if ( tReason <= 0 && tStatus == 0 )
+        {
+            tStatus = tReason < 0 ? static_cast< sint >( tReason ) : -1;
+        }
+        mSolNumIters += tIterations;
+        MORIS_LOG_SPEC( "LinearSolverIterations_RHS_" + std::to_string( iNumRHS ), tIterations );
+
         MatDenseRestoreColumnVec( tRHSVecs, iNumRHS, &tRHSVec );
         MatDenseRestoreColumnVec( tLHSVecs, iNumRHS, &tLHSVec );
     }
@@ -122,7 +139,8 @@ Linear_Solver_PETSc::solve_linear_system(
 
     KSPDestroy( &mPetscKSPProblem );
 
-    return 0;
+    MORIS_LOG_SPEC( "LinearSolverIterations", mSolNumIters );
+    return tStatus;
 }
 
 //----------------------------------------------------------------------------------------

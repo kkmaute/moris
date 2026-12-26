@@ -10,6 +10,9 @@
 
 #include "cl_SOL_Dist_Map_Custom.hpp"
 
+#include <cstdio>
+#include <cstdlib>
+
 namespace moris
 {
     Dist_Map_Custom::Dist_Map_Custom( const Matrix< DDSMat >& aMyGlobalOwnedIds, const Matrix< DDSMat >& aMyGlobalOwnedAndSharedIds )
@@ -35,6 +38,8 @@ namespace moris
 
         // STEP 4: Allgather the data
         MPI_Allgatherv( aMyGlobalOwnedIds.data(), tSendCount, MPI_INT, tRecvBuf.memptr(), tRecvCounts.memptr(), tDispls.memptr(), MPI_INT, MPI_COMM_WORLD );
+
+        mApplicationToPetsc.reserve( tTotalCount );
 
         // now put the data in a map
         for ( sint i = 0; i < tTotalCount; i++ )
@@ -79,6 +84,8 @@ namespace moris
 
         // Create a map from the application ids to the petsc ids
         // to this we transfer everything to all processors ( this is similiar to AO object implemenation in petsc)
+        mApplicationToPetsc.reserve( tTotalCount );
+
         // now put the data in a map
         for ( sint i = 0; i < tTotalCount; i++ )
         {
@@ -124,6 +131,8 @@ namespace moris
         // STEP 4: Allgather the data
         MPI_Allgatherv( aMyGlobalOwnedIds.data(), tSendCount, MPI_INT, tRecvBuf.memptr(), tRecvCounts.memptr(), tDispls.memptr(), MPI_INT, MPI_COMM_WORLD );
 
+        mApplicationToPetsc.reserve( tTotalCount );
+
         // now put the data in a map
         for ( sint i = 0; i < tTotalCount; i++ )
         {
@@ -144,21 +153,43 @@ namespace moris
         {
             if ( id != -1 )
             {
-                id = mApplicationToPetsc[ id ];
+                const auto tEntry = mApplicationToPetsc.find( id );
+                if ( tEntry == mApplicationToPetsc.end() )
+                {
+                    // Element counts can differ by rank. An invalid assembly
+                    // ID cannot be recovered locally or checked by a reduction here.
+                    std::fprintf( stderr, "PETSc assembly on rank %d: unknown MORIS DOF ID %d.\n", static_cast< int >( par_rank() ), id );
+                    std::fflush( stderr );
+                    MPI_Abort( PETSC_COMM_WORLD, PETSC_ERR_ARG_OUTOFRANGE );
+                    std::abort();
+                }
+                id = tEntry->second;
             }
         }
     }
 
     //---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-        void
-    Dist_Map_Custom::map_from_moris_ids_to_petsc_ids( Matrix< DDUMat >& aGlobalIds )
+    void
+    Dist_Map_Custom::map_constraint_ids_to_petsc_ids( Matrix< DDUMat >& aGlobalIds ) const
     {
-        // Assuming Matrix<DDSMat> can be iterated and modified directly
-        for ( auto& id : aGlobalIds )
+        // All ranks must reject an invalid ID before exchanging constraints.
+        luint tUnknownId = 0;
+        for ( uint& tId : aGlobalIds )
         {
-            id = (uint)mApplicationToPetsc[ id ];
+            const auto tEntry = mApplicationToPetsc.find( tId );
+            if ( tEntry == mApplicationToPetsc.end() || tEntry->first < 0 )
+            {
+                tUnknownId = static_cast< luint >( tId ) + 1;
+                break;
+            }
+            tId = static_cast< uint >( tEntry->second );
         }
+
+        tUnknownId = max_all( tUnknownId );
+        MORIS_ERROR( tUnknownId == 0,
+                "Unknown constrained MORIS DOF ID %u.",
+                static_cast< uint >( tUnknownId - 1 ) );
     }
 
     Matrix< DDSMat >

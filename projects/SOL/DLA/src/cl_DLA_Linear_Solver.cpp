@@ -29,6 +29,17 @@
 using namespace moris;
 using namespace dla;
 
+namespace
+{
+    sint collective_solve_status( sint aStatus )
+    {
+        // Preserve the local backend code; ranks that only observe a remote
+        // failure return a generic failure and enter the same fallback branch.
+        const bool tFailed = max_all( static_cast< sint >( aStatus != 0 ) ) != 0;
+        return tFailed && aStatus == 0 ? 1 : aStatus;
+    }
+}    // namespace
+
 //--------------------------------------------------------------------------------------------------
 
 Linear_Solver::Linear_Solver(
@@ -66,7 +77,7 @@ void Linear_Solver::set_linear_algorithm(
         std::shared_ptr< Linear_Solver_Algorithm > aLinSolverAlgorithm )
 {
     // Check if list is smaller than given entry
-    if ( mLinearSolverList.size() >= aListEntry )
+    if ( aListEntry >= mLinearSolverList.size() )
     {
         // Resize to new entry value and set nullptr on new entries
         mLinearSolverList.resize( aListEntry + 1, nullptr );
@@ -85,51 +96,38 @@ void Linear_Solver::solver_linear_system(
     moris::sint tErrorStatus        = 0;
     moris::sint tTryRestartOnFailIt = 1;
 
+    mLastSolveStatus = 0;
+    MORIS_ERROR( !mLinearSolverList.empty() && mLinearSolverList( 0 ) != nullptr,
+            "Linear_Solver::solver_linear_system - No primary algorithm configured." );
+
     moris::sint tMaxNumLinRestarts =
             mParameterListLinearSolver.get< moris::sint >( "DLA_max_lin_solver_restarts" );
 
     std::string tRHSMatrixType = mParameterListLinearSolver.get< std::string >( "RHS_Matrix_Type" );
     aLinearProblem->set_rhs_matrix_type( tRHSMatrixType );
 
-    // if printing of LHS requested through input file, initialize hdf5 files here
-    // and save LHS before and after solve
-    if ( !this->get_LHS_output_filename().empty() )
+    const std::string tOutputName = this->get_LHS_output_filename();
+    if ( !tOutputName.empty() )
     {
-        // get current solution vector
-        Matrix< DDRMat > tLHS;
-        aLinearProblem->get_free_solver_LHS()->extract_copy( tLHS );
+        Matrix< DDRMat > tInitialGuess;
+        aLinearProblem->get_free_solver_LHS()->extract_copy( tInitialGuess );
 
-        // generate .hdf5 file
-        std::string tHdf5FilePath = this->get_LHS_output_filename() + ".hdf5";
-        MORIS_LOG_INFO( "Save LHS to file: %s ", tHdf5FilePath.c_str() );
-        hid_t  tFileID = create_hdf5_file( tHdf5FilePath );
+        const std::string tPath = tOutputName + ".hdf5";
+        MORIS_LOG_INFO( "Save LHS to file: %s ", tPath.c_str() );
+        hid_t  tFileID = create_hdf5_file( tPath );
         herr_t tStatus = 0;
-
-        // write initial guess to hdf5
-        save_matrix_to_hdf5_file( tFileID, "init_guess", tLHS, tStatus );
-
-        // solve system
-        tErrorStatus = mLinearSolverList( 0 )->solve_linear_system( aLinearProblem, aIter );
-
-        // get update after solve
-        aLinearProblem->get_free_solver_LHS()->extract_copy( tLHS );
-
-        // solve update to hdf5
-        save_matrix_to_hdf5_file( tFileID, "update", tLHS, tStatus );
-
-        // close hdf5
+        save_matrix_to_hdf5_file( tFileID, "init_guess", tInitialGuess, tStatus );
         close_hdf5_file( tFileID );
     }
-    // otherwise, don't save file and simply solve system
-    else
-    {
-        // solve system
-        tErrorStatus = mLinearSolverList( 0 )->solve_linear_system( aLinearProblem, aIter );
-    }
+
+    tErrorStatus = collective_solve_status( mLinearSolverList( 0 )->solve_linear_system( aLinearProblem, aIter ) );
 
     // Restart the linear solver using the current solution as an initial guess if the previous linear solve failed
-    while ( tErrorStatus != 0 && tTryRestartOnFailIt <= tMaxNumLinRestarts && (moris::sint)mLinearSolverList.size() <= tMaxNumLinRestarts )
+    while ( tErrorStatus != 0 && tTryRestartOnFailIt <= tMaxNumLinRestarts
+            && tTryRestartOnFailIt < static_cast< sint >( mLinearSolverList.size() ) )
     {
+        MORIS_ERROR( mLinearSolverList( tTryRestartOnFailIt ) != nullptr,
+                "Linear_Solver::solver_linear_system - Fallback algorithm is not configured." );
 
         // Compute current solution vector norm
         Vector< moris::real > tSolVecNorm = aLinearProblem->get_free_solver_LHS()->vec_norm2();
@@ -141,12 +139,27 @@ void Linear_Solver::solver_linear_system(
 
         // Re-solve scaled linear system with current solution as an initial guess
         tErrorStatus = mLinearSolverList( tTryRestartOnFailIt )->solve_linear_system( aLinearProblem, aIter );
+        tErrorStatus = collective_solve_status( tErrorStatus );
 
         // Iterate TryRestartOnFailIt counter
         tTryRestartOnFailIt = tTryRestartOnFailIt + 1;
     }
 
-    if ( ( tErrorStatus != 0 ) )
+    // Record the correction returned by the final solver attempt.
+    if ( !tOutputName.empty() )
+    {
+        Matrix< DDRMat > tUpdate;
+        aLinearProblem->get_free_solver_LHS()->extract_copy( tUpdate );
+
+        hid_t  tFileID = open_hdf5_file( tOutputName + ".hdf5" );
+        herr_t tStatus = 0;
+        save_matrix_to_hdf5_file( tFileID, "update", tUpdate, tStatus );
+        close_hdf5_file( tFileID );
+    }
+
+    mLastSolveStatus = tErrorStatus;
+
+    if ( tErrorStatus != 0 )
     {
         MORIS_LOG( " " );
         MORIS_LOG( "Linear Solver status absolute value = %i", tErrorStatus );

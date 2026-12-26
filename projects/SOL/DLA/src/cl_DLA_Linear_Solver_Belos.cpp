@@ -139,7 +139,7 @@ Linear_Solver_Belos::solve_linear_system(
     }
 
     // return solver status
-    return 0;
+    return tSolverConvergence == Belos::Converged ? 0 : 1;
 }
 
 //---------------------------------------------------------------------------------------------------

@@ -80,9 +80,6 @@ Matrix_PETSc::Matrix_PETSc(
         PetscCallAbort( PETSC_COMM_WORLD, ISLocalToGlobalMappingCreate( PETSC_COMM_WORLD, 1, tGlobalIds.numel(), tGlobalIds.data(), PETSC_COPY_VALUES, &mSubdomainMap ) );
         PetscCallAbort( PETSC_COMM_WORLD, MatSetLocalToGlobalMapping( mPETScMat, mSubdomainMap, mSubdomainMap ) );
 
-        // MORIS element matrices use column-major storage.
-        PetscCallAbort( PETSC_COMM_WORLD, MatSetOption( mPETScMat, MAT_ROW_ORIENTED, PETSC_FALSE ) );
-
         // The element-graph path grows the local graph dynamically. The sparsity
         // path below replaces this with preallocation based on global row counts.
         Mat tLocal;
@@ -90,6 +87,10 @@ Matrix_PETSc::Matrix_PETSc(
         PetscCallAbort( PETSC_COMM_WORLD, MatSetUp( tLocal ) );
         PetscCallAbort( PETSC_COMM_WORLD, MatSetOption( tLocal, MAT_NEW_NONZERO_ALLOCATION_ERR, PETSC_FALSE ) );
     }
+
+    // Both AIJ and MATIS receive column-major MORIS element values, including
+    // legacy interfaces that construct their graph from element contributions.
+    PetscCallAbort( PETSC_COMM_WORLD, MatSetOption( mPETScMat, MAT_ROW_ORIENTED, PETSC_FALSE ) );
 
     // Finalize setup of matrix
     MatSetUp( mPETScMat );
@@ -120,7 +121,12 @@ Matrix_PETSc::Matrix_PETSc(
     PetscInt tNonZeros = 16;
 
     // Define sparsity structure
+    MatSeqAIJSetPreallocation( mPETScMat, std::min< PetscInt >( tNonZeros, aRows ), nullptr );
     MatMPIAIJSetPreallocation( mPETScMat, tNonZeros, nullptr, tNonZeros, nullptr );
+
+    // Size-only matrices have no known graph. Transfer rows can exceed this
+    // initial capacity, especially for higher-order three-dimensional bases.
+    PetscCallAbort( PETSC_COMM_WORLD, MatSetOption( mPETScMat, MAT_NEW_NONZERO_ALLOCATION_ERR, PETSC_FALSE ) );
 
     // Finalize setup of matrix
     MatSetUp( mPETScMat );
@@ -209,14 +215,7 @@ void Matrix_PETSc::fill_matrix(
     }
 
     // add values into matrix
-    MatSetValues(
-            mPETScMat,
-            aNumMyDof,
-            tTempElemDofs.data(),
-            aNumMyDof,
-            tTempElemDofs.data(),
-            aA_val.data(),
-            ADD_VALUES );
+    PetscCallAbort( PETSC_COMM_WORLD, MatSetValues( mPETScMat, aNumMyDof, tTempElemDofs.data(), aNumMyDof, tTempElemDofs.data(), aA_val.data(), ADD_VALUES ) );
 }
 
 // ----------------------------------------------------------------------------
@@ -251,13 +250,7 @@ void Matrix_PETSc::insert_values(
     }
 
     // insert values into matrix
-    MatSetValues( mPETScMat,
-            tTempRowIDs.numel(),
-            tTempRowIDs.data(),
-            tTempColumnIDs.numel(),
-            tTempColumnIDs.data(),
-            aMatrixValues.data(),
-            INSERT_VALUES );
+    PetscCallAbort( PETSC_COMM_WORLD, MatSetValues( mPETScMat, tTempRowIDs.numel(), tTempRowIDs.data(), tTempColumnIDs.numel(), tTempColumnIDs.data(), aMatrixValues.data(), INSERT_VALUES ) );
 }
 
 // ----------------------------------------------------------------------------
@@ -386,7 +379,7 @@ void Matrix_PETSc::dirichlet_BC_vector(
     Matrix< DDUMat > tTempIDs = aMyConstraintDofs;
 
     Dist_Map_Custom* tCustomMap = dynamic_cast< Dist_Map_Custom* >( mMap );
-    tCustomMap->map_from_moris_ids_to_petsc_ids( tTempIDs );
+    tCustomMap->map_constraint_ids_to_petsc_ids( tTempIDs );
 
     // build vector with constrained dofs: unconstrained=0; constrained =1
     for ( moris::uint Ik = 0; Ik < aMyConstraintDofs.n_rows(); Ik++ )
@@ -432,7 +425,10 @@ void Matrix_PETSc::build_graph(
     }
     else
     {
-        MatMPIAIJSetPreallocation( mPETScMat, 0, aNonZeroDiagonal.memptr(), 0, aNonZeroOffDiagonal.memptr() );
+        // AIJ resolves to sequential or distributed storage by communicator size.
+        // Each specialized preallocator is a no-op for the other AIJ type.
+        PetscCallAbort( PETSC_COMM_WORLD, MatSeqAIJSetPreallocation( mPETScMat, 0, aNonZeroDiagonal.memptr() ) );
+        PetscCallAbort( PETSC_COMM_WORLD, MatMPIAIJSetPreallocation( mPETScMat, 0, aNonZeroDiagonal.memptr(), 0, aNonZeroOffDiagonal.memptr() ) );
     }
 
     // ask the matrix to keep the sparsity pattern

@@ -8,6 +8,7 @@ include_directories(DLA_Test_Proxy)
 # Sources.
 set(TEST_SOURCES
     test_main.cpp
+    UT_DLA_Solver_Regression.cpp
     UT_PETSc_Adjoint_Carry.cpp
     cl_Dist_Vector_Test.cpp # > VectorType error
     cl_Linear_Solver_Test.cpp
@@ -46,6 +47,13 @@ set_target_properties(${DLA_TEST} PROPERTIES OUTPUT_NAME ${DLA_TEST}${EXE_EXT})
 # Register tests for the configured MPI process counts.
 moris_register_unit_tests(${DLA_TEST} ${MORIS_TEST_PROCS})
 
+# Isolate the HDF5 output fixture from the legacy eigensolver cases.
+add_test(NAME DLA-Fallback-Output-test-1-procs
+         COMMAND ${MORIS_EXECUTE_COMMAND} -n 1 ${VALGRIND} ${VALGRIND_OPTIONS}
+                 $<TARGET_FILE:${DLA_TEST}> "[DLAFallbackOutput]"
+)
+set_tests_properties(DLA-Fallback-Output-test-1-procs PROPERTIES PROCESSORS 1)
+
 # PETSc cannot be initialized again after finalization. Run BDDC in separate
 # processes from legacy tests that manage their own PETSc lifetime.
 if(MORIS_HAVE_PETSC)
@@ -54,6 +62,14 @@ if(MORIS_HAVE_PETSC)
         set(bddc_process_counts ${MORIS_TEST_PROCS})
     endif()
     foreach(procs IN LISTS bddc_process_counts)
+        add_test(NAME DLA-PETSc-Regression-test-${procs}-procs
+                 COMMAND ${MORIS_EXECUTE_COMMAND} -n ${procs} ${VALGRIND} ${VALGRIND_OPTIONS}
+                         $<TARGET_FILE:${DLA_TEST}> "[PETScSolverRegression]"
+        )
+        set_tests_properties(
+            DLA-PETSc-Regression-test-${procs}-procs PROPERTIES PROCESSORS ${procs}
+        )
+
         add_test(NAME DLA-BDDC-test-${procs}-procs
                  COMMAND ${MORIS_EXECUTE_COMMAND} -n ${procs} ${VALGRIND} ${VALGRIND_OPTIONS}
                          $<TARGET_FILE:${DLA_TEST}> "[PETSc_BDDC]"

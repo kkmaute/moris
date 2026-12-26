@@ -31,6 +31,9 @@ namespace moris::dla
 
         bool mIsPastFirstSolve;
 
+        /** @brief Release failed native state and return a collective solve status. */
+        sint check_solver_status( sint aStatus, const char* aPhase );
+
       protected:
 
       public:

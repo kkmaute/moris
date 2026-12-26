@@ -254,13 +254,20 @@ Vector_PETSc::vec_plus_vec(
 //-----------------------------------------------------------------------------
 
 void
+Vector_PETSc::scale_vector( const real& aValue )
+{
+    PetscCallAbort( PETSC_COMM_WORLD, VecScale( mPetscVector, aValue ) );
+}
+
+//-----------------------------------------------------------------------------
+
+void
 Vector_PETSc::scale_vector(
         const real& aValue,
         const uint& aVecIndex )
 {
-    PetscScalar tValue = aValue;
-
-    VecScale( mPetscVector, tValue );
+    MORIS_ERROR( aVecIndex == 0, "Vector_PETSc::scale_vector - RHS column out of range." );
+    this->scale_vector( aValue );
 }
 
 //-----------------------------------------------------------------------------

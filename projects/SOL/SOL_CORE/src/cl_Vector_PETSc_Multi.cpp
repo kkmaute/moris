@@ -13,6 +13,7 @@
 //  #include <petsc/private/vecimpl.h>
 
 #include "cl_Vector_PETSc_Multi.hpp"
+#include <utility>
 #include <petscviewerhdf5.h>
 
 extern moris::Comm_Manager gMorisComm;
@@ -31,6 +32,11 @@ namespace
 
     bool same_vector_layout( Dist_Map_Custom& aLeft, Dist_Map_Custom& aRight )
     {
+        if ( &aLeft == &aRight )
+        {
+            return true;
+        }
+
         if ( aLeft.is_full_map() != aRight.is_full_map() )
         {
             return false;
@@ -54,18 +60,15 @@ namespace
 
     // Release borrowed columns before their matrices, including when MORIS
     // reports a PETSc failure by throwing. Cleanup must not throw a second error.
-    struct Petsc_Carry_Transfer
+    struct Petsc_Transfer_Columns
     {
-        IS         mFrom              = nullptr;
-        IS         mTo                = nullptr;
-        VecScatter mScatter           = nullptr;
-        Mat        mSource            = nullptr;
-        Mat        mDestination       = nullptr;
-        PetscInt   mColumn            = 0;
-        Vec        mSourceColumn      = nullptr;
-        Vec        mDestinationColumn = nullptr;
+        Mat      mSource            = nullptr;
+        Mat      mDestination       = nullptr;
+        PetscInt mColumn            = 0;
+        Vec      mSourceColumn      = nullptr;
+        Vec      mDestinationColumn = nullptr;
 
-        ~Petsc_Carry_Transfer()
+        ~Petsc_Transfer_Columns()
         {
             if ( mSourceColumn != nullptr )
             {
@@ -73,14 +76,32 @@ namespace
             }
             if ( mDestinationColumn != nullptr )
             {
-                MatDenseRestoreColumnVecWrite( mDestination, mColumn, &mDestinationColumn );
+                MatDenseRestoreColumnVec( mDestination, mColumn, &mDestinationColumn );
             }
+        }
+    };
+}    // namespace
+
+namespace moris
+{
+    // Native object IDs distinguish new sources even when allocator addresses
+    // are reused. Maps remain immutable for the lifetime of their vectors.
+    struct MultiVector_PETSc::Import_Plan
+    {
+        PetscObjectId mSourceId      = 0;
+        bool          mRequireAllIds = true;
+        IS            mFrom          = nullptr;
+        IS            mTo            = nullptr;
+        VecScatter    mScatter       = nullptr;
+
+        ~Import_Plan()
+        {
             VecScatterDestroy( &mScatter );
             ISDestroy( &mFrom );
             ISDestroy( &mTo );
         }
     };
-}    // namespace
+}    // namespace moris
 
 // ----------------------------------------------------------------------------
 
@@ -92,6 +113,9 @@ MultiVector_PETSc::MultiVector_PETSc(
         : sol::Dist_Vector( aManageMap )
         , mNumVectors( aNumVectors )
 {
+    // Keep the distributed-vector interface consistent with the native columns.
+    sol::Dist_Vector::mNumVectors = aNumVectors;
+
     // store map as PETSc map
     mMap = reinterpret_cast< Dist_Map_Custom* >( aMap );
 
@@ -146,6 +170,7 @@ MultiVector_PETSc::MultiVector_PETSc(
 
 MultiVector_PETSc::~MultiVector_PETSc()
 {
+    mImportPlan.reset();
     MatDestroy( &mPetscVector );
 
     if ( mManageMap )
@@ -265,7 +290,7 @@ void MultiVector_PETSc::dirichlet_BC_vector(
 {
     // Assembly uses PETSc row numbers. MORIS IDs may be sparse or reordered.
     Matrix< DDUMat > tConstraintIds = aMyConstraintDofs;
-    mMap->map_from_moris_ids_to_petsc_ids( tConstraintIds );
+    mMap->map_constraint_ids_to_petsc_ids( tConstraintIds );
 
     // Constraints may be reported only on an owning rank, while contributions
     // to those rows can originate anywhere. Exchange only the constrained IDs.
@@ -333,65 +358,111 @@ void MultiVector_PETSc::add_vector( sol::Dist_Vector& aSourceVec, sol::Dist_Vect
     MORIS_ERROR( max_all( (sint)!tValidOperands ) == 0,
             "MultiVector_PETSc::add_vector - PETSc operands, equal RHS counts and a distinct matching-layout workspace are required." );
 
-    const auto&      tRequestedIds = mMap->is_full_map()
-                                           ? mMap->get_moris_ids_owned_and_shared()
-                                           : mMap->get_moris_ids_owned();
-    Matrix< DDSMat > tFrom( tRequestedIds.numel(), 1 );
-    Matrix< DDSMat > tTo( tRequestedIds.numel(), 1 );
-    bool             tMissingId = false;
+    tWorkspace->copy_from( *tSource );
+    this->vec_plus_vec( 1.0, aWorkspace, 1.0 );
+}
 
-    if ( tSource->mMap->is_full_map() )
+//-----------------------------------------------------------------------------
+
+void MultiVector_PETSc::copy_from( MultiVector_PETSc& aSource, bool aRequireAllIds )
+{
+    PetscObjectId tSourceId;
+    check_vector_petsc_error( PetscObjectGetId( (PetscObject)aSource.mPetscVector, &tSourceId ), "PetscObjectGetId" );
+
+    // Scatter construction is collective even when only one rank sees a new
+    // source. Invalidate the plan consistently before rebuilding any metadata.
+    const bool tRebuild = !mImportPlan || mImportPlan->mSourceId != tSourceId
+                       || mImportPlan->mRequireAllIds != aRequireAllIds;
+    if ( max_all( static_cast< sint >( tRebuild ) ) != 0 )
     {
-        // Full maps are rank-local owned/ghost copies, not global row numbers.
-        // They can supply only IDs present in this rank's local source copy.
-        tFrom = tSource->mMap->map_from_moris_ids_to_indices( tRequestedIds );
+        mImportPlan.reset();
     }
 
-    for ( uint i = 0; i < tRequestedIds.numel(); ++i )
+    if ( !mImportPlan )
     {
-        if ( !tSource->mMap->is_full_map() )
+        auto*            tSource       = &aSource;
+        const auto&      tRequestedIds = mMap->is_full_map()
+                                               ? mMap->get_moris_ids_owned_and_shared()
+                                               : mMap->get_moris_ids_owned();
+        Matrix< DDSMat > tFrom( tRequestedIds.numel(), 1 );
+        Matrix< DDSMat > tTo( tRequestedIds.numel(), 1 );
+        bool             tMissingId = false;
+        uint             tCount     = 0;
+
+        if ( tSource->mMap->is_full_map() )
         {
-            const auto tEntry = tSource->mMap->mApplicationToPetsc.find( tRequestedIds( i ) );
-            tFrom( i )        = tEntry == tSource->mMap->mApplicationToPetsc.end() ? -1 : tEntry->second;
+            // Full maps are rank-local owned/ghost copies, not global row numbers.
+            // They can supply only IDs present in this rank's local source copy.
+            tFrom = tSource->mMap->map_from_moris_ids_to_indices( tRequestedIds );
         }
-        tMissingId = tMissingId || tFrom( i ) < 0;
 
-        // This lookup must not insert a missing ID with PETSc index zero.
-        const auto tEntry = mMap->mApplicationToPetsc.find( tRequestedIds( i ) );
-        tTo( i )          = mMap->is_full_map() ? (sint)i
-                                                : ( tEntry == mMap->mApplicationToPetsc.end() ? -1 : tEntry->second );
-        tMissingId        = tMissingId || tTo( i ) < 0;
+        for ( uint i = 0; i < tRequestedIds.numel(); ++i )
+        {
+            if ( !tSource->mMap->is_full_map() )
+            {
+                const auto tEntry = tSource->mMap->mApplicationToPetsc.find( tRequestedIds( i ) );
+                tFrom( i )        = tEntry == tSource->mMap->mApplicationToPetsc.end() ? -1 : tEntry->second;
+            }
+            const sint tSourceRow = tFrom( i );
+            if ( tSourceRow < 0 )
+            {
+                // A staggered owned-to-full import updates only its subsystem.
+                // Strict carry additions still require every destination DOF.
+                tMissingId = tMissingId || aRequireAllIds;
+                continue;
+            }
+
+            // This lookup must not insert a missing ID with PETSc index zero.
+            const auto tEntry     = mMap->mApplicationToPetsc.find( tRequestedIds( i ) );
+            const sint tTargetRow = mMap->is_full_map() ? (sint)i
+                                                        : ( tEntry == mMap->mApplicationToPetsc.end() ? -1 : tEntry->second );
+            tMissingId            = tMissingId || tTargetRow < 0;
+            tFrom( tCount )       = tSourceRow;
+            tTo( tCount++ )       = tTargetRow;
+        }
+        MORIS_ERROR( max_all( (sint)tMissingId ) == 0,
+                "MultiVector_PETSc::copy_from - A destination DOF is missing from the source map (or local full-map copy)." );
+
+        tFrom.resize( tCount, 1 );
+        tTo.resize( tCount, 1 );
+        auto tPlan            = std::make_unique< Import_Plan >();
+        tPlan->mSourceId      = tSourceId;
+        tPlan->mRequireAllIds = aRequireAllIds;
+        check_vector_petsc_error( ISCreateGeneral( PETSC_COMM_SELF, tFrom.numel(), tFrom.data(), PETSC_COPY_VALUES, &tPlan->mFrom ), "ISCreateGeneral(source)" );
+        check_vector_petsc_error( ISCreateGeneral( PETSC_COMM_SELF, tTo.numel(), tTo.data(), PETSC_COPY_VALUES, &tPlan->mTo ), "ISCreateGeneral(destination)" );
+        mImportPlan = std::move( tPlan );
     }
-    MORIS_ERROR( max_all( (sint)tMissingId ) == 0,
-            "MultiVector_PETSc::add_vector - A destination DOF is missing from the source map (or local full-map copy)." );
 
-    Petsc_Carry_Transfer tTransfer;
-    tTransfer.mSource      = tSource->mPetscVector;
-    tTransfer.mDestination = tWorkspace->mPetscVector;
-    check_vector_petsc_error( ISCreateGeneral( PETSC_COMM_SELF, tFrom.numel(), tFrom.data(), PETSC_COPY_VALUES, &tTransfer.mFrom ), "ISCreateGeneral(source)" );
-    check_vector_petsc_error( ISCreateGeneral( PETSC_COMM_SELF, tTo.numel(), tTo.data(), PETSC_COPY_VALUES, &tTransfer.mTo ), "ISCreateGeneral(destination)" );
+    Petsc_Transfer_Columns tTransfer;
+    tTransfer.mSource      = aSource.mPetscVector;
+    tTransfer.mDestination = mPetscVector;
 
-    // Set up one communication pattern per addition and reuse it for every
-    // objective column. Each owned destination is written once, not summed
-    // once per ghost copy. The immutable source carry is accessed read-only.
+    // Each destination entry is replaced once, regardless of ghost copies.
+    // Reuse the same scatter for every RHS column and subsequent import.
     for ( uint iColumn = 0; iColumn < mNumVectors; ++iColumn )
     {
         tTransfer.mColumn = iColumn;
         check_vector_petsc_error( MatDenseGetColumnVecRead( tTransfer.mSource, iColumn, &tTransfer.mSourceColumn ), "MatDenseGetColumnVecRead" );
-        check_vector_petsc_error( MatDenseGetColumnVecWrite( tTransfer.mDestination, iColumn, &tTransfer.mDestinationColumn ), "MatDenseGetColumnVecWrite" );
-        if ( iColumn == 0 )
+        // Read/write access preserves unrelated fields in a partial import.
+        check_vector_petsc_error( MatDenseGetColumnVec( tTransfer.mDestination, iColumn, &tTransfer.mDestinationColumn ), "MatDenseGetColumnVec" );
+        if ( mImportPlan->mScatter == nullptr )
         {
-            check_vector_petsc_error( VecScatterCreate( tTransfer.mSourceColumn, tTransfer.mFrom, tTransfer.mDestinationColumn, tTransfer.mTo, &tTransfer.mScatter ), "VecScatterCreate" );
+            check_vector_petsc_error( VecScatterCreate( tTransfer.mSourceColumn, mImportPlan->mFrom, tTransfer.mDestinationColumn, mImportPlan->mTo, &mImportPlan->mScatter ), "VecScatterCreate" );
         }
-        check_vector_petsc_error( VecScatterBegin( tTransfer.mScatter, tTransfer.mSourceColumn, tTransfer.mDestinationColumn, INSERT_VALUES, SCATTER_FORWARD ), "VecScatterBegin" );
-        check_vector_petsc_error( VecScatterEnd( tTransfer.mScatter, tTransfer.mSourceColumn, tTransfer.mDestinationColumn, INSERT_VALUES, SCATTER_FORWARD ), "VecScatterEnd" );
+        check_vector_petsc_error( VecScatterBegin( mImportPlan->mScatter, tTransfer.mSourceColumn, tTransfer.mDestinationColumn, INSERT_VALUES, SCATTER_FORWARD ), "VecScatterBegin" );
+        check_vector_petsc_error( VecScatterEnd( mImportPlan->mScatter, tTransfer.mSourceColumn, tTransfer.mDestinationColumn, INSERT_VALUES, SCATTER_FORWARD ), "VecScatterEnd" );
         check_vector_petsc_error( MatDenseRestoreColumnVecRead( tTransfer.mSource, iColumn, &tTransfer.mSourceColumn ), "MatDenseRestoreColumnVecRead" );
         tTransfer.mSourceColumn = nullptr;
-        check_vector_petsc_error( MatDenseRestoreColumnVecWrite( tTransfer.mDestination, iColumn, &tTransfer.mDestinationColumn ), "MatDenseRestoreColumnVecWrite" );
+        check_vector_petsc_error( MatDenseRestoreColumnVec( tTransfer.mDestination, iColumn, &tTransfer.mDestinationColumn ), "MatDenseRestoreColumnVec" );
         tTransfer.mDestinationColumn = nullptr;
     }
+}
 
-    this->vec_plus_vec( 1.0, aWorkspace, 1.0 );
+//-----------------------------------------------------------------------------
+
+void MultiVector_PETSc::scale_vector( const real& aValue )
+{
+    check_vector_petsc_error( MatScale( mPetscVector, aValue ), "MatScale" );
 }
 
 //-----------------------------------------------------------------------------
@@ -400,22 +471,29 @@ void MultiVector_PETSc::scale_vector(
         const real& aValue,
         const uint& aVecIndex )
 {
-    PetscScalar tValue = aValue;
-
-    MatScale( mPetscVector, tValue );
+    MORIS_ERROR( aVecIndex < mNumVectors, "MultiVector_PETSc::scale_vector - RHS column out of range." );
+    Vec tColumn;
+    check_vector_petsc_error( MatDenseGetColumnVec( mPetscVector, aVecIndex, &tColumn ), "MatDenseGetColumnVec" );
+    check_vector_petsc_error( VecScale( tColumn, aValue ), "VecScale" );
+    check_vector_petsc_error( MatDenseRestoreColumnVec( mPetscVector, aVecIndex, &tColumn ), "MatDenseRestoreColumnVec" );
 }
 
 //-----------------------------------------------------------------------------
 
 void MultiVector_PETSc::vec_put_scalar( const real& aValue )
 {
-    PetscScalar tValue = aValue;
-
-    MatZeroEntries( mPetscVector );
-
-    if ( tValue != 0.0 )
+    if ( aValue == 0.0 )
     {
-        MatShift( mPetscVector, tValue );
+        check_vector_petsc_error( MatZeroEntries( mPetscVector ), "MatZeroEntries" );
+        return;
+    }
+
+    for ( uint c = 0; c < mNumVectors; ++c )
+    {
+        Vec tColumn;
+        check_vector_petsc_error( MatDenseGetColumnVecWrite( mPetscVector, c, &tColumn ), "MatDenseGetColumnVecWrite" );
+        check_vector_petsc_error( VecSet( tColumn, aValue ), "VecSet" );
+        check_vector_petsc_error( MatDenseRestoreColumnVecWrite( mPetscVector, c, &tColumn ), "MatDenseRestoreColumnVecWrite" );
     }
 }
 
@@ -507,101 +585,26 @@ void MultiVector_PETSc::extract_copy( Vector< real >& aVector )
 
 void MultiVector_PETSc::import_local_to_global( sol::Dist_Vector& aSourceVec )
 {
-    // MORIS_ASSERT( false, "import_local_to_global() not implemented for petsc" );
-    // cast source vector to MultiVector_PETSc
-    MultiVector_PETSc& tPetscSourceVec = dynamic_cast< MultiVector_PETSc& >( aSourceVec );
+    auto*      tSource     = dynamic_cast< MultiVector_PETSc* >( &aSourceVec );
+    const bool tValid      = tSource != nullptr && mNumVectors == tSource->mNumVectors;
+    const bool tSelfImport = tSource == this;
 
-    // get raw multi vector of source vector
-    Mat tSourceVec = tPetscSourceVec.get_petsc_vector();
+    // Validate operands and detect self-imports with the same reduction.
+    const sint tImportStatus = max_all( tValid ? static_cast< sint >( tSelfImport ) : sint( 2 ) );
+    MORIS_ERROR( tImportStatus < 2,
+            "MultiVector_PETSc::import_local_to_global - PETSc operands and matching RHS counts are required." );
 
-    // // get petsc map of source vector
-    Dist_Map_Custom* tSourceMap = dynamic_cast< Dist_Map_Custom* >( tPetscSourceVec.get_map() );
-
-    // the case where one imnports a full vector(sequntail) to a paralle vector
-    if ( tSourceMap->is_full_map() and !mMap->is_full_map() )
+    // A rank-local full vector can alias only on some ranks. Reject that
+    // combination before the collective import or its column borrows begin.
+    if ( tImportStatus == 1 )
     {
-        // create the IS objects to do the scatter
-        IS tFrom, tTo;
-
-        // the data is transfred from the parallel owned and shared
-        Matrix< DDSMat > tOwnedMorisIds        = mMap->get_moris_ids_owned();
-        Matrix< DDSMat > tSequantalVectorIndex = tSourceMap->map_from_moris_ids_to_indices( tOwnedMorisIds );
-        ISCreateGeneral( PETSC_COMM_WORLD, tSequantalVectorIndex.numel(), tSequantalVectorIndex.data(), PETSC_USE_POINTER, &tFrom );
-
-        //
-        Matrix< DDSMat > tOwnedMorisIdsDest = mMap->get_moris_ids_owned();
-        mMap->map_from_moris_ids_to_petsc_ids( tOwnedMorisIdsDest );
-        ISCreateGeneral( PETSC_COMM_WORLD, tOwnedMorisIdsDest.numel(), tOwnedMorisIdsDest.data(), PETSC_USE_POINTER, &tTo );
-
-        for ( uint iVecIndex = 0; iVecIndex < mNumVectors; iVecIndex++ )
-        {
-            Vec tSourceVecSingle;
-            MatDenseGetColumnVec( tSourceVec, iVecIndex, &tSourceVecSingle );
-
-            Vec mPetscVectorSingle;
-            MatDenseGetColumnVec( mPetscVector, iVecIndex, &mPetscVectorSingle );
-
-            VecScatter tVecScatter;
-            VecScatterCreate( tSourceVecSingle, tFrom, mPetscVectorSingle, tTo, &tVecScatter );
-
-            // perform scattering
-            VecScatterBegin( tVecScatter, tSourceVecSingle, mPetscVectorSingle, INSERT_VALUES, SCATTER_FORWARD );
-            VecScatterEnd( tVecScatter, tSourceVecSingle, mPetscVectorSingle, INSERT_VALUES, SCATTER_FORWARD );
-
-            // destroy the scatter vector object
-            VecScatterDestroy( &tVecScatter );
-
-            // free the petsc memoery objects
-            MatDenseRestoreColumnVec( tSourceVec, iVecIndex, &tSourceVecSingle );
-            MatDenseRestoreColumnVec( mPetscVector, iVecIndex, &mPetscVectorSingle );
-        }
-
-        ISDestroy( &tFrom );
-        ISDestroy( &tTo );
+        MORIS_ERROR( min_all( static_cast< sint >( tSelfImport ) ) == 1,
+                "MultiVector_PETSc::import_local_to_global - Source and destination alias on only some ranks." );
+        return;
     }
 
-    // the case where one imnports a parallel vector(source) to a full vector(sequntail)
-    if ( mMap->is_full_map() and !tSourceMap->is_full_map() )
-    {
-        // create the IS objects to do the scatter
-        IS tFrom, tTo;
-
-        // the data is transfred from the parallel owned and shared
-        Matrix< DDSMat > tOwnedMorisIds = tSourceMap->get_moris_ids_owned_and_shared();
-        tSourceMap->map_from_moris_ids_to_petsc_ids( tOwnedMorisIds );
-        ISCreateGeneral( PETSC_COMM_WORLD, tOwnedMorisIds.numel(), tOwnedMorisIds.data(), PETSC_USE_POINTER, &tFrom );
-
-        //
-        Matrix< DDSMat > tOwnedMorisIdsDest    = tSourceMap->get_moris_ids_owned_and_shared();    // changed from mMap
-        Matrix< DDSMat > tSequantalVectorIndex = mMap->map_from_moris_ids_to_indices( tOwnedMorisIdsDest );
-        ISCreateGeneral( PETSC_COMM_WORLD, tSequantalVectorIndex.numel(), tSequantalVectorIndex.data(), PETSC_USE_POINTER, &tTo );
-
-        for ( uint iVecIndex = 0; iVecIndex < mNumVectors; iVecIndex++ )
-        {
-            Vec tSourceVecSingle;
-            MatDenseGetColumnVec( tSourceVec, iVecIndex, &tSourceVecSingle );
-
-            Vec mPetscVectorSingle;
-            MatDenseGetColumnVec( mPetscVector, iVecIndex, &mPetscVectorSingle );
-
-            VecScatter tVecScatter;
-            VecScatterCreate( tSourceVecSingle, tFrom, mPetscVectorSingle, tTo, &tVecScatter );
-
-            // perform scattering
-            VecScatterBegin( tVecScatter, tSourceVecSingle, mPetscVectorSingle, INSERT_VALUES, SCATTER_FORWARD );
-            VecScatterEnd( tVecScatter, tSourceVecSingle, mPetscVectorSingle, INSERT_VALUES, SCATTER_FORWARD );
-
-            // destroy the scatter vector object
-            VecScatterDestroy( &tVecScatter );
-
-            // free the petsc memoery objects
-            MatDenseRestoreColumnVec( tSourceVec, iVecIndex, &tSourceVecSingle );
-            MatDenseRestoreColumnVec( mPetscVector, iVecIndex, &mPetscVectorSingle );
-        }
-
-        ISDestroy( &tFrom );
-        ISDestroy( &tTo );
-    }
+    const bool tRequireAllIds = tSource->mMap->is_full_map() || !mMap->is_full_map();
+    this->copy_from( *tSource, tRequireAllIds );
 }
 
 //-----------------------------------------------------------------------------

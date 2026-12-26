@@ -163,14 +163,13 @@ namespace moris::sol
          */
         virtual void add_vector( Dist_Vector& aSourceVec, Dist_Vector& aWorkspace );
 
-        /**
-         * Scales this vector.
-         *
-         * @param[in] aScaleThis    Scaling value for this vector.
-         */
+        /** @brief Scale every RHS column. */
+        virtual void scale_vector( const moris::real& aValue ) = 0;
+
+        /** @brief Scale the selected zero-based RHS column. */
         virtual void scale_vector(
                 const moris::real& aValue,
-                const moris::uint& aVecIndex = 0 ) = 0;
+                const moris::uint& aVecIndex ) = 0;
 
         /**
          * Inserts the argument value into all entries of this vector.

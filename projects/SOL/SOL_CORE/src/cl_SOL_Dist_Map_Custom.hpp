@@ -87,8 +87,9 @@ namespace moris
     map_from_moris_ids_to_petsc_ids( Matrix< DDSMat >& aGlobalIds );
 
     //---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-         void
-    map_from_moris_ids_to_petsc_ids( Matrix< DDUMat >& aGlobalIds );
+        /** Map constrained DOFs and reject unknown IDs collectively. */
+        void
+        map_constraint_ids_to_petsc_ids( Matrix< DDUMat >& aGlobalIds ) const;
 
         //---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 

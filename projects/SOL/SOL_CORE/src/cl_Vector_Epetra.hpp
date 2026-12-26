@@ -19,6 +19,7 @@
 // C++ system files
 #include <cstdio>
 #include <iostream>
+#include <memory>
 
 // Project header files
 #include "cl_Map_Epetra.hpp"
@@ -48,11 +49,17 @@ namespace moris
         /** @brief Owned native multivector, initially constructed as an Epetra_FEVector. */
         Epetra_MultiVector* mEpetraVector = nullptr;
 
+        /** @brief Retain the source map data used to identify the cached import. */
+        std::unique_ptr< Epetra_BlockMap > mImportSourceMap;
+
         /** @brief Borrowed pointer into native local column storage; refreshed after HDF5 loading. */
         moris::real* mValuesPtr;
 
         /** @brief Whether construction selected the map's free-point layout. */
         const bool mVecBuildWithPointMap;
+
+        /** @brief Collectively reuse or build the importer for the selected source map. */
+        const Epetra_Import& get_importer( const Vector_Epetra& aSource );
 
       protected:
 
@@ -191,16 +198,12 @@ namespace moris
         void vector_global_assembly() override;
 
         /**
-         * @brief Compute a weighted multivector update on matching distributed layouts.
+         * @brief Compute a weighted multivector update in MORIS DOF ID order.
          *
-         * For matching maps, evaluates
-         * \f$\mathrm{this}=aScaleA\,aVecA+aScaleThis\,\mathrm{this}\f$ for all columns.
-         * @param[in] aScaleA Multiplier of the source in the matching-map update.
+         * @param[in] aScaleA Multiplier of the source entries.
          * @param[in] aVecA Epetra source multivector with compatible RHS columns.
          * @param[in] aScaleThis Multiplier of this vector's existing entries.
-         * @pre Use matching maps for a general weighted multivector update.
-         * @note The legacy different-map fallback adds only column 0 and does not
-         *       apply aScaleA. Use add_vector() for map-aware unscaled addition.
+         * @note All ranks participate in deciding whether to import by MORIS DOF ID.
          */
         void vec_plus_vec(
                 const moris::real& aScaleA,
@@ -226,16 +229,13 @@ namespace moris
                 sol::Dist_Vector& aSourceVec,
                 sol::Dist_Vector& aWorkspace ) override;
 
-        /**
-         * @brief Multiply native vector entries by a scalar.
-         * @param[in] aValue Scaling factor.
-         * @param[in] aVecIndex Zero scales every RHS column; a positive index selects only
-         *                      that zero-based column. Index zero cannot select column 0 alone.
-         * @pre A positive column index is less than the number of RHS columns.
-         */
+        /** @brief Scale every RHS column. */
+        void scale_vector( const moris::real& aValue ) override;
+
+        /** @brief Scale the selected zero-based RHS column. */
         void scale_vector(
                 const moris::real& aValue,
-                const moris::uint& aVecIndex = 0 ) override;
+                const moris::uint& aVecIndex ) override;
 
         /**
          * @brief Copy/import source values into this vector using the application maps.
@@ -244,10 +244,8 @@ namespace moris
          * Import with Insert mode, matching rows by global ID and retaining the
          * source values. The first different-map transfer creates a cached importer.
          * @param[in] aSourceVec Epetra source multivector with compatible column count.
-         * @pre Current and subsequent different-map imports use a source/target map pair
-         *      compatible with the cached importer; map changes do not rebuild it here.
-         * @note Different-map transfers can communicate and require participation by
-         *       all ranks in the import communicator. This operation does not sum values.
+         * @note All ranks participate in copy and cache-invalidation decisions.
+         *       This operation does not sum values.
          */
         void import_local_to_global( sol::Dist_Vector& aSourceVec ) override;
 

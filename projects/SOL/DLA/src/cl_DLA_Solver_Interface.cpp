@@ -12,6 +12,7 @@
 #include "cl_SOL_Dist_Matrix.hpp"
 #include "cl_SOL_Dist_Vector.hpp"
 #include "cl_SOL_Warehouse.hpp"
+#include "cl_Communication_Tools.hpp"
 
 using namespace moris;
 
@@ -26,10 +27,14 @@ void Solver_Interface::build_graph(
         // compute the sparsity pattern
         this->compute_sparsity_pattern();
 
-        // build the sparsity pattern based on the
-        aMat->build_graph( mNonZeroDigonal, mNonZeroOffDigonal );
-
-        return;
+        // Legacy interfaces can omit row counts. All ranks must then use the
+        // element graph instead of preallocating an empty matrix. Empty ranks
+        // still participate when other ranks provide a sparsity pattern.
+        if ( max_all( static_cast< uint >( !mNonZeroDigonal.empty() ) ) > 0 )
+        {
+            aMat->build_graph( mNonZeroDigonal, mNonZeroOffDigonal );
+            return;
+        }
     }
 
     // Get local number of elements

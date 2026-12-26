@@ -94,9 +94,13 @@ namespace moris
                 sol::Dist_Vector&  aVecA,
                 const moris::real& aScaleThis ) override;
 
+        /** @brief Scale every RHS column. */
+        void scale_vector( const moris::real& aValue ) override;
+
+        /** @brief Scale the selected zero-based RHS column. */
         void scale_vector(
                 const moris::real& aValue,
-                const moris::uint& aVecIndex = 0 ) override;
+                const moris::uint& aVecIndex ) override;
 
         void import_local_to_global(
                 sol::Dist_Vector& aSourceVec ) override;

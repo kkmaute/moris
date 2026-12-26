@@ -9,7 +9,14 @@
  */
 
 #include "cl_Vector_Epetra.hpp"
+
+#include <algorithm>
+#include <memory>
 #include <string>
+
+#include "cl_Communication_Tools.hpp"
+#include "Epetra_Import.h"
+#include "Epetra_MultiVector.h"
 #include "fn_print.hpp"
 
 using namespace moris;
@@ -243,68 +250,47 @@ void Vector_Epetra::vec_plus_vec(
         sol::Dist_Vector&  aVecA,
         const moris::real& aScaleThis )
 {
-    // check if both vectors are build with the same map
-    const Epetra_BlockMap* tMap = aVecA.get_map()->get_epetra_map();
-
-    if ( mMap->get_epetra_map()->PointSameAs( *tMap ) )
+    auto*      tSource        = dynamic_cast< Vector_Epetra* >( &aVecA );
+    const bool tValid         = tSource != nullptr && mNumVectors == tSource->mNumVectors;
+    sint       tLocalTransfer = 2;
+    if ( tValid )
     {
-        // currently guessing Epetra update is smart enough to switch to replace if aScaleThis is 0.0
-        int tError = mEpetraVector->Update( aScaleA, *dynamic_cast< Vector_Epetra& >( aVecA ).get_epetra_vector(), aScaleThis );
+        const auto& tTargetMap = *mMap->get_epetra_map();
+        const auto& tSourceMap = *tSource->mMap->get_epetra_map();
+        const int   tLocalSize = tTargetMap.NumMyElements();
 
-        MORIS_ERROR( tError == 0,
-                "Vector_Epetra::vec_plus_vec - update of vector failed" );
+        // Compare the local MORIS ID ordering. SameAs can enter a collective
+        // only on ranks where the map data differ.
+        const bool tSameLayout = tTargetMap.DataPtr() == tSourceMap.DataPtr()
+                              || ( tLocalSize == tSourceMap.NumMyElements()
+                                      && ( tLocalSize == 0
+                                              || std::equal( tTargetMap.MyGlobalElements(),
+                                                      tTargetMap.MyGlobalElements() + tLocalSize,
+                                                      tSourceMap.MyGlobalElements() ) ) );
+        tLocalTransfer = static_cast< sint >( !tSameLayout );
+    }
+
+    // Even ranks with matching local layouts must participate in a transfer.
+    const sint tTransfer = max_all( tLocalTransfer );
+    MORIS_ERROR( tTransfer < 2,
+            "Vector_Epetra::vec_plus_vec - Epetra operands and matching RHS counts are required." );
+    if ( tTransfer == 0 )
+    {
+        const int tError = mEpetraVector->Update( aScaleA, *tSource->mEpetraVector, aScaleThis );
+        MORIS_ERROR( tError == 0, "Vector_Epetra::vec_plus_vec - Vector update failed." );
         return;
     }
-    else
-    {
-        if ( !mVecBuildWithPointMap )
-        {
-            mEpetraVector->Scale( aScaleThis );
 
-            sint tNumElements = mEpetraVector->MyLength();
+    // Point maps use compact solver IDs. View the same local values in MORIS
+    // ID order before importing, so reordered maps and all RHS columns agree.
+    const auto&        tImporter = this->get_importer( *tSource );
+    Epetra_MultiVector tSourceById( View, tImporter.SourceMap(), tSource->mEpetraVector->Pointers(), mNumVectors );
+    Epetra_MultiVector tMappedValues( tImporter.TargetMap(), mNumVectors, true );
 
-            Matrix< IdMat > tIdMat( tNumElements, 1, MORIS_ID_MAX );
-
-            for ( sint Ik = 0; Ik < tNumElements; Ik++ )
-            {
-                tIdMat( Ik ) = mMap->get_epetra_map()->GID( Ik );
-            }
-
-            // FIXME adjust for multivector
-            Matrix< DDRMat > tValues;
-            aVecA.extract_copy( tValues );
-
-            this->sum_into_global_values(
-                    tIdMat,
-                    tValues,
-                    0 );
-        }
-        else
-        {
-            mEpetraVector->Scale( aScaleThis );
-
-            sint tNumElements = mEpetraVector->MyLength();
-
-            Matrix< IdMat > tIdMat( tNumElements, 1, MORIS_ID_MAX );
-
-            for ( sint Ik = 0; Ik < tNumElements; Ik++ )
-            {
-                tIdMat( Ik ) = mMap->get_epetra_map()->GID( Ik );
-            }
-
-            Matrix< IdMat > tPointIds;
-            mMap->translate_ids_to_free_point_ids( tIdMat, tPointIds, false );
-
-            // FIXME adjust for multivector
-            Matrix< DDRMat > tValues;
-            aVecA.extract_copy( tValues );
-
-            this->sum_into_global_values(
-                    tPointIds,
-                    tValues,
-                    0 );
-        }
-    }
+    const int tImportError = tMappedValues.Import( tSourceById, tImporter, Insert );
+    MORIS_ERROR( tImportError == 0, "Vector_Epetra::vec_plus_vec - Map transfer failed." );
+    const int tUpdateError = mEpetraVector->Update( aScaleA, tMappedValues, aScaleThis );
+    MORIS_ERROR( tUpdateError == 0, "Vector_Epetra::vec_plus_vec - Vector update failed." );
 }
 
 //----------------------------------------------------------------------------------------------
@@ -325,63 +311,86 @@ void Vector_Epetra::add_vector(
 
 //----------------------------------------------------------------------------------------------
 
+void Vector_Epetra::scale_vector( const moris::real& aValue )
+{
+    MORIS_ERROR( mEpetraVector->Scale( aValue ) == 0, "Vector_Epetra::scale_vector - Scaling failed." );
+}
+
+//----------------------------------------------------------------------------------------------
+
 void Vector_Epetra::scale_vector(
         const moris::real& aValue,
         const moris::uint& aVecIndex )
 {
-    // check if index of vector is 0. might not be zero for a multivector
-    if ( aVecIndex == 0 )
+    MORIS_ERROR( aVecIndex < static_cast< moris::uint >( mNumVectors ), "Vector_Epetra::scale_vector - RHS column out of range." );
+    double*    tValues = mEpetraVector->Pointers()[ aVecIndex ];
+    const sint tLength = this->vec_local_length();
+    for ( sint i = 0; i < tLength; ++i )
     {
-        // scale this vector with the aValue
-        mEpetraVector->Scale( aValue );
-        return;
-    }
-
-    // if multivector and aVecIndex != 0 than get the pointer to all these vectors.
-    double** pointers = mEpetraVector->Pointers();
-
-    // get local length of these vectors
-    moris::uint length = this->vec_local_length();
-    for ( moris::uint i = 0; i < length; ++i )
-    {
-        // scale all values of vector number aVecIndex
-        pointers[ aVecIndex ][ i ] *= aValue;
+        tValues[ i ] *= aValue;
     }
 }
 
 //----------------------------------------------------------------------------------------------
 
-// Import the local vector into the global vector object mEpetraVec
 void Vector_Epetra::import_local_to_global( sol::Dist_Vector& aSourceVec )
 {
-    // check if both vectors have the same map
-    const Epetra_BlockMap* tMap = aSourceVec.get_map()->get_epetra_map();
+    auto*      tSource = dynamic_cast< Vector_Epetra* >( &aSourceVec );
+    const bool tValid  = tSource != nullptr && mNumVectors == tSource->mNumVectors;
 
-    if ( mMap->get_epetra_map()->PointSameAs( *tMap ) )
+    // SameAs can communicate for different map objects. Compare identities
+    // locally, then take the same copy/reuse/rebuild path on every rank.
+    const bool tDirectCopy = tValid && mMap->get_epetra_map()->DataPtr() == tSource->mMap->get_epetra_map()->DataPtr()
+                          && mEpetraVector->Map().DataPtr() == tSource->mEpetraVector->Map().DataPtr();
+    const sint tTransfer = max_all( tValid ? static_cast< sint >( !tDirectCopy ) : sint( 2 ) );
+    MORIS_ERROR( tTransfer < 2,
+            "Vector_Epetra::import_local_to_global - Epetra operands and matching RHS counts are required." );
+    if ( tTransfer == 0 )
     {
-        mEpetraVector->Update( 1.0, *dynamic_cast< Vector_Epetra& >( aSourceVec ).get_epetra_vector(), 0.0 );
-        // MORIS_ERROR( false, "Both vectors have the same map. Use vec_plus_vec() instead" );
+        MORIS_ERROR( mEpetraVector->Update( 1.0, *tSource->mEpetraVector, 0.0 ) == 0,
+                "Vector_Epetra::import_local_to_global - Vector copy failed." );
+        return;
     }
-    else
+
+    const auto& tImporter  = this->get_importer( *tSource );
+    const auto& tTargetMap = tImporter.TargetMap();
+
+    // Borrow source storage in the importer's application-ID order.
+    Epetra_MultiVector tSourceById( View, tImporter.SourceMap(), tSource->mEpetraVector->Pointers(), mNumVectors );
+    if ( mEpetraVector->Map().DataPtr() == tTargetMap.DataPtr() )
     {
-        // Build importer object
-        if ( !mImporter )
-        {
-            mImporter = new Epetra_Import(
-                    *mMap->get_epetra_map(),
-                    *aSourceVec.get_map()->get_epetra_map() );
-        }
-
-        int status = mEpetraVector->Import(
-                *dynamic_cast< Vector_Epetra& >( aSourceVec ).get_epetra_vector(),
-                *mImporter,
-                Insert );
-
-        if ( status != 0 )
-        {
-            MORIS_ERROR( false, "failed to import local to global vector" );
-        }
+        MORIS_ERROR( mEpetraVector->Import( tSourceById, tImporter, Insert ) == 0,
+                "Vector_Epetra::import_local_to_global - Map transfer failed." );
+        return;
     }
+
+    // Compact point-map destinations also need an application-ID view.
+    Epetra_MultiVector tTargetById( View, tTargetMap, mEpetraVector->Pointers(), mNumVectors );
+    MORIS_ERROR( tTargetById.Import( tSourceById, tImporter, Insert ) == 0,
+            "Vector_Epetra::import_local_to_global - Map transfer failed." );
+}
+
+//----------------------------------------------------------------------------------------------
+
+const Epetra_Import& Vector_Epetra::get_importer( const Vector_Epetra& aSource )
+{
+    const auto& tSourceMap = *aSource.mMap->get_epetra_map();
+    const auto& tTargetMap = *mMap->get_epetra_map();
+    const bool  tRebuild   = !mImportSourceMap || mImportSourceMap->DataPtr() != tSourceMap.DataPtr();
+    if ( max_all( static_cast< sint >( tRebuild ) ) != 0 )
+    {
+        // Use fresh directory and message-tag state on all ranks. The selected
+        // source maps may have different histories of Epetra distributor calls.
+        Communicator_Epetra tImportComm;
+        Epetra_Map          tImportSource( -1, tSourceMap.NumMyElements(), tSourceMap.MyGlobalElements(), tSourceMap.IndexBase(), *tImportComm.get_epetra_comm() );
+        auto                tImporter       = std::make_unique< Epetra_Import >( tTargetMap, tImportSource );
+        auto                tSourceIdentity = std::make_unique< Epetra_BlockMap >( tSourceMap );
+        delete mImporter;
+        mImporter        = tImporter.release();
+        mImportSourceMap = std::move( tSourceIdentity );
+    }
+
+    return *mImporter;
 }
 
 //----------------------------------------------------------------------------------------------
