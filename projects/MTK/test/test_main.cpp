@@ -21,26 +21,33 @@
 #include "cl_Communication_Tools.hpp"
 #include "cl_Logger.hpp" // MRS/IOS/src
 
+#if MORIS_HAVE_ARBORX
+#include <Kokkos_Core.hpp>
+#endif
+
 moris::Comm_Manager gMorisComm;
 moris::Logger       gLogger;
 
-int
-main(
-        int    argc,
-        char * argv[] )
+int main(
+        int   argc,
+        char *argv[] )
 {
     // Initialize Moris global communication manager
-    gMorisComm.initialize(&argc, &argv);
+    gMorisComm.initialize( &argc, &argv );
 
     // Severity level 0 - all outputs
     gLogger.initialize( 0 );
 
-    // Run Tests
-    int result = Catch::Session().run( argc, argv );
+    int result;
+    {
+#if MORIS_HAVE_ARBORX
+        Kokkos::ScopeGuard tKokkos( argc, argv );
+#endif
+        result = Catch::Session().run( argc, argv );
+    }
 
     // finalize moris global communication manager
     gMorisComm.finalize();
 
     return result;
 }
-

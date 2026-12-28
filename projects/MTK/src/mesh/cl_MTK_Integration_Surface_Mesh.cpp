@@ -29,9 +29,14 @@ namespace moris::mtk
                       aData.get_cell_to_vertex_indices(),
                       1e-9 )
             , mData( aData )
-            , mFieldInterpRule( get_ip_field_interpolation_rule( aData ) )
-            , mFieldSpaceInterpolator( mFieldInterpRule )
     {
+        // A distributed contact side set can have no local facets. There is
+        // no local interpolation cell or displacement update on those ranks.
+        if ( get_number_of_facets() > 0 )
+        {
+            mFieldSpaceInterpolator.emplace( get_ip_field_interpolation_rule( aData ) );
+        }
+
         for ( uint iF = 0; iF < get_number_of_facets(); ++iF )
         {
             mIPElementFacets[ mData.mIPElementFacetIndex( iF ) ].push_back( iF );
@@ -175,14 +180,14 @@ namespace moris::mtk
             Matrix< DDRMat > tLocalCoordinates = tCluster->get_cell_local_coords_on_side_wrt_interp_cell( this->get_facet_cluster_local_index( iF ) );
             Matrix< DDRMat > tIPElementVertices;
             tCluster->get_interpolation_cell().get_cell_info()->get_loc_coords_of_cell( tIPElementVertices );
-            mFieldSpaceInterpolator.set_space_coeff( aIPElementDisplacements );
-            mFieldSpaceInterpolator.set_space_param_coeff( tIPElementVertices );
+            mFieldSpaceInterpolator->set_space_coeff( aIPElementDisplacements );
+            mFieldSpaceInterpolator->set_space_param_coeff( tIPElementVertices );
 
             const Vector< moris_index > &tVertexIndices = get_facets_vertex_indices( iF );
             for ( uint iV = 0; iV < tVertexIndices.size(); ++iV )
             {
-                mFieldSpaceInterpolator.set_space( trans( tLocalCoordinates.get_row( iV ) ) );
-                set_vertex_displacement( tVertexIndices( iV ), mFieldSpaceInterpolator.valx() );
+                mFieldSpaceInterpolator->set_space( trans( tLocalCoordinates.get_row( iV ) ) );
+                set_vertex_displacement( tVertexIndices( iV ), mFieldSpaceInterpolator->valx() );
             }
         }
     }

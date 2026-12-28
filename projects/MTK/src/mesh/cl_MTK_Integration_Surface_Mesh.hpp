@@ -10,6 +10,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "fn_MTK_Integration_Surface_Mesh_Factory.hpp"
 #include "cl_MTK_Space_Interpolator.hpp"
 #include "cl_MTK_Mesh_DataBase_IG.hpp"
@@ -145,13 +147,10 @@ namespace moris::mtk
          */
         std::map< moris_index, Matrix< DDRMat > > mIPElementDisplacements;
 
-        const Interpolation_Rule mFieldInterpRule;    // Interpolation rule for the field space (displacement field)
-
         /**
-         * @brief Space interpolator for the displacement field.
-         * This is used to interpolate the displacement from the background IP element to the surface mesh vertices.
+         * @brief Interpolate IP displacements on ranks that own surface facets.
          */
-        Space_Interpolator mFieldSpaceInterpolator;
+        std::optional< Space_Interpolator > mFieldSpaceInterpolator;
     };
 
 }    // namespace moris::mtk
