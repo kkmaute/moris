@@ -36,6 +36,10 @@
 #include "cl_SDF_Field.hpp"
 #include "cl_Logger.hpp"    // MRS/IOS/src
 
+#if MORIS_HAVE_ARBORX
+#include <Kokkos_Core.hpp>
+#endif
+
 moris::Comm_Manager gMorisComm;
 moris::Logger       gLogger;
 
@@ -165,9 +169,13 @@ void perform_calculation(
         const Arguments &aArguments,
         const bool       aCalculateSDF )
 {
+#if MORIS_HAVE_ARBORX
+    // Keep Kokkos active until the last surface mesh and its ArborX BVH are destroyed.
+    Kokkos::ScopeGuard tKokkos;
+#endif
 
     // step 1: load parameters
-    Parameter_List           tGlobalParameters( "" );
+    Parameter_List            tGlobalParameters( "" );
     Submodule_Parameter_Lists tObjectParameters( "" );
 
     // load XML file
