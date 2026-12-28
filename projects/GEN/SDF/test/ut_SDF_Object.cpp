@@ -16,8 +16,7 @@
 #include "linalg_typedefs.hpp"
 #include "op_minus.hpp"
 #include "fn_norm.hpp"
-#include "fn_dot.hpp"
-#include "fn_all_true.hpp"
+#include "fn_trans.hpp"
 
 #include "cl_SDF_Facet_Vertex.hpp"
 #include "cl_SDF_Line.hpp"
@@ -25,41 +24,37 @@
 
 namespace moris::sdf
 {
-    TEST_CASE( "SDF::Object()", "[gen], [sdf], [object transformation test]" )
+    // Compose the transforms on the current coordinates. Both raycasting
+    // and the distance facets must follow the new geometry and the reset.
+    TEST_CASE( "SDF object transforms its raycast and distance geometry", "[sdf][sdf-transform]" )
     {
-        real tEpsilon = 1e-9;
+        const real        tTolerance = 1e-12;
+        const std::string tPath      = get_base_moris_dir() + "projects/GEN/SDF/test/data/rhombus.obj";
+        Object            tObject( tPath );
 
-        // create a 2D object
-        std::string tObjectPath = get_base_moris_dir() + "projects/GEN/SDF/test/data/rhombus.obj";
-        Object      tObject( tObjectPath );
+        const Matrix< DDRMat > tOriginal = { { 0.5, 0.0 }, { 0.0, 0.5 } };
+        const Matrix< DDRMat > tInside   = { { 0.1 }, { 0.2 } };
+        REQUIRE( tObject.get_region_from_raycast( tInside ) == mtk::Mesh_Region::INSIDE );
 
-        // expected results
-        // Matrix< DDRMat > tRotationCoordsExpected = { { 0.3535533906, 0.3535533906 }, { -0.3535533906, 0.3535533906 } };
-        Matrix< DDRMat > tResetCoordsExpected = { { 0.5, 0.0 }, { 0.0, 0.5 } };
-        Matrix< DDRMat > tShiftCoordsExpected = { { -0.25, -0.5 }, { 0.75, 0.0 } };
-        // Matrix< DDRMat > tScaleCoordsExpected    = { { -1.0, 0.0 }, { 0.0, -0.25 } };
+        tObject.rotate( { { 0.0, -1.0 }, { 1.0, 0.0 } } );
+        tObject.scale( { 2.0, 3.0 } );
+        tObject.shift( { 2.0, 3.0 } );
 
-        // reset and get first facet coordinates
+        const Matrix< DDRMat > tTransformed = { { 2.0, 1.0 }, { 4.5, 3.0 } };
+        const Matrix< DDRMat > tMovedPoint  = { { 1.6 }, { 3.3 } };
+
+        CHECK( norm( tObject.get_all_vertex_coordinates_of_facet( 0 ) - tTransformed ) < tTolerance );
+        CHECK( norm( tObject.get_facet( 0 ).get_vertex_coords() - trans( tTransformed ) ) < tTolerance );
+        CHECK( tObject.get_facet_min_coord( 0, 0 ) == Approx( 1.0 ) );
+        CHECK( tObject.get_region_from_raycast( tMovedPoint ) == mtk::Mesh_Region::INSIDE );
+        CHECK( tObject.get_region_from_raycast( tInside ) == mtk::Mesh_Region::OUTSIDE );
+
         tObject.reset_coordinates();
-        Matrix< DDRMat > tFacetCoords = tObject.get_all_vertex_coordinates_of_facet( 0 );
 
-        // check reset
-        CHECK( all_true( abs( tFacetCoords - tResetCoordsExpected ) < tEpsilon ) );
-
-        // shift the object and get the second facet
-        Matrix< DDRMat > tShift = { { -0.25 }, { 0.25 } };
-        tObject.set_vertex_displacement( 1, tShift );
-        tFacetCoords = tObject.get_all_vertex_coordinates_of_facet( 1 );
-
-        // check shift
-        CHECK( all_true( abs( tFacetCoords - tShiftCoordsExpected ) < tEpsilon ) );
-
-        // reset and get first facet coordinates
-        tObject.reset_coordinates();
-        tFacetCoords = tObject.get_all_vertex_coordinates_of_facet( 0 );
-
-        // check reset
-        CHECK( all_true( abs( tFacetCoords - tResetCoordsExpected ) < tEpsilon ) );
+        CHECK( norm( tObject.get_all_vertex_coordinates_of_facet( 0 ) - tOriginal ) < tTolerance );
+        CHECK( norm( tObject.get_facet( 0 ).get_vertex_coords() - trans( tOriginal ) ) < tTolerance );
+        CHECK( tObject.get_region_from_raycast( tInside ) == mtk::Mesh_Region::INSIDE );
+        CHECK( tObject.get_region_from_raycast( tMovedPoint ) == mtk::Mesh_Region::OUTSIDE );
     }
     //-------------------------------------------------------------------------------
 
@@ -69,7 +64,7 @@ namespace moris::sdf
     {
         const std::string tPath = get_base_moris_dir() + "projects/GEN/SDF/test/data/unit_box.stl";
         Object            tOriginal( tPath );
-        Object            tTransformed( tPath, 1e-8, { 10.0, 20.0, 30.0 }, { 2.0, 3.0, 4.0 } );
+        Object            tTransformed( tPath, { 10.0, 20.0, 30.0 }, { 2.0, 3.0, 4.0 } );
         REQUIRE( tOriginal.get_spatial_dimension() == 3 );
         REQUIRE( tTransformed.get_spatial_dimension() == 3 );
         REQUIRE( tOriginal.get_number_of_facets() == 12 );
@@ -99,7 +94,8 @@ namespace moris::sdf
                 }
             }
 
-            tTransformed.set_vertex_displacement( 0, { { 1.0 }, { 2.0 }, { 3.0 } } );
+            tTransformed.shift( { 5.0, 2.0, 3.0 } );
+            CHECK( tTransformed.get_region_from_raycast( tInside ) == mtk::Mesh_Region::OUTSIDE );
             tTransformed.reset_coordinates();
         }
 

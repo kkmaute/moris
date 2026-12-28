@@ -37,6 +37,26 @@ namespace moris::sdf
                 const moris::Vector< real >& aOffsets               = { 0, 0, 0 },
                 const moris::Vector< real >& aScale                 = { 1.0, 1.0, 1.0 } );
 
+        /** @brief Construct with an offset and scale using the default raycast tolerance. */
+        Object( const std::string&    aFilePath,
+                const Vector< real >& aOffsets,
+                const Vector< real >& aScale = { 1.0, 1.0, 1.0 } );
+
+        /** @brief Rotate the current coordinates about the origin. */
+        void rotate( const Matrix< DDRMat >& aRotationMatrix );
+
+        /** @brief Scale the current coordinates about the origin, one factor per axis. */
+        void scale( const Vector< real >& aScaling );
+
+        /** @brief Translate the current coordinates, one offset per axis. */
+        void shift( const Vector< real >& aShift );
+
+        /** @brief Restore the coordinates and spatial index established by construction. */
+        void reset_coordinates();
+
+        /** @brief Update the surface mesh and distance-evaluation facets together. */
+        void set_all_displacements( const Matrix< DDRMat >& aDisplacements ) override;
+
         //-------------------------------------------------------------------------------
 
 
@@ -80,6 +100,9 @@ namespace moris::sdf
 
       private:
         Object( const mtk::External_Surface_Mesh& aMesh, real aIntersectionTolerance );
+
+        /** @brief Apply new coordinates while retaining the original reset reference. */
+        void set_current_coordinates( const Matrix< DDRMat >& aCoordinates );
     };
     //-------------------------------------------------------------------------------
 }    // namespace moris::sdf
