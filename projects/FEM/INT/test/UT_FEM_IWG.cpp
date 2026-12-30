@@ -254,7 +254,7 @@ namespace moris::fem
 
             for ( auto tSpaceOrder : { mtk::Interpolation_Order::LINEAR, mtk::Interpolation_Order::QUADRATIC } )
             {
-                for ( auto tTimeOrder : { mtk::Interpolation_Order::CONSTANT, mtk::Interpolation_Order::LINEAR } )
+                for ( auto tTimeOrder : { mtk::Interpolation_Order::CONSTANT, mtk::Interpolation_Order::LINEAR, mtk::Interpolation_Order::QUADRATIC } )
                 {
                     for ( uint tNumFields : { 1u, 3u } )
                     {
@@ -385,8 +385,8 @@ namespace moris::fem
 {
     TEST_CASE( "IWG Lumped Mass Validation", "[fem],[IWG_Lumped_Mass]" )
     {
-        // Reject incompatible field layouts and unsupported temporal orders before
-        // evaluating shape functions or allocating the compact operator.
+        // Reject incompatible field layouts before evaluating shape functions or
+        // allocating the compact operator.
         mtk::Interpolation_Rule tLinearRule( mtk::Geometry_Type::QUAD, mtk::Interpolation_Type::LAGRANGE, mtk::Interpolation_Order::LINEAR, mtk::Interpolation_Type::LAGRANGE, mtk::Interpolation_Order::LINEAR );
         mtk::Interpolation_Rule tConstantRule( mtk::Geometry_Type::QUAD, mtk::Interpolation_Type::LAGRANGE, mtk::Interpolation_Order::LINEAR, mtk::Interpolation_Type::CONSTANT, mtk::Interpolation_Order::CONSTANT );
         mtk::Interpolation_Rule tQuadraticSpaceRule( mtk::Geometry_Type::QUAD, mtk::Interpolation_Type::LAGRANGE, mtk::Interpolation_Order::QUADRATIC, mtk::Interpolation_Type::LAGRANGE, mtk::Interpolation_Order::LINEAR );
@@ -407,7 +407,7 @@ namespace moris::fem
         REQUIRE_THROWS( IWG::compute_lumped_matrix(
                 &tScalar, &tQuadraticSpace, tLump ) );
         REQUIRE_THROWS( IWG::compute_lumped_matrix(
-                &tQuadraticTime, &tQuadraticTime, tLump ) );
+                &tScalar, &tQuadraticTime, tLump ) );
         CHECK( tLump.num_stored_entries() == 0 );
     }
 

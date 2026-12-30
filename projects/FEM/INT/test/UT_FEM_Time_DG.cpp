@@ -371,7 +371,9 @@ TEST_CASE( "Time DG mass IWG current Jacobian and committed history", "[FEM][Tim
     {
         for ( uint i = 0; i < 4; ++i )
         {
-            REQUIRE( v( i, c ) == Approx( ( -3.0 * coeff( i, c ) + coeff( i + 4, c ) ) / 0.2 ) );
+            // One reference velocity is zero up to roundoff, so a relative
+            // tolerance alone cannot be met; velocities are of order 0.1.
+            REQUIRE( v( i, c ) == Approx( ( -3.0 * coeff( i, c ) + coeff( i + 4, c ) ) / 0.2 ).margin( 1e-14 ) );
         }
     }
 }
