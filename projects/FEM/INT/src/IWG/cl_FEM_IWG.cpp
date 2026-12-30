@@ -3625,13 +3625,22 @@ namespace moris::fem
         Geometry_Interpolator* tFollowerIGGI = mSet->get_field_interpolator_manager( mtk::Leader_Follower::FOLLOWER )->get_IG_geometry_interpolator();
         Geometry_Interpolator* tFollowerIPGI = mSet->get_field_interpolator_manager( mtk::Leader_Follower::FOLLOWER )->get_IP_geometry_interpolator();
 
+        // Nonconformal sets always own previous-time managers, but elements only
+        // initialize them for sets with time continuity. Leave the pointers null
+        // otherwise, so that the remapping skips the previous-time kinematics.
+        Field_Interpolator_Manager* tLeaderPreviousFIManager   = nullptr;
+        Field_Interpolator_Manager* tFollowerPreviousFIManager = nullptr;
+
         Geometry_Interpolator* tLeaderPreviousIGGI   = nullptr;
         Geometry_Interpolator* tFollowerPreviousIGGI = nullptr;
 
         if ( mSet->get_time_continuity() )
         {
-            tLeaderPreviousIGGI   = mSet->get_field_interpolator_manager_previous_time( mtk::Leader_Follower::LEADER )->get_IG_geometry_interpolator();
-            tFollowerPreviousIGGI = mSet->get_field_interpolator_manager_previous_time( mtk::Leader_Follower::FOLLOWER )->get_IG_geometry_interpolator();
+            tLeaderPreviousFIManager   = mSet->get_field_interpolator_manager_previous_time( mtk::Leader_Follower::LEADER );
+            tFollowerPreviousFIManager = mSet->get_field_interpolator_manager_previous_time( mtk::Leader_Follower::FOLLOWER );
+
+            tLeaderPreviousIGGI   = tLeaderPreviousFIManager->get_IG_geometry_interpolator();
+            tFollowerPreviousIGGI = tFollowerPreviousFIManager->get_IG_geometry_interpolator();
         }
 
         // if nonconform check that mapping for nominal geometry is successful
@@ -3643,8 +3652,8 @@ namespace moris::fem
                     tDisplDofTypes,
                     mSet->get_field_interpolator_manager( mtk::Leader_Follower::LEADER ),
                     mSet->get_field_interpolator_manager( mtk::Leader_Follower::FOLLOWER ),
-                    mSet->get_field_interpolator_manager_previous_time( mtk::Leader_Follower::LEADER ),
-                    mSet->get_field_interpolator_manager_previous_time( mtk::Leader_Follower::FOLLOWER ),
+                    tLeaderPreviousFIManager,
+                    tFollowerPreviousFIManager,
                     mGapData,
                     false );
 
@@ -3948,8 +3957,7 @@ namespace moris::fem
                                 tLeaderPreviousIGGI->set_space_coeff( tLeaderCoeffPert );
                                 tLeaderPreviousIGGI->set_space_param_coeff( tLeaderParamCoeffPert );
 
-                                mSet->get_field_interpolator_manager_previous_time( mtk::Leader_Follower::LEADER )
-                                        ->set_space_time_from_local_IG_point( tLeaderEvaluationPoint );
+                                tLeaderPreviousFIManager->set_space_time_from_local_IG_point( tLeaderEvaluationPoint );
                             }
 
                             // update normal of the leader side
@@ -3986,8 +3994,7 @@ namespace moris::fem
                                 tFollowerPreviousIGGI->set_space_coeff( tFollowerCoeffPert );
                                 tFollowerPreviousIGGI->set_space_param_coeff( tFollowerParamCoeffPert );
 
-                                mSet->get_field_interpolator_manager_previous_time( mtk::Leader_Follower::FOLLOWER )
-                                        ->set_space_time_from_local_IG_point( tFollowerEvaluationPoint );
+                                tFollowerPreviousFIManager->set_space_time_from_local_IG_point( tFollowerEvaluationPoint );
                             }
                         }
 
@@ -4002,8 +4009,8 @@ namespace moris::fem
                                     tDisplDofTypes,
                                     mSet->get_field_interpolator_manager( mtk::Leader_Follower::LEADER ),
                                     mSet->get_field_interpolator_manager( mtk::Leader_Follower::FOLLOWER ),
-                                    mSet->get_field_interpolator_manager_previous_time( mtk::Leader_Follower::LEADER ),
-                                    mSet->get_field_interpolator_manager_previous_time( mtk::Leader_Follower::FOLLOWER ),
+                                    tLeaderPreviousFIManager,
+                                    tFollowerPreviousFIManager,
                                     mGapData,
                                     false );
 

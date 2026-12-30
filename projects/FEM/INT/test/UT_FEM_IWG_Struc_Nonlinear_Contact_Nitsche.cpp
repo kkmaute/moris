@@ -55,7 +55,8 @@ void Test_IWG_Struc_Nonlinear_Contact_Nitsche(
         Vector< real >*              aPatchForces         = nullptr,
         real                         aCurrentShear        = 0.01,
         real                         aPreviousShear       = 0.004,
-        real                         aPatchCompression    = 0.02 )
+        real                         aPatchCompression    = 0.02,
+        uint                         aSpaceDim            = 2 )
 {
     // define an epsilon environment
     real tEpsilon = 1E-6;
@@ -196,8 +197,10 @@ void Test_IWG_Struc_Nonlinear_Contact_Nitsche(
     // set error flag
     bool tPassedCheck = true;
 
-    // loop on the space dimension - Note: this test is only for 2D
-    for ( uint iSpaceDim = 2; iSpaceDim < 3; iSpaceDim++ )
+    // The affine patch is set up in 2D only
+    MORIS_ERROR( aPatchForces == nullptr || aSpaceDim == 2, "The contact patch is only defined in 2D." );
+
+    for ( uint iSpaceDim = aSpaceDim; iSpaceDim <= aSpaceDim; iSpaceDim++ )
     {
         // create and set normal
         Matrix< DDRMat > tNormal( iSpaceDim, 1, 0.5 );
@@ -406,6 +409,104 @@ void Test_IWG_Struc_Nonlinear_Contact_Nitsche(
                             MORIS_ERROR( false, "Interpolation order not implemented." );
                         }
                     }
+                    break;
+                }
+                case 3:
+                {
+                    tIntegPoints = { { 0.33 }, { 0.33 }, { 0.0 } };
+
+                    // Parametric coordinates of the hexahedron nodes: corners, then the
+                    // edge, volume and face nodes of the quadratic element.
+                    Matrix< DDRMat > tNodesParam = {
+                        { -1.0, -1.0, -1.0 },
+                        { 1.0, -1.0, -1.0 },
+                        { 1.0, 1.0, -1.0 },
+                        { -1.0, 1.0, -1.0 },
+                        { -1.0, -1.0, 1.0 },
+                        { 1.0, -1.0, 1.0 },
+                        { 1.0, 1.0, 1.0 },
+                        { -1.0, 1.0, 1.0 },
+                        { 0.0, -1.0, -1.0 },
+                        { 1.0, 0.0, -1.0 },
+                        { 0.0, 1.0, -1.0 },
+                        { -1.0, 0.0, -1.0 },
+                        { -1.0, -1.0, 0.0 },
+                        { 1.0, -1.0, 0.0 },
+                        { 1.0, 1.0, 0.0 },
+                        { -1.0, 1.0, 0.0 },
+                        { 0.0, -1.0, 1.0 },
+                        { 1.0, 0.0, 1.0 },
+                        { 0.0, 1.0, 1.0 },
+                        { -1.0, 0.0, 1.0 },
+                        { 0.0, 0.0, 0.0 },
+                        { 0.0, 0.0, -1.0 },
+                        { 0.0, 0.0, 1.0 },
+                        { -1.0, 0.0, 0.0 },
+                        { 1.0, 0.0, 0.0 },
+                        { 0.0, -1.0, 0.0 },
+                        { 0.0, 1.0, 0.0 }
+                    };
+
+                    // The leader facet has an upward normal and lies above the follower
+                    // facet, whose normal points down, so the two bodies penetrate.
+                    tLeaderSideNodesParam   = { { -0.6, -0.5, 0.3 }, { 0.5, 0.2, 0.4 }, { -0.1, 0.6, 0.3 } };
+                    tFollowerSideNodesParam = { { -0.7, -0.6, 0.0 }, { -0.1, 0.8, 0.1 }, { 0.7, 0.2, 0.0 } };
+
+                    if ( iInterpOrder == 1 )
+                    {
+                        tNodesParam.resize( 8, 3 );
+                    }
+                    else
+                    {
+                        // Append the midpoints of the facet edges
+                        for ( Matrix< DDRMat >* tSide : { &tLeaderSideNodesParam, &tFollowerSideNodesParam } )
+                        {
+                            tSide->resize( 6, 3 );
+                            for ( uint iEdge = 0; iEdge < 3; iEdge++ )
+                            {
+                                for ( uint iDim = 0; iDim < 3; iDim++ )
+                                {
+                                    ( *tSide )( 3 + iEdge, iDim ) = 0.5 * ( ( *tSide )( iEdge, iDim ) + ( *tSide )( ( iEdge + 1 ) % 3, iDim ) );
+                                }
+                            }
+                        }
+                    }
+
+                    // Unit cube with nonuniform displacements, which curve, tilt and stretch
+                    // the facets; the previous displacements differ in all three directions.
+                    const uint tNumNodes = tNodesParam.n_rows();
+                    tLeaderXHat.set_size( tNumNodes, 3 );
+                    tLeaderDOFHatDisp.set_size( tNumNodes, 3 );
+                    tFollowerDOFHatDisp.set_size( tNumNodes, 3 );
+                    tLeaderPreviousDOFHatDisp.set_size( tNumNodes, 3 );
+                    tFollowerPreviousDOFHatDisp.set_size( tNumNodes, 3 );
+                    for ( uint iNode = 0; iNode < tNumNodes; iNode++ )
+                    {
+                        const real tR = tNodesParam( iNode, 0 );
+                        const real tS = tNodesParam( iNode, 1 );
+                        const real tT = tNodesParam( iNode, 2 );
+                        for ( uint iDim = 0; iDim < 3; iDim++ )
+                        {
+                            tLeaderXHat( iNode, iDim ) = 0.5 * ( 1.0 + tNodesParam( iNode, iDim ) );
+                        }
+
+                        tLeaderDOFHatDisp( iNode, 0 ) = 0.03 * tR - 0.02 * tS * tT + 0.01 * tS * tS;
+                        tLeaderDOFHatDisp( iNode, 1 ) = 0.02 * tT + 0.03 * tR * tS - 0.01 * tR * tR;
+                        tLeaderDOFHatDisp( iNode, 2 ) = -0.04 * tT + 0.03 * tR + 0.02 * tR * tS + 0.02 * tS * tS;
+
+                        tFollowerDOFHatDisp( iNode, 0 ) = -0.02 * tR + 0.03 * tS;
+                        tFollowerDOFHatDisp( iNode, 1 ) = 0.03 * tR * tT - 0.02 * tS + 0.01 * tR * tR;
+                        tFollowerDOFHatDisp( iNode, 2 ) = 0.03 * tT - 0.02 * tS + 0.02 * tR * tS - 0.02 * tR * tR;
+
+                        tLeaderPreviousDOFHatDisp( iNode, 0 ) = tLeaderDOFHatDisp( iNode, 0 ) - 0.06 + 0.01 * tS;
+                        tLeaderPreviousDOFHatDisp( iNode, 1 ) = tLeaderDOFHatDisp( iNode, 1 ) + 0.03 * tR;
+                        tLeaderPreviousDOFHatDisp( iNode, 2 ) = tLeaderDOFHatDisp( iNode, 2 ) + 0.02 * tT;
+
+                        tFollowerPreviousDOFHatDisp( iNode, 0 ) = tFollowerDOFHatDisp( iNode, 0 ) + 0.02 * tR;
+                        tFollowerPreviousDOFHatDisp( iNode, 1 ) = tFollowerDOFHatDisp( iNode, 1 ) + 0.05;
+                        tFollowerPreviousDOFHatDisp( iNode, 2 ) = tFollowerDOFHatDisp( iNode, 2 ) - 0.01 * tS;
+                    }
+                    tFollowerXHat = tLeaderXHat;
                     break;
                 }
                 default:
@@ -651,6 +752,13 @@ void Test_IWG_Struc_Nonlinear_Contact_Nitsche(
                     REQUIRE( tIWG->mGapData->mLeaderdNormal2du2.numel() == 0 );
                 }
 
+                // The 3D facets must penetrate and slide, so that no contact term is idle.
+                if ( iSpaceDim == 3 )
+                {
+                    REQUIRE( tIWG->mGapData->mGap < -0.01 );
+                    REQUIRE( ( aFrictionCoefficient <= 0.0 || norm( tIWG->mGapData->mLeaderTangentVelocity ) > 0.01 ) );
+                }
+
                 if ( aPatchForces != nullptr )
                 {
                     REQUIRE( std::abs( tIWG->mGapData->mGap ) < 1.0e-12 );
@@ -700,6 +808,13 @@ void Test_IWG_Struc_Nonlinear_Contact_Nitsche(
 
                     // save analytic jacobian
                     tJacobianPrevious = tIWG->mSet->mJacobian;
+
+                    // Friction depends on the slip and thus on the previous displacements
+                    // unless contact is switched off by a negative Nitsche parameter.
+                    if ( iSpaceDim == 3 )
+                    {
+                        REQUIRE( ( norm( tJacobianPrevious ) > 0.0 ) == ( aNitscheParameter > 0.0 ) );
+                    }
                 }
 
                 if ( aPatchForces != nullptr && aPatchCompression == 0.0
@@ -1344,6 +1459,41 @@ TEST_CASE( "Seitz current traction Jacobians", "[moris],[fem],[SeitzTraction]" )
             Test_IWG_Struc_Nonlinear_Contact_Nitsche( tType, tModel, -10.0, true, false, 1.0 );
             Test_IWG_Struc_Nonlinear_Contact_Nitsche( tType, tModel, 10.0, true, true, 1.0 );
         }
+    }
+}
+
+TEST_CASE( "Contact Jacobians in 3D", "[moris],[fem],[Contact3D]" )
+{
+    const auto tCheck = []( IWG_Type tType, Constitutive_Type tModel, real tNitsche, bool tPenaltyOnly, real tFriction ) {
+        CAPTURE( static_cast< int >( tType ), static_cast< int >( tModel ), tNitsche, tPenaltyOnly, tFriction );
+        Test_IWG_Struc_Nonlinear_Contact_Nitsche( tType, tModel, tNitsche, true, tPenaltyOnly, tFriction, nullptr, 0.0, 0.0, 0.0, 3 );
+    };
+    const auto tNeoHookean = Constitutive_Type::STRUC_NON_LIN_ISO_COMPRESSIBLE_NEO_HOOKEAN_WRIGGERS;
+    const auto tVenant     = Constitutive_Type::STRUC_NON_LIN_ISO_SAINT_VENANT_KIRCHHOFF;
+
+    SECTION( "Seitz" )
+    {
+        // Frictionless, sticking, sliding, open and penalty-only contact
+        const auto tType = GENERATE( IWG_Type::STRUC_NONLINEAR_CONTACT_SEITZ_UNBIASED_NEUTRAL,
+                IWG_Type::STRUC_NONLINEAR_CONTACT_SEITZ_UNBIASED_SYMMETRIC,
+                IWG_Type::STRUC_NONLINEAR_CONTACT_SEITZ_UNBIASED_UNSYMMETRIC );
+        for ( real tFriction : { -1.0, 15.0, 0.0015 } )
+        {
+            tCheck( tType, tNeoHookean, 10.0, false, tFriction );
+        }
+        tCheck( tType, tNeoHookean, -10.0, false, 1.0 );
+        tCheck( tType, tNeoHookean, 10.0, true, 1.0 );
+        tCheck( tType, tVenant, 10.0, false, 15.0 );
+        tCheck( tType, tVenant, 10.0, false, 0.0015 );
+    }
+
+    SECTION( "Mlika" )
+    {
+        const auto tType = GENERATE( IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_NEUTRAL,
+                IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_SYMMETRIC,
+                IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_UNSYMMETRIC );
+        tCheck( tType, tNeoHookean, 10.0, false, -1.0 );
+        tCheck( tType, tNeoHookean, -10.0, false, -1.0 );
     }
 }
 

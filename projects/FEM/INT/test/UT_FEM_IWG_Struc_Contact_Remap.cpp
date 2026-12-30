@@ -1357,7 +1357,7 @@ TEST_CASE( "IWG_compact_hessian_2D_ordering", "[moris],[fem],[IWG_compact_hessia
 TEST_CASE( "GapData_second_order_storage_layout", "[moris],[fem],[GapData_second_order_storage_layout]" )
 {
     GapData tGapData;
-    tGapData.set_matrix_sizes_3d( 2, 2, 2 );
+    tGapData.set_second_order_matrix_sizes_3d( 2, 2, 2 );
 
     Matrix< DDRMat > tdGap2du2( 2, 2, 0.0 );
     tdGap2du2( 0, 0 ) = 1.0;
@@ -2368,4 +2368,297 @@ TEST_CASE( "IWG_Struc_Contact_Remap_3D", "[moris],[fem],[contact_remap_3d]" )
     // Triangular facets of 3D interpolation cells retain the surface branch's
     // nonlinear remapping and first/second derivative finite-difference checks.
     Test_IWG_Struc_Contact_Remap_3D( IWG_Type::STRUC_NONLINEAR_CONTACT_MLIKA_UNBIASED_SYMMETRIC, true, 1.0 );
+}
+
+namespace
+{
+    // Two blocks meet at z = 0 with opposite facet normals. The follower is raised
+    // by a uniform penetration, and the leader has slid by a uniform increment.
+    struct Flat_Contact_3D
+    {
+        real             mScale        = 1.0;
+        real             mPenetration  = 0.0;
+        Matrix< DDRMat > mIncrement    = { { 0.0 }, { 0.0 }, { 0.0 } };
+        Matrix< DDRMat > mLeaderPoint  = { { 0.0 }, { 0.0 }, { 0.0 } };
+        bool             mHasPrevious  = true;
+        bool             mSecondOrder  = false;
+        bool             mStandingFace = false;    // follower facet contains the ray direction
+
+        using Check = std::function< void( const std::function< Matrix< DDRMat >( std::unique_ptr< GapData >&, bool ) >& ) >;
+
+        Matrix< DDRMat >
+        map( std::unique_ptr< GapData >& aGap, const Check& aCheck = {} ) const
+        {
+            Set tSet;
+            tSet.set_set_type( Element_Type::NONCONFORMAL_SIDESET );
+            tSet.mUniqueDofTypeList = { MSI::Dof_Type::UX };
+            tSet.mLeaderDofTypeMap.set_size( static_cast< uint >( MSI::Dof_Type::END_ENUM ) + 1, 1, -1 );
+            tSet.mLeaderDofTypeMap( static_cast< uint >( MSI::Dof_Type::UX ) ) = 0;
+            tSet.mFollowerDofTypeMap                                           = tSet.mLeaderDofTypeMap;
+
+            const mtk::Interpolation_Rule tCellRule( mtk::Geometry_Type::HEX,
+                    mtk::Interpolation_Type::LAGRANGE,
+                    mtk::Interpolation_Order::LINEAR,
+                    mtk::Interpolation_Type::CONSTANT,
+                    mtk::Interpolation_Order::CONSTANT );
+            const mtk::Interpolation_Rule tSideRule( mtk::Geometry_Type::TRI,
+                    mtk::Interpolation_Type::LAGRANGE,
+                    mtk::Interpolation_Order::LINEAR,
+                    mtk::Interpolation_Type::CONSTANT,
+                    mtk::Interpolation_Order::CONSTANT );
+
+            Geometry_Interpolator tLeaderGI( tCellRule );
+            Geometry_Interpolator tFollowerGI( tCellRule );
+            Geometry_Interpolator tLeaderSideGI( tSideRule, mtk::CellShape::GENERAL, true );
+            Geometry_Interpolator tFollowerSideGI( tSideRule, mtk::CellShape::GENERAL, true );
+
+            Matrix< DDRMat > tLeaderCoordinates = {
+                { 0.0, 0.0, 0.0 },
+                { 1.0, 0.0, 0.0 },
+                { 1.0, 1.0, 0.0 },
+                { 0.0, 1.0, 0.0 },
+                { 0.0, 0.0, 1.0 },
+                { 1.0, 0.0, 1.0 },
+                { 1.0, 1.0, 1.0 },
+                { 0.0, 1.0, 1.0 }
+            };
+            Matrix< DDRMat > tFollowerCoordinates = tLeaderCoordinates;
+            for ( uint iNode = 0; iNode < 8; iNode++ )
+            {
+                tFollowerCoordinates( iNode, 2 ) -= 1.0;
+            }
+            tLeaderCoordinates   = mScale * tLeaderCoordinates;
+            tFollowerCoordinates = mScale * tFollowerCoordinates;
+
+            const Matrix< DDRMat > tTime = { { 0.0 } };
+            tLeaderGI.set_coeff( tLeaderCoordinates, tTime );
+            tFollowerGI.set_coeff( tFollowerCoordinates, tTime );
+
+            auto tSetSide = [ & ]( Geometry_Interpolator& aCell, Geometry_Interpolator& aSide, const Matrix< DDRMat >& aParameters ) {
+                Matrix< DDRMat > tCoordinates( 3, 3 );
+                for ( uint iNode = 0; iNode < 3; iNode++ )
+                {
+                    aCell.set_space( trans( aParameters.get_row( iNode ) ) );
+                    tCoordinates.get_row( iNode ) = aCell.valx().matrix_data();
+                }
+                aSide.set_coeff( tCoordinates, tTime );
+                aSide.set_space_param_coeff( aParameters );
+                aSide.set_time_param_coeff( tTime );
+            };
+            // The facet coordinates vanish at the third vertex
+            tSetSide( tLeaderGI, tLeaderSideGI, { { -1.0, 1.0, -1.0 }, { 1.0, -1.0, -1.0 }, { -1.0, -1.0, -1.0 } } );
+            if ( mStandingFace )
+            {
+                tSetSide( tFollowerGI, tFollowerSideGI, { { 1.0, -1.0, 1.0 }, { -1.0, -1.0, -1.0 }, { -1.0, -1.0, 1.0 } } );
+            }
+            else
+            {
+                tSetSide( tFollowerGI, tFollowerSideGI, { { 1.0, -1.0, 1.0 }, { -1.0, 1.0, 1.0 }, { -1.0, -1.0, 1.0 } } );
+            }
+
+            // The managers own the field interpolators and borrow the geometries.
+            const Vector< Vector< MSI::Dof_Type > > tDofTypes = { { MSI::Dof_Type::UX } };
+            Field_Interpolator_Manager              tLeader( tDofTypes, &tSet );
+            Field_Interpolator_Manager              tFollower( tDofTypes, &tSet, mtk::Leader_Follower::FOLLOWER );
+            Field_Interpolator_Manager              tLeaderPrevious( tDofTypes, &tSet );
+            Field_Interpolator_Manager              tFollowerPrevious( tDofTypes, &tSet, mtk::Leader_Follower::FOLLOWER );
+
+            auto tSetManager = [ & ]( Field_Interpolator_Manager& aManager, Geometry_Interpolator& aCell, Geometry_Interpolator& aSide, const Matrix< DDRMat >& aTranslation ) {
+                Matrix< DDRMat > tDisplacements( 8, 3 );
+                for ( uint iNode = 0; iNode < 8; iNode++ )
+                {
+                    for ( uint iDim = 0; iDim < 3; iDim++ )
+                    {
+                        tDisplacements( iNode, iDim ) = mScale * aTranslation( iDim );
+                    }
+                }
+                auto tFI = std::make_unique< Field_Interpolator >( 3, tCellRule, &aCell, tDofTypes( 0 ) );
+                tFI->set_coeff( tDisplacements );
+                aManager.mFI                     = { tFI.release() };
+                aManager.mIPGeometryInterpolator = &aCell;
+                aManager.mIGGeometryInterpolator = &aSide;
+            };
+            const Matrix< DDRMat > tRaise = { { 0.0 }, { 0.0 }, { mPenetration } };
+            tSetManager( tLeader, tLeaderGI, tLeaderSideGI, mIncrement );
+            tSetManager( tFollower, tFollowerGI, tFollowerSideGI, tRaise );
+            tSetManager( tLeaderPrevious, tLeaderGI, tLeaderSideGI, { { 0.0 }, { 0.0 }, { 0.0 } } );
+            tSetManager( tFollowerPrevious, tFollowerGI, tFollowerSideGI, tRaise );
+
+            tLeader.set_space_time_from_local_IG_point( mLeaderPoint );
+            tLeaderPrevious.set_space_time_from_local_IG_point( mLeaderPoint );
+
+            auto tMap = [ & ]( std::unique_ptr< GapData >& aGapData, bool aSecondOrder ) {
+                return Contact_Geometry::remap_nonconformal_rays( true,
+                        tDofTypes( 0 ),
+                        &tLeader,
+                        &tFollower,
+                        mHasPrevious ? &tLeaderPrevious : nullptr,
+                        mHasPrevious ? &tFollowerPrevious : nullptr,
+                        aGapData,
+                        aSecondOrder );
+            };
+            const Matrix< DDRMat > tPoint = tMap( aGap, mSecondOrder );
+            if ( aCheck )
+            {
+                aCheck( tMap );
+            }
+            return tPoint;
+        }
+    };
+}    // namespace
+
+// The slip is the tangential part of the increment for any unit of length, and
+// a motion along the normal is not slip.
+TEST_CASE( "Contact slip on flat facets in 3D", "[fem][Contact3D]" )
+{
+    const real tScale = GENERATE( 1.0e-6, 1.0, 1.0e6 );
+    CAPTURE( tScale );
+
+    Flat_Contact_3D tContact;
+    tContact.mScale       = tScale;
+    tContact.mPenetration = 0.02;
+    tContact.mIncrement   = { { 0.03 }, { -0.01 }, { 0.005 } };
+    tContact.mLeaderPoint = { { 0.3 }, { 0.2 }, { 0.0 } };
+
+    std::unique_ptr< GapData > tGap;
+    const Matrix< DDRMat >     tPoint = tContact.map( tGap );
+
+    // The leader's facet coordinates are swapped with respect to the follower's
+    CHECK( tPoint( 0 ) == Approx( 0.2 + 0.03 ) );
+    CHECK( tPoint( 1 ) == Approx( 0.3 - 0.01 ) );
+    CHECK( tGap->mGap == Approx( -tScale * ( 0.02 - 0.005 ) ) );
+
+    const Matrix< DDRMat > tNormal     = { { 0.0 }, { 0.0 }, { -1.0 } };
+    const Matrix< DDRMat > tProjection = { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 0.0 } };
+    const Matrix< DDRMat > tSlip       = { { -0.03 * tScale }, { 0.01 * tScale }, { 0.0 } };
+    CHECK( norm( tGap->mLeaderNormal - tNormal ) < 1.0e-12 );
+    CHECK( norm( tGap->mLeaderTangentProjection - tProjection ) < 1.0e-12 );
+    REQUIRE( tGap->mLeaderTangentVelocity.numel() == 3 );
+    CHECK( norm( tGap->mLeaderTangentVelocity - tSlip ) < 1.0e-11 * tScale );
+
+    // Frictionless contact needs the projection, but has no previous configuration
+    tContact.mHasPrevious = false;
+    tGap.reset();
+    tContact.map( tGap );
+    CHECK( norm( tGap->mLeaderTangentProjection - tProjection ) < 1.0e-12 );
+}
+
+// The search starts at the third follower vertex, which is the exact solution here.
+TEST_CASE( "Contact ray handles exact and singular intersections in 3D", "[fem][Contact3D]" )
+{
+    const real tScale = GENERATE( 1.0e-6, 1.0, 1.0e6 );
+    CAPTURE( tScale );
+
+    Flat_Contact_3D tContact;
+    tContact.mScale = tScale;
+
+    std::unique_ptr< GapData > tGap;
+    Matrix< DDRMat >           tPoint = tContact.map( tGap );
+    CHECK( tPoint( 0 ) == Approx( 0.0 ).margin( 1.0e-12 ) );
+    CHECK( tPoint( 1 ) == Approx( 0.0 ).margin( 1.0e-12 ) );
+    CHECK( tGap->mGap == Approx( 0.0 ).margin( 1.0e-12 * tScale ) );
+    CHECK( isfinite( tGap->mdGapdu ) );
+    REQUIRE( tGap->mdEtadu.n_rows() == 2 );
+    CHECK( isfinite( tGap->mdEtadu ) );
+
+    // A follower facet along the ray has no unique intersection
+    tContact.mStandingFace = true;
+    tContact.mSecondOrder  = true;
+    tGap.reset();
+    tPoint = tContact.map( tGap );
+    CHECK( tPoint( 0 ) == -2.0 );
+    CHECK_FALSE( tGap->mHasSecondOrderDerivatives );
+}
+
+// Residuals must not evaluate second derivatives; a later Jacobian request must
+// add them. They scale with the inverse square of the facet size and are not
+// negligible for small facets.
+TEST_CASE( "Contact geometry evaluates Hessians on request in 3D", "[fem][Contact3D]" )
+{
+    Matrix< DDRMat > tReferenceNormalHessian;
+    Matrix< DDRMat > tReferenceGapHessian;
+    for ( real tScale : { 1.0, 1.0e-4, 1.0e4 } )
+    {
+        CAPTURE( tScale );
+        Flat_Contact_3D tContact;
+        tContact.mScale       = tScale;
+        tContact.mPenetration = 0.02;
+        tContact.mLeaderPoint = { { 0.3 }, { 0.2 }, { 0.0 } };
+
+        std::unique_ptr< GapData > tGap;
+        tContact.map( tGap, [ & ]( const auto& aMap ) {
+            CHECK_FALSE( tGap->mHasSecondOrderDerivatives );
+            CHECK( tGap->mdGap2du2.numel() == 0 );
+            CHECK( tGap->mLeaderdNormal2du2.numel() == 0 );
+            CHECK( tGap->mdEta2duv.numel() == 0 );
+
+            // Upgrade the evaluated point, and compare to a direct evaluation
+            aMap( tGap, true );
+            REQUIRE( tGap->mHasSecondOrderDerivatives );
+            std::unique_ptr< GapData > tFull;
+            aMap( tFull, true );
+            CHECK( norm( tGap->mdGap2du2 - tFull->mdGap2du2 ) <= 1.0e-12 * norm( tFull->mdGap2du2 ) );
+            CHECK( norm( tGap->mLeaderdNormal2du2 - tFull->mLeaderdNormal2du2 ) <= 1.0e-12 * norm( tFull->mLeaderdNormal2du2 ) );
+        } );
+
+        const Matrix< DDRMat > tNormalHessian = tScale * tScale * tGap->mLeaderdNormal2du2;
+        const Matrix< DDRMat > tGapHessian    = tScale * tGap->mdGap2du2;
+        if ( tScale == 1.0 )
+        {
+            tReferenceNormalHessian = tNormalHessian;
+            tReferenceGapHessian    = tGapHessian;
+            REQUIRE( norm( tReferenceNormalHessian ) > 0.1 );
+            REQUIRE( norm( tReferenceGapHessian ) > 1.0e-3 );
+        }
+        CHECK( norm( tNormalHessian - tReferenceNormalHessian ) < 1.0e-9 * norm( tReferenceNormalHessian ) );
+        CHECK( norm( tGapHessian - tReferenceGapHessian ) < 1.0e-9 * norm( tReferenceGapHessian ) );
+    }
+}
+
+// The length of a facet, not its square, decides whether its normal is defined.
+TEST_CASE( "GapData accepts small nonzero segment normals", "[GapData_small_segment_normal]" )
+{
+    mtk::Interpolation_Rule tIPRule( mtk::Geometry_Type::QUAD,
+            mtk::Interpolation_Type::LAGRANGE,
+            mtk::Interpolation_Order::LINEAR,
+            mtk::Interpolation_Type::CONSTANT,
+            mtk::Interpolation_Order::CONSTANT );
+    mtk::Interpolation_Rule tIGRule( mtk::Geometry_Type::LINE,
+            mtk::Interpolation_Type::LAGRANGE,
+            mtk::Interpolation_Order::LINEAR,
+            mtk::Interpolation_Type::CONSTANT,
+            mtk::Interpolation_Order::CONSTANT );
+    Geometry_Interpolator   tIPGeometry( tIPRule );
+    Geometry_Interpolator   tIGGeometry( tIGRule, mtk::CellShape::GENERAL, true );
+    Matrix< DDRMat >        tIPNodes = { { -1.0, -1.0 }, { 1.0, -1.0 }, { 1.0, 1.0 }, { -1.0, 1.0 } };
+    Matrix< DDRMat >        tTime    = { { 0.0 } };
+    tIPGeometry.set_coeff( tIPNodes, tTime );
+    tIPGeometry.set_space_time( { { 0.0 }, { 0.0 }, { 0.0 } } );
+    Field_Interpolator tDisplacement( 2, tIPRule, &tIPGeometry, Vector< MSI::Dof_Type >{ MSI::Dof_Type::UX, MSI::Dof_Type::UY } );
+    Matrix< DDRMat >   tCoefficients( 4, 2, 0.0 );
+    tDisplacement.set_coeff( tCoefficients );
+    tDisplacement.set_space_time( { { 0.0 }, { 0.0 }, { 0.0 } } );
+
+    Matrix< DDRMat > tNormal;
+    Matrix< DDRMat > tReferenceNormal;
+    Matrix< DDRMat > tNormalDerivative( 2, 8, 0.0 );
+    Matrix< DDRMat > tNormalHessian( 2, 64, 0.0 );
+    for ( real tHalfLength : { 1.0, 1.0e-9, 1.0e-12 } )
+    {
+        Matrix< DDRMat > tSideNodes = { { -tHalfLength, 0.0 }, { tHalfLength, 0.0 } };
+        tIGGeometry.set_coeff( tSideNodes, tTime );
+        tIGGeometry.set_space_param_coeff( tSideNodes );
+        tIGGeometry.set_space_time( { { 0.0 }, { 0.0 } } );
+        GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry(
+                &tDisplacement, &tIGGeometry, tNormal, tReferenceNormal, tNormalDerivative, tNormalHessian );
+        CHECK( norm( tNormal ) == Approx( 1.0 ) );
+        CHECK( tNormal( 0 ) == Approx( 0.0 ).margin( 1.0e-12 ) );
+        CHECK( tNormal( 1 ) == Approx( -1.0 ) );
+        CHECK( norm( tNormal - tReferenceNormal ) < 1.0e-12 );
+    }
+
+    // The deformation u = -X still collapses the segment and must be rejected.
+    tDisplacement.set_coeff( -tIPNodes );
+    CHECK_THROWS( GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry(
+            &tDisplacement, &tIGGeometry, tNormal, tReferenceNormal, tNormalDerivative, tNormalHessian ) );
 }

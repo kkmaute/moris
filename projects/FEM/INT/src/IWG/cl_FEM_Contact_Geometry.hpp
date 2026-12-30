@@ -35,7 +35,10 @@ namespace moris::fem
                 const Vector< MSI::Dof_Type >& aDisplDofTypes,
                 Field_Interpolator_Manager*    aLeaderFieldInterpolatorManager,
                 Field_Interpolator_Manager*    aFollowerFieldInterpolatorManager,
-                std::unique_ptr< GapData >&    aGapData );
+                Field_Interpolator_Manager*    aLeaderPreviousFieldInterpolatorManager,
+                Field_Interpolator_Manager*    aFollowerPreviousFieldInterpolatorManager,
+                std::unique_ptr< GapData >&    aGapData,
+                bool                           aEvaluateSecondDerivatives );
 
         static Matrix< DDRMat > remap_nonconformal_rays(
                 const bool                     aUseDeformedGeometryForGap,

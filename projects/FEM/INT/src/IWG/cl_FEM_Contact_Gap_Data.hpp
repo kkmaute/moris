@@ -155,8 +155,8 @@ namespace moris::fem
         {
             mdGapdu.set_size( 1, aNumDofs );
             mdGapdv.set_size( 1, aNumDofs );
-            mdEtadu.set_size( 1, aNumDofs );
-            mdEtadv.set_size( 1, aNumDofs );
+            mdEtadu.set_size( aSpaceDim - 1, aNumDofs );
+            mdEtadv.set_size( aSpaceDim - 1, aNumDofs );
 
             mLeaderdNormaldu.set_size( aSpaceDim, aNumDofs );
             mdGapvecdu.set_size( aSpaceDim, aNumDofs );
@@ -201,6 +201,8 @@ namespace moris::fem
             mdGapvec2du2.set_size( 0, 0 );
             mdGapvec2dv2.set_size( 0, 0 );
             mdGapvec2duv.set_size( 0, 0 );
+            mdEta2duv_mat.set_size( 0, 0 );
+            mdEta2duv_by_eta.clear();
         }
 
         //----------------------------------------------------------------------------
@@ -252,8 +254,12 @@ namespace moris::fem
                 {
                     mdGapdu( tIcounter ) = adGapdu( idim + in * aSpaceDim );
                     mdGapdv( tIcounter ) = adGapdv( idim + in * aSpaceDim );
-                    mdEtadu( tIcounter ) = adEtadu( idim + in * aSpaceDim );
-                    mdEtadv( tIcounter ) = adEtadv( idim + in * aSpaceDim );
+
+                    for ( uint iEta = 0; iEta < aSpaceDim - 1; iEta++ )
+                    {
+                        mdEtadu( iEta, tIcounter ) = adEtadu( iEta, idim + in * aSpaceDim );
+                        mdEtadv( iEta, tIcounter ) = adEtadv( iEta, idim + in * aSpaceDim );
+                    }
 
                     mLeaderdNormaldu.get_column( tIcounter ) = aLeaderdNormaldU.get_column( idim + in * aSpaceDim );
 
@@ -442,17 +448,9 @@ namespace moris::fem
         Vector< Matrix< DDRMat > > mdEta2duv_by_eta;
         Matrix< DDRMat >           mdEta2duv_mat;
 
-        void set_matrix_sizes_3d( const uint aSpaceDim, const uint aLeaderNumDofs, const uint aFollowerNumDofs )
+        void set_second_order_matrix_sizes_3d( const uint aSpaceDim, const uint aLeaderNumDofs, const uint aFollowerNumDofs )
         {
-            // Basic first-order sizes (gap and eta derivatives use leader DOFs by convention)
-            mdGapdu.set_size( 1, aLeaderNumDofs );
-            mdGapdv.set_size( 1, aFollowerNumDofs );
-            mdEtadu.set_size( aSpaceDim - 1, aLeaderNumDofs );
-            mdEtadv.set_size( aSpaceDim - 1, aFollowerNumDofs );
-
-            mLeaderdNormaldu.set_size( aSpaceDim, aLeaderNumDofs );
-            mdGapvecdu.set_size( aSpaceDim, aLeaderNumDofs );
-            mdGapvecdv.set_size( aSpaceDim, aFollowerNumDofs );
+            mHasSecondOrderDerivatives = false;
 
             // For second-order matrices, size explicitly with leader and follower DOF counts
             // gap second derivatives
@@ -479,45 +477,6 @@ namespace moris::fem
             mdGapvec2du2.set_size( aSpaceDim, aLeaderNumDofs * aLeaderNumDofs );
             mdGapvec2dv2.set_size( aSpaceDim, aFollowerNumDofs * aFollowerNumDofs );
             mdGapvec2duv.set_size( aSpaceDim, aLeaderNumDofs * aFollowerNumDofs );
-        }
-
-        void set_first_order_derivatives_3d(
-                const uint              aSpaceDim,
-                const uint              aNumNodes,
-                const Matrix< DDRMat >& adGapdu,
-                const Matrix< DDRMat >& adGapdv,
-                const Matrix< DDRMat >& adEtadu,
-                const Matrix< DDRMat >& adEtadv,
-                const Matrix< DDRMat >& aLeaderdNormaldU,
-                const Matrix< DDRMat >& adGapvecdu,
-                const Matrix< DDRMat >& adGapvecdv )
-        {
-            uint tIcounter = 0;
-
-            for ( uint idim = 0; idim < aSpaceDim; idim++ )
-            {
-                for ( uint in = 0; in < aNumNodes; in++ )
-                {
-                    const uint tSrcDof = in * aSpaceDim + idim;
-
-                    mdGapdu( tIcounter ) = adGapdu( 0, tSrcDof );
-                    mdGapdv( tIcounter ) = adGapdv( 0, tSrcDof );
-                    for ( uint iEta = 0; iEta < aSpaceDim - 1; ++iEta )
-                    {
-                        mdEtadu( iEta, tIcounter ) = adEtadu( iEta, tSrcDof );
-                        mdEtadv( iEta, tIcounter ) = adEtadv( iEta, tSrcDof );
-                    }
-
-                    mLeaderdNormaldu( { 0, aSpaceDim - 1 }, { tIcounter, tIcounter } ) =
-                            aLeaderdNormaldU( { 0, aSpaceDim - 1 }, { tSrcDof, tSrcDof } );
-                    mdGapvecdu( { 0, aSpaceDim - 1 }, { tIcounter, tIcounter } ) =
-                            adGapvecdu( { 0, aSpaceDim - 1 }, { tSrcDof, tSrcDof } );
-                    mdGapvecdv( { 0, aSpaceDim - 1 }, { tIcounter, tIcounter } ) =
-                            adGapvecdv( { 0, aSpaceDim - 1 }, { tSrcDof, tSrcDof } );
-
-                    tIcounter++;
-                }
-            }
         }
 
         void set_second_order_derivatives_3d(
@@ -689,6 +648,8 @@ namespace moris::fem
                     }
                 }
             }
+
+            mHasSecondOrderDerivatives = true;
         }
 
         static void compute_outward_normal_at_gp_for_consistent_deformed_geometry_3d(
@@ -698,7 +659,8 @@ namespace moris::fem
                 Matrix< DDRMat >&      aLeaderRefNormal,
                 Matrix< DDRMat >&      aLeaderdNormaldU,
                 Matrix< DDRMat >&      aLeaderNormal2dU2,
-                const bool             aEvaluateLinearization = true );
+                const bool             aEvaluateLinearization     = true,
+                const bool             aEvaluateSecondDerivatives = true );
     };
 }    // namespace moris::fem
 

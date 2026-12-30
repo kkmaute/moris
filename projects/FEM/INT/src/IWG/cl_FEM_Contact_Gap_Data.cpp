@@ -47,11 +47,18 @@ namespace moris::fem
         const Matrix< DDRMat > tRotation          = { { 0, 1 }, { -1, 0 } };    // FIXME: this is only valid for 2D line elements
         const Matrix< DDRMat > tLeaderNormalTilde = tRotation * ( tLeaderdXgpdxi + tLeaderdUgpdxi );
 
-        aLeaderRefNormal = tRotation * tLeaderdXgpdxi;
-        aLeaderRefNormal = 1.0 / norm( aLeaderRefNormal ) * aLeaderRefNormal;
+        aLeaderRefNormal    = tRotation * tLeaderdXgpdxi;
+        const real tRefNorm = norm( aLeaderRefNormal );
+        MORIS_ERROR( tRefNorm > MORIS_REAL_EPS,
+                "GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry - reference normal has zero magnitude." );
+        aLeaderRefNormal = 1.0 / tRefNorm * aLeaderRefNormal;
 
+        // a collapsed facet has no normal; compare its length, not the square, to accept very small facets
         const real tNtildeSquared = dot( tLeaderNormalTilde, tLeaderNormalTilde );
-        const real tNtildeOm12    = 1.0 / std::sqrt( tNtildeSquared );
+        const real tNtildeNorm    = std::sqrt( tNtildeSquared );
+        MORIS_ERROR( tNtildeNorm > MORIS_REAL_EPS,
+                "GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry - deformed normal has zero magnitude." );
+        const real tNtildeOm12 = 1.0 / tNtildeNorm;
 
         aLeaderNormal = tNtildeOm12 * tLeaderNormalTilde;
 
@@ -124,7 +131,8 @@ namespace moris::fem
             Matrix< DDRMat >&      aLeaderRefNormal,
             Matrix< DDRMat >&      aLeaderdNormaldU,
             Matrix< DDRMat >&      aLeaderdNormal2dU2,
-            const bool             aEvaluateLinearization )
+            const bool             aEvaluateLinearization,
+            const bool             aEvaluateSecondDerivatives )
     {
         aLeaderdNormaldU.fill( 0.0 );
         aLeaderdNormal2dU2.fill( 0.0 );
@@ -286,10 +294,9 @@ namespace moris::fem
         // --- First derivative: dNormal/dU with projector based on n_tilde (MATLAB-consistent) ---
         aLeaderdNormaldU = Pn * dngpt;
 
-        // --- Second derivative:
-        const real tGammaMin = 1.0e-6;
-
-        if ( tGamma > tGammaMin )
+        // --- Second derivative; the normal's magnitude has been checked above, and
+        // the derivatives scale with the facet size, so small facets need no cut-off.
+        if ( aEvaluateSecondDerivatives )
         {
             const uint tSD = tSpaceDim;
             if ( tSD == 2 )

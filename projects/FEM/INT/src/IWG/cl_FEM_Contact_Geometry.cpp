@@ -17,6 +17,165 @@
 
 namespace moris::fem
 {
+    namespace
+    {
+        /**
+         * Tangential slip of a contact point over one time increment.
+         * Derivatives use node-major dof ordering. Without previous-time
+         * interpolators, only the projection is available.
+         */
+        struct Tangential_Slip
+        {
+            Matrix< DDRMat > mProjection;
+            Matrix< DDRMat > mVelocity;
+            Matrix< DDRMat > mdVelocitydu;
+            Matrix< DDRMat > mdVelocitydv;
+            Matrix< DDRMat > mdVelocityduprev;
+            Matrix< DDRMat > mdVelocitydvprev;
+            Matrix< DDRMat > mFollowerPreviousDisplacements;
+            Matrix< DDRMat > mFollowerPreviousdDisplacementsdu;
+            Matrix< DDRMat > mFollowerPreviousdDisplacementsdv;
+        };
+
+        //------------------------------------------------------------------------------
+
+        /**
+         * Expand scalar shape functions to a (space dim x number of dofs)
+         * interpolation matrix with node-major dof ordering.
+         */
+        Matrix< DDRMat > expand_shape_functions(
+                const Matrix< DDRMat >& aShapeFunctions,
+                const uint              aSpaceDim )
+        {
+            const uint       tNumNodes = aShapeFunctions.numel();
+            Matrix< DDRMat > tExpanded( aSpaceDim, tNumNodes * aSpaceDim, 0.0 );
+
+            for ( uint iNode = 0; iNode < tNumNodes; iNode++ )
+            {
+                for ( uint iDim = 0; iDim < aSpaceDim; iDim++ )
+                {
+                    tExpanded( iDim, iNode * aSpaceDim + iDim ) = aShapeFunctions( iNode );
+                }
+            }
+
+            return tExpanded;
+        }
+
+        //------------------------------------------------------------------------------
+
+        /**
+         * Compute the slip P * ( x_prev + g * n_prev - y_prev ) for 2D and 3D,
+         * where P = I - n * n^T, and x_prev and y_prev are the previous positions
+         * of the material points that are in contact in the current configuration.
+         */
+        Tangential_Slip compute_tangential_slip(
+                const Vector< MSI::Dof_Type >& aDisplDofTypes,
+                Field_Interpolator_Manager*    aLeaderPreviousFieldInterpolatorManager,
+                Field_Interpolator_Manager*    aFollowerPreviousFieldInterpolatorManager,
+                Geometry_Interpolator*         aLeaderIGGI,
+                Geometry_Interpolator*         aFollowerIGGI,
+                const Matrix< DDRMat >&        aFollowerParamPoint,
+                const Matrix< DDRMat >&        aFollowerdNVgpdq,
+                const real                     aGap,
+                const Matrix< DDRMat >&        aLeaderNormal,
+                const Matrix< DDRMat >&        aLeaderdNormaldU,
+                const Matrix< DDRMat >&        adGapdu,
+                const Matrix< DDRMat >&        adGapdv,
+                const Matrix< DDRMat >&        adEtadu,
+                const Matrix< DDRMat >&        adEtadv,
+                const Matrix< DDRMat >&        aFollowerShapeFunctiondu,
+                const Matrix< DDRMat >&        aFollowerShapeFunctiondv )
+        {
+            const uint tSpaceDim = aLeaderNormal.numel();
+            const uint tNumDofs  = aLeaderdNormaldU.n_cols();
+
+            Tangential_Slip tSlip;
+
+            tSlip.mProjection = eye( tSpaceDim, tSpaceDim ) - aLeaderNormal * trans( aLeaderNormal );
+
+            if ( aLeaderPreviousFieldInterpolatorManager == nullptr || aFollowerPreviousFieldInterpolatorManager == nullptr )
+            {
+                return tSlip;
+            }
+
+            Field_Interpolator* tLeaderPreviousFI =
+                    aLeaderPreviousFieldInterpolatorManager->get_field_interpolators_for_type( aDisplDofTypes( 0 ) );
+            Field_Interpolator* tFollowerPreviousFI =
+                    aFollowerPreviousFieldInterpolatorManager->get_field_interpolators_for_type( aDisplDofTypes( 0 ) );
+
+            aFollowerPreviousFieldInterpolatorManager->set_space_time_from_local_IG_point( aFollowerParamPoint );
+
+            tSlip.mFollowerPreviousDisplacements = tFollowerPreviousFI->val();
+
+            // Note: the dof ordering differs from the one of the field interpolator's N()
+            const Matrix< DDRMat > tLeaderPreviousN =
+                    expand_shape_functions( tLeaderPreviousFI->get_IG_geometry_interpolator()->NXi(), tSpaceDim );
+            const Matrix< DDRMat > tFollowerPreviousN =
+                    expand_shape_functions( tFollowerPreviousFI->get_IG_geometry_interpolator()->NXi(), tSpaceDim );
+
+            // normal in the previous configuration
+            Matrix< DDRMat > tPreviousNormal;
+            Matrix< DDRMat > tPreviousRefNormal;
+            Matrix< DDRMat > tPreviousdNormaldU( tSpaceDim, tNumDofs );
+            Matrix< DDRMat > tPreviousdNormal2dU2;
+
+            if ( tSpaceDim == 3 )
+            {
+                GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry_3d(
+                        tLeaderPreviousFI,
+                        aLeaderIGGI,
+                        tPreviousNormal,
+                        tPreviousRefNormal,
+                        tPreviousdNormaldU,
+                        tPreviousdNormal2dU2,
+                        true,
+                        false );
+            }
+            else
+            {
+                GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry(
+                        tLeaderPreviousFI,
+                        aLeaderIGGI,
+                        tPreviousNormal,
+                        tPreviousRefNormal,
+                        tPreviousdNormaldU,
+                        tPreviousdNormal2dU2,
+                        true,
+                        false );
+            }
+
+            const Matrix< DDRMat > tVector = trans( aLeaderIGGI->valx() - aFollowerIGGI->valx() )
+                                           + tLeaderPreviousFI->val() - tSlip.mFollowerPreviousDisplacements
+                                           + aGap * tPreviousNormal;
+
+            tSlip.mVelocity = tSlip.mProjection * tVector;
+
+            // change of the previous follower position as the contact point moves along the facet
+            const Matrix< DDRMat >& tFollowerPreviousUHat = tFollowerPreviousFI->get_coeff();
+            const Matrix< DDRMat >  tFollowerdQgpdeta     = aFollowerIGGI->dNdXi() * aFollowerIGGI->get_space_param_coeff();
+            const Matrix< DDRMat >  tPreviousTangents =
+                    trans( aFollowerIGGI->dNdXi() * aFollowerIGGI->get_space_coeff() )
+                    + trans( tFollowerdQgpdeta * aFollowerdNVgpdq * tFollowerPreviousUHat );
+
+            // derivative of the projection multiplied with the slip vector
+            const Matrix< DDRMat > tdProjectiondu = -dot( tVector, aLeaderNormal ) * aLeaderdNormaldU
+                                                  - aLeaderNormal * trans( tVector ) * aLeaderdNormaldU;
+
+            tSlip.mdVelocitydu = tdProjectiondu
+                               + tSlip.mProjection * ( tPreviousNormal * adGapdu - tPreviousTangents * adEtadu );
+            tSlip.mdVelocitydv     = tSlip.mProjection * ( tPreviousNormal * adGapdv - tPreviousTangents * adEtadv );
+            tSlip.mdVelocityduprev = tSlip.mProjection * ( tLeaderPreviousN + aGap * tPreviousdNormaldU );
+            tSlip.mdVelocitydvprev = -1.0 * tSlip.mProjection * tFollowerPreviousN;
+
+            tSlip.mFollowerPreviousdDisplacementsdu = trans( tFollowerPreviousUHat ) * aFollowerShapeFunctiondu;
+            tSlip.mFollowerPreviousdDisplacementsdv = trans( tFollowerPreviousUHat ) * aFollowerShapeFunctiondv;
+
+            return tSlip;
+        }
+    }    // namespace
+
+    //------------------------------------------------------------------------------
+
     Matrix< DDRMat > Contact_Geometry::remap_nonconformal_rays_undeformed_geometry(
             Field_Interpolator_Manager* aLeaderFieldInterpolatorManager,
             Field_Interpolator_Manager* aFollowerFieldInterpolatorManager )
@@ -115,10 +274,17 @@ namespace moris::fem
         uint const tSpaceDim     = tLeaderFieldInterpolator->get_space_dim();
         uint const tNumTimeBases = tLeaderFieldInterpolator->get_number_of_time_bases();
 
-        // Preserve the surface branch's triangular-facet remapping and Hessians.
+        // Facets in 3D are triangles, which have their own remapping.
         if ( tSpaceDim == 3 )
         {
-            return remap_nonconformal_rays_3d( aDisplDofTypes, aLeaderFieldInterpolatorManager, aFollowerFieldInterpolatorManager, aGapData );
+            return remap_nonconformal_rays_3d(
+                    aDisplDofTypes,
+                    aLeaderFieldInterpolatorManager,
+                    aFollowerFieldInterpolatorManager,
+                    aLeaderPreviousFieldInterpolatorManager,
+                    aFollowerPreviousFieldInterpolatorManager,
+                    aGapData,
+                    aEvaluateSecondDerivatives );
         }
 
         // create GapData pointer
@@ -537,128 +703,24 @@ namespace moris::fem
             tFollowerdDisplacementsdv( { 0, tSpaceDim - 1 }, { in * tSpaceDim, in * tSpaceDim + 1 } ) += tFollowerNVgp( in ) * tIdentity;
         }
 
-        // compute tangential velocity on leader side
-        Matrix< DDRMat > tFollowerPreviousVgp;
-        Matrix< DDRMat > tLeaderTangentProjection;
-        Matrix< DDRMat > tLeaderTangentVelocity;
-        Matrix< DDRMat > tLeaderdTangentVelocitydu;
-        Matrix< DDRMat > tLeaderdTangentVelocitydv;
-        Matrix< DDRMat > tLeaderdTangentVelocityduprev;
-        Matrix< DDRMat > tLeaderdTangentVelocitydvprev;
-        Matrix< DDRMat > tFollowerPreviousdDisplacementsdu;
-        Matrix< DDRMat > tFollowerPreviousdDisplacementsdv;
-
-        if ( aLeaderPreviousFieldInterpolatorManager != nullptr && aFollowerPreviousFieldInterpolatorManager != nullptr )
-        {
-            Field_Interpolator* tLeaderPreviousFieldInterpolator =
-                    aLeaderPreviousFieldInterpolatorManager->get_field_interpolators_for_type( aDisplDofTypes( 0 ) );
-            Field_Interpolator* tFollowerPreviousFieldInterpolator =
-                    aFollowerPreviousFieldInterpolatorManager->get_field_interpolators_for_type( aDisplDofTypes( 0 ) );
-
-            Geometry_Interpolator* tLeaderPreviousIPGI   = tLeaderPreviousFieldInterpolator->get_IG_geometry_interpolator();
-            Geometry_Interpolator* tFollowerPreviousIPGI = tFollowerPreviousFieldInterpolator->get_IG_geometry_interpolator();
-
-            aFollowerPreviousFieldInterpolatorManager->set_space_time_from_local_IG_point( tFollowerParamPoint );
-
-            const Matrix< DDRMat >& tFollowerYgp = tFollowerIGGI->valx();
-
-            const Matrix< DDRMat >& tLeaderPreviousUgp = tLeaderPreviousFieldInterpolator->val();
-
-            tFollowerPreviousVgp = tFollowerPreviousFieldInterpolator->val();
-
-            // get the shape functions for the leader and follower at the previous time step and place values with respect to dofs
-            // not dof ordering here is different than in fem using FI->N()
-            const Matrix< DDRMat >& tLeaderPreviousNUgplocal   = tLeaderPreviousIPGI->NXi();
-            const Matrix< DDRMat >& tFollowerPreviousNVgplocal = tFollowerPreviousIPGI->NXi();
-
-            Matrix< DDRMat > tLeaderPreviousNUgp( tSpaceDim, tNumDofs );
-            Matrix< DDRMat > tFollowerPreviousNVgp( tSpaceDim, tNumDofs );
-
-            for ( uint in = 0; in < tNumNodes; in++ )
-            {
-                tLeaderPreviousNUgp( { 0, tSpaceDim - 1 }, { in * tSpaceDim, in * tSpaceDim + 1 } ) =    //
-                        tLeaderPreviousNUgplocal( in ) * tIdentity;
-                tFollowerPreviousNVgp( { 0, tSpaceDim - 1 }, { in * tSpaceDim, in * tSpaceDim + 1 } ) =    //
-                        tFollowerPreviousNVgplocal( in ) * tIdentity;
-            }
-
-            tLeaderTangentProjection = tIdentity - tLeaderNormal * trans( tLeaderNormal );
-
-            Matrix< DDRMat > tLeaderPreviousNormal;
-            Matrix< DDRMat > tLeaderPreviousdNormaldU( tSpaceDim, tNumDofs );
-            Matrix< DDRMat > tLeaderPreviousdNormal2dU2;
-            Matrix< DDRMat > tLeaderPreviousRefNormal;
-
-            GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry(
-                    tLeaderPreviousFieldInterpolator,
-                    tLeaderIGGI,
-                    tLeaderPreviousNormal,
-                    tLeaderPreviousRefNormal,
-                    tLeaderPreviousdNormaldU,
-                    tLeaderPreviousdNormal2dU2,
-                    true,
-                    false );
-
-            const Matrix< DDRMat > tVector = trans( tLeaderXgp ) + tLeaderPreviousUgp - trans( tFollowerYgp ) - tFollowerPreviousVgp + tGap * tLeaderPreviousNormal;
-
-            tLeaderTangentVelocity = tLeaderTangentProjection * tVector;
-
-            // compute derivatives of tangential velocity wrt leader and follower displacement dofs
-            const Matrix< DDRMat >& tFollowerYgpdu = tFollowerdYgpdeta * tdEtadu;
-            const Matrix< DDRMat >& tFollowerYgpdv = tFollowerdYgpdeta * tdEtadv;
-
-            const Matrix< DDRMat >& tFollowerPreviousUHat      = tFollowerPreviousFieldInterpolator->get_coeff();
-            const Matrix< DDRMat >  tFollowerPreviousdNVgpdq   = tFollowerdNVgpdq * tFollowerPreviousUHat;
-            const Matrix< DDRMat >  tFollowerPreviousdNVgpdeta = trans( tFollowerdQgpdeta * tFollowerPreviousdNVgpdq );
-
-            const Matrix< DDRMat > tFollowerPreviousVgpdu = tFollowerPreviousdNVgpdeta * tdEtadu;
-            const Matrix< DDRMat > tFollowerPreviousVgpdv = tFollowerPreviousdNVgpdeta * tdEtadv;
-
-            tLeaderdTangentVelocitydu.set_size( tSpaceDim, tNumDofs, 0.0 );
-            tLeaderdTangentVelocitydv.set_size( tSpaceDim, tNumDofs, 0.0 );
-            tLeaderdTangentVelocityduprev.set_size( tSpaceDim, tNumDofs, 0.0 );
-            tLeaderdTangentVelocitydvprev.set_size( tSpaceDim, tNumDofs, 0.0 );
-
-            // test multiply_leader_dtangentprojectiondu function
-            const Matrix< DDRMat > tMultiplyLeaderTangentProjectionDu = -dot( tVector, tLeaderNormal ) * tLeaderdNormaldU    //
-                                                                      - tLeaderNormal * trans( tVector ) * tLeaderdNormaldU;
-
-            //            for ( uint idof = 0; idof < tNumDofs; idof++ )
-            //            {
-            //                const Matrix< DDRMat > tAlternativeMultiplyLeaderTangentProjectionDu =
-            //                        -( tLeaderdNormaldU.get_column( idof ) * trans( tLeaderNormal ) + tLeaderNormal * trans( tLeaderdNormaldU.get_column( idof ) ) )    //
-            //                        * ( trans( tLeaderXgp ) + tLeaderPreviousUgp - trans( tFollowerYgp ) - tFollowerPreviousVgp + tGap * tLeaderPreviousNormal );
-            //
-            //                if ( norm( tMultiplyLeaderTangentProjectionDu.get_column( idof ) - tAlternativeMultiplyLeaderTangentProjectionDu ) > 1e-12 )
-            //                {
-            //                    MORIS_ERROR( false, "Contact_Geometry::remap_nonconformal_rays - multiply_leader_dtangentprojectiondu function is not correct." );
-            //                }
-            //            }
-
-            for ( uint idof = 0; idof < tNumDofs; idof++ )
-            {
-                tLeaderdTangentVelocitydu.get_column( idof ) =
-                        tMultiplyLeaderTangentProjectionDu.get_column( idof )
-                        + tLeaderTangentProjection * ( -tFollowerYgpdu.get_column( idof )             //
-                                                       - tFollowerPreviousVgpdu.get_column( idof )    //
-                                                       + tdGapdu( idof ) * tLeaderPreviousNormal );
-
-                tLeaderdTangentVelocitydv.get_column( idof ) = tLeaderTangentProjection * (                           //
-                                                                       -tFollowerYgpdv.get_column( idof )             //
-                                                                       - tFollowerPreviousVgpdv.get_column( idof )    //
-                                                                       + tdGapdv( idof ) * tLeaderPreviousNormal );
-
-                tLeaderdTangentVelocityduprev.get_column( idof ) = tLeaderTangentProjection * (                        //
-                                                                           tLeaderPreviousNUgp.get_column( idof ) +    //
-                                                                           tGap * tLeaderPreviousdNormaldU.get_column( idof ) );
-
-                tLeaderdTangentVelocitydvprev.get_column( idof ) = tLeaderTangentProjection * (    //
-                                                                           -tFollowerPreviousNVgp.get_column( idof ) );
-            }
-
-            tFollowerPreviousdDisplacementsdu = trans( tFollowerPreviousUHat ) * tFollowerShapeFunctiondu;
-            tFollowerPreviousdDisplacementsdv = trans( tFollowerPreviousUHat ) * tFollowerShapeFunctiondv;
-        }
+        // compute tangential slip on leader side
+        const Tangential_Slip tSlip = compute_tangential_slip(
+                aDisplDofTypes,
+                aLeaderPreviousFieldInterpolatorManager,
+                aFollowerPreviousFieldInterpolatorManager,
+                tLeaderIGGI,
+                tFollowerIGGI,
+                tFollowerParamPoint,
+                tFollowerdNVgpdq,
+                tGap,
+                tLeaderNormal,
+                tLeaderdNormaldU,
+                tdGapdu,
+                tdGapdv,
+                tdEtadu,
+                tdEtadv,
+                tFollowerShapeFunctiondu,
+                tFollowerShapeFunctiondv );
 
         // save results in GapData resorted such that nodes first
         aGapData->mGap                           = tGap;
@@ -666,10 +728,10 @@ namespace moris::fem
         aGapData->mLeaderNormal                  = tLeaderNormal;
         aGapData->mLeaderRefNormal               = tLeaderRefNormal;
         aGapData->mGapVec                        = tGapVector;
-        aGapData->mLeaderTangentProjection       = tLeaderTangentProjection;
-        aGapData->mLeaderTangentVelocity         = tLeaderTangentVelocity;
+        aGapData->mLeaderTangentProjection       = tSlip.mProjection;
+        aGapData->mLeaderTangentVelocity         = tSlip.mVelocity;
         aGapData->mFollowerDisplacements         = tFollowerVgp;
-        aGapData->mFollowerPreviousDisplacements = tFollowerPreviousVgp;
+        aGapData->mFollowerPreviousDisplacements = tSlip.mFollowerPreviousDisplacements;
 
         aGapData->set_first_order_derivatives(
                 tSpaceDim,
@@ -681,14 +743,14 @@ namespace moris::fem
                 tLeaderdNormaldU,
                 tdGapvecdu,
                 tdGapvecdv,
-                tLeaderdTangentVelocitydu,
-                tLeaderdTangentVelocitydv,
-                tLeaderdTangentVelocityduprev,
-                tLeaderdTangentVelocitydvprev,
+                tSlip.mdVelocitydu,
+                tSlip.mdVelocitydv,
+                tSlip.mdVelocityduprev,
+                tSlip.mdVelocitydvprev,
                 tFollowerdDisplacementsdu,
                 tFollowerdDisplacementsdv,
-                tFollowerPreviousdDisplacementsdu,
-                tFollowerPreviousdDisplacementsdv,
+                tSlip.mFollowerPreviousdDisplacementsdu,
+                tSlip.mFollowerPreviousdDisplacementsdv,
                 tFollowerShapeFunctiondu,
                 tFollowerShapeFunctiondv );
 
@@ -768,7 +830,10 @@ namespace moris::fem
             const Vector< MSI::Dof_Type >& aDisplDofTypes,
             Field_Interpolator_Manager*    aLeaderFieldInterpolatorManager,
             Field_Interpolator_Manager*    aFollowerFieldInterpolatorManager,
-            std::unique_ptr< GapData >&    aGapData )
+            Field_Interpolator_Manager*    aLeaderPreviousFieldInterpolatorManager,
+            Field_Interpolator_Manager*    aFollowerPreviousFieldInterpolatorManager,
+            std::unique_ptr< GapData >&    aGapData,
+            bool                           aEvaluateSecondDerivatives )
     {
         Field_Interpolator* tLeaderFieldInterpolator   = aLeaderFieldInterpolatorManager->get_field_interpolators_for_type( aDisplDofTypes( 0 ) );
         Field_Interpolator* tFollowerFieldInterpolator = aFollowerFieldInterpolatorManager->get_field_interpolators_for_type( aDisplDofTypes( 0 ) );
@@ -783,12 +848,18 @@ namespace moris::fem
         }
 
         // check if the gap data need to be evaluated
-        if ( !aGapData->mEval )
+        if ( !aGapData->mEval
+                && ( !aEvaluateSecondDerivatives || aGapData->mHasSecondOrderDerivatives
+                        || std::abs( aGapData->mEta( 0 ) ) > 1.0 ) )
         {
             Matrix< DDRMat > tFollowerParamPoint( tSpaceDim, 1, 0.0 );
             tFollowerParamPoint( { 0, tSpaceDim - 2 }, { 0, 0 } ) = aGapData->mEta.matrix_data();
             return tFollowerParamPoint;
         }
+
+        // Mark all orders invalid until this evaluation succeeds.
+        aGapData->mEval                      = true;
+        aGapData->mHasSecondOrderDerivatives = false;
 
         MORIS_ERROR( tSpaceDim == 2 || tSpaceDim == 3,
                 "IWG::remap_nonconformal_rays - only implemented for line (2D) or surface (3D) elements." );
@@ -825,7 +896,11 @@ namespace moris::fem
         // compute normal vector and its derivatives
         Matrix< DDRMat > tLeaderNormal;
         Matrix< DDRMat > tLeaderdNormaldU( tSpaceDim, tNumDofs );
-        Matrix< DDRMat > tLeaderdNormal2dU2( tSpaceDim, tNumDofs * tNumDofs );
+        Matrix< DDRMat > tLeaderdNormal2dU2;
+        if ( aEvaluateSecondDerivatives )
+        {
+            tLeaderdNormal2dU2.set_size( tSpaceDim, tNumDofs * tNumDofs );
+        }
         Matrix< DDRMat > tLeaderRefNormal;
 
         GapData::compute_outward_normal_at_gp_for_consistent_deformed_geometry_3d(
@@ -834,18 +909,22 @@ namespace moris::fem
                 tLeaderNormal,
                 tLeaderRefNormal,
                 tLeaderdNormaldU,
-                tLeaderdNormal2dU2 );
+                tLeaderdNormal2dU2,
+                true,
+                aEvaluateSecondDerivatives );
 
         Matrix< DDRMat > tSolRay( tSpaceDim, 1, 0.0 );
         Matrix< DDRMat > tSolRayPrev( tSpaceDim, 1, 1.0 );
         Matrix< DDRMat > tJacRayInv;
         Matrix< DDRMat > tFollowerParamPoint( tSpaceDim, 1, 0.0 );
 
-        real       tRayResRefNorm     = 0.0;
-        const real tRayResRefNormTol  = 1e-10;
-        const real tStagnationNormTol = 1e-12;
-        const uint tMaxNewtonSteps    = 100;
-        bool       tNewtonConverged   = false;
+        real       tRayResRefNorm      = 0.0;
+        real       tRayResAbsNormTol   = 0.0;
+        const real tRayResRefNormTol   = 1e-10;
+        const real tRayResAbsTolFactor = 1e-12;
+        const real tStagnationNormTol  = 1e-12;
+        const uint tMaxNewtonSteps     = 100;
+        bool       tNewtonConverged    = false;
 
         // Newton loop for consistent deformed geometry
         for ( uint inew = 0; inew < tMaxNewtonSteps; inew++ )
@@ -885,18 +964,33 @@ namespace moris::fem
             Matrix< DDRMat > tResRay =
                     trans( tLeaderXgp - tFollowerYgp ) + tLeaderUgp - tFollowerVgp + tSolRay( 0, 0 ) * tLeaderNormal;
 
-            real tResRayNorm = norm( tResRay );
+            // Fix the residual scales at the initial iterate. The deformed facet
+            // tangents give a characteristic length, so the tolerances and the
+            // singularity check below do not depend on the unit of length.
+            const Matrix< DDRMat > tFollowerTangents = tFollowerdYgpdeta + tFollowerdVgpdeta;
+
+            real tTangentLength  = 0.0;
+            real tTangentProduct = 1.0;
+            for ( uint iEta = 0; iEta < tSpaceDim - 1; ++iEta )
+            {
+                const real tLength = norm( tFollowerTangents.get_column( iEta ) );
+                tTangentLength     = std::max( tTangentLength, tLength );
+                tTangentProduct *= tLength;
+            }
+
+            const real tResRayNorm = norm( tResRay );
             if ( inew == 0 )
             {
-                tRayResRefNorm = tResRayNorm;
+                tRayResRefNorm    = tResRayNorm;
+                tRayResAbsNormTol = tRayResAbsTolFactor * tTangentLength;
             }
 
             // Jacobian: J = [n, -(dY/deta + dV/deta)]
             Matrix< DDRMat > tJacRay( tSpaceDim, tSpaceDim );
             tJacRay( { 0, tSpaceDim - 1 }, { 0, 0 } )             = tLeaderNormal.matrix_data();
-            tJacRay( { 0, tSpaceDim - 1 }, { 1, tSpaceDim - 1 } ) = -tFollowerdVgpdeta - tFollowerdYgpdeta;
+            tJacRay( { 0, tSpaceDim - 1 }, { 1, tSpaceDim - 1 } ) = -tFollowerTangents;
 
-            if ( std::abs( det( tJacRay ) ) < MORIS_REAL_EPS )
+            if ( std::abs( det( tJacRay ) ) <= MORIS_REAL_EPS * tTangentProduct )
             {
                 break;
             }
@@ -904,7 +998,7 @@ namespace moris::fem
             tJacRayInv = inv( tJacRay );
 
             // check for convergence
-            if ( tResRayNorm < tRayResRefNormTol * tRayResRefNorm )
+            if ( tResRayNorm <= std::max( tRayResRefNormTol * tRayResRefNorm, tRayResAbsNormTol ) )
             {
                 tNewtonConverged = true;
                 break;
@@ -924,6 +1018,7 @@ namespace moris::fem
         // check if Newton converged
         if ( !tNewtonConverged )
         {
+            aGapData->clear_second_order_derivatives();
             aGapData->mEta.set_size( tSpaceDim - 1, 1, -2.0 );
             aGapData->mEval                                       = false;
             tFollowerParamPoint( { 0, tSpaceDim - 2 }, { 0, 0 } ) = aGapData->mEta.matrix_data();
@@ -975,7 +1070,8 @@ namespace moris::fem
                 "IWG::remap_nonconformal_rays - Only implemented for q-dimension 2 or 3." );
 
         // Compact Hessian H(q) = d2Y/dq2 + d2V/dq2 (shape: tSpaceDim x nQSecDer), stored row-per-dim
-        // The compact q-Hessian H_compact has columns: [H11, H22, (H33), H12, (H13), (H23)]
+        // The compact q-Hessian has columns [H11, H22, H12] for two and
+        // [H11, H22, H33, H23, H13, H12] for three parametric coordinates,
         // matching the ordering of tFollowerdNVgp2dq2 rows.
         const Matrix< DDRMat > tHComp = trans( tFollowerdYgp2dq2 + tFollowerdVgp2dq2 );
 
@@ -988,7 +1084,7 @@ namespace moris::fem
         const Matrix< DDRMat > tPureSecondDerivAll = trans( tFollowerdQgp2deta2 * ( tFollowerdYgpdq + tFollowerdVgpdq ) );
 
         // Assemble full d2(Y+V)/deta2 including chain-rule Hessian terms
-        // Compact order: (eta,eta) [, (eta,zeta), (zeta,zeta)]
+        // Compact order: (eta,eta) [, (zeta,zeta), (eta,zeta)]
         Matrix< DDRMat > tFollowerdVgp2deta2( tSpaceDim, nEtaSecDer, 0.0 );
         tFollowerdVgp2deta2.set_column( 0,
                 compute_eta_pair_hessian_weights( tFollowerdQgpdeta, tHComp, 0, 0 )
@@ -1024,14 +1120,7 @@ namespace moris::fem
             }
         }
 
-        Matrix< DDRMat >    t_sv = tJacRayInv * t_dRdv;    // tSpaceDim x nd2
-        std::vector< real > dsdv( tNumDofs, 0.0 ), detadv( tNumDofs, 0.0 ), dzetadv( tNumDofs, 0.0 );
-        for ( uint c = 0; c < tNumDofs; ++c )
-        {
-            dsdv[ c ]    = t_sv( 0, c );
-            detadv[ c ]  = ( nEta > 0 ) ? t_sv( 1, c ) : 0.0;
-            dzetadv[ c ] = ( nEta > 1 ) ? t_sv( 2, c ) : 0.0;
-        }
+        Matrix< DDRMat >       t_sv    = tJacRayInv * t_dRdv;    // tSpaceDim x nd2
         const Matrix< DDRMat > tdGapdv = t_sv( { 0, 0 }, { 0, tNumDofs - 1 } );
         const Matrix< DDRMat > tdEtadv = t_sv( { 1, tSpaceDim - 1 }, { 0, tNumDofs - 1 } );
 
@@ -1063,179 +1152,53 @@ namespace moris::fem
         }
 
         // Residual differentiation gives J * [ds/du; deta/du] = -dR/du
-        Matrix< DDRMat >    t_su = -tJacRayInv * t_dRdu;    // tSpaceDim x nd2
-        std::vector< real > dsdu( tNumDofs, 0.0 ), detadu( tNumDofs, 0.0 ), dzetadu( tNumDofs, 0.0 );
-        for ( uint c = 0; c < tNumDofs; ++c )
-        {
-            dsdu[ c ]    = t_su( 0, c );
-            detadu[ c ]  = ( nEta > 0 ) ? t_su( 1, c ) : 0.0;
-            dzetadu[ c ] = ( nEta > 1 ) ? t_su( 2, c ) : 0.0;
-        }
+        Matrix< DDRMat >       t_su    = -tJacRayInv * t_dRdu;    // tSpaceDim x nd2
         const Matrix< DDRMat > tdGapdu = t_su( { 0, 0 }, { 0, tNumDofs - 1 } );
         const Matrix< DDRMat > tdEtadu = t_su( { 1, tSpaceDim - 1 }, { 0, tNumDofs - 1 } );
 
-        // Storage for second-order sensitivities
-        Matrix< DDRMat > tdGap2dv2( tNumDofs, tNumDofs, 0.0 );
-        Matrix< DDRMat > tdGap2du2( tNumDofs, tNumDofs, 0.0 );
-        Matrix< DDRMat > tdGap2duv( tNumDofs, tNumDofs, 0.0 );
-        Matrix< DDRMat > tdEta2dv2( nEta * tNumDofs, tNumDofs, 0.0 );
-        Matrix< DDRMat > tdEta2du2( nEta * tNumDofs, tNumDofs, 0.0 );
-        Matrix< DDRMat > tdEta2duv( nEta * tNumDofs, tNumDofs, 0.0 );
+        // Gap vector and its first derivatives
+        const Matrix< DDRMat > tdGapvecdu = tGap * tLeaderdNormaldU + tLeaderNormal * tdGapdu;
+        const Matrix< DDRMat > tdGapvecdv = tLeaderNormal * tdGapdv;
 
-        // Extract first derivatives as vectors for faster access
-        Matrix< DDRMat > detadu_vec  = tdEtadu.get_row( 0 );
-        Matrix< DDRMat > detadv_vec  = tdEtadv.get_row( 0 );
-        Matrix< DDRMat > dzetadu_vec = ( nEta > 1 ) ? tdEtadu.get_row( 1 ) : Matrix< DDRMat >( 1, tNumDofs, 0.0 );
-        Matrix< DDRMat > dzetadv_vec = ( nEta > 1 ) ? tdEtadv.get_row( 1 ) : Matrix< DDRMat >( 1, tNumDofs, 0.0 );
+        // Derivatives of the follower shape functions through the moving contact point
+        const Matrix< DDRMat > tFollowerShapeFunctiondu = tFollowerdNVgpdeta * tdEtadu;
+        const Matrix< DDRMat > tFollowerShapeFunctiondv = tFollowerdNVgpdeta * tdEtadv;
 
-        const uint       tNcols = tNumDofs * tNumDofs;
-        Matrix< DDRMat > tRHS_vv( tSpaceDim, tNcols, 0.0 );
-        Matrix< DDRMat > tRHS_uu( tSpaceDim, tNcols, 0.0 );
-        Matrix< DDRMat > tRHS_uv( tSpaceDim, tNcols, 0.0 );
+        const Matrix< DDRMat > tFollowerdDisplacementsdu = trans( tFollowerUHat ) * tFollowerShapeFunctiondu;
+        const Matrix< DDRMat > tFollowerdDisplacementsdv = trans( tFollowerUHat ) * tFollowerShapeFunctiondv + t_dRdv;
 
-        // Precompute outer products for eta derivatives
-        Matrix< DDRMat > etaduOuter   = detadu_vec * trans( detadu_vec );      // tNumDofs x tNumDofs
-        Matrix< DDRMat > etadvOuter   = detadv_vec * trans( detadv_vec );      // tNumDofs x tNumDofs
-        Matrix< DDRMat > zetaduOuter  = dzetadu_vec * trans( dzetadu_vec );    // tNumDofs x tNumDofs
-        Matrix< DDRMat > zetadvOuter  = dzetadv_vec * trans( dzetadv_vec );    // tNumDofs x tNumDofs
-        Matrix< DDRMat > etadu_zetadu = detadu_vec * trans( dzetadu_vec );     // tNumDofs x tNumDofs
-        Matrix< DDRMat > etadv_zetadv = detadv_vec * trans( dzetadv_vec );     // tNumDofs x tNumDofs
-        Matrix< DDRMat > etadu_zetadv = detadu_vec * trans( dzetadv_vec );     // tNumDofs x tNumDofs
-        Matrix< DDRMat > zetadu_etadv = dzetadu_vec * trans( detadv_vec );     // tNumDofs x tNumDofs
+        const Tangential_Slip tSlip = compute_tangential_slip(
+                aDisplDofTypes,
+                aLeaderPreviousFieldInterpolatorManager,
+                aFollowerPreviousFieldInterpolatorManager,
+                tLeaderIGGI,
+                tFollowerIGGI,
+                tFollowerParamPoint,
+                tFollowerdNVgpdq,
+                tGap,
+                tLeaderNormal,
+                tLeaderdNormaldU,
+                tdGapdu,
+                tdGapdv,
+                tdEtadu,
+                tdEtadv,
+                tFollowerShapeFunctiondu,
+                tFollowerShapeFunctiondv );
 
-        // Vectorized RHS assembly: process all columns at once
-        for ( uint tCol = 0; tCol < tNcols; ++tCol )
-        {
-            uint i      = tCol / tNumDofs;
-            uint j      = tCol % tNumDofs;
-            uint tColUU = i * tNumDofs + j;
+        // Store the results; the setters reorder the derivatives to nodes first.
+        aGapData->mGap                           = tGap;
+        aGapData->mEta                           = tEta;
+        aGapData->mLeaderNormal                  = tLeaderNormal;
+        aGapData->mLeaderRefNormal               = tLeaderRefNormal;
+        aGapData->mGapVec                        = tGapVector;
+        aGapData->mLeaderTangentProjection       = tSlip.mProjection;
+        aGapData->mLeaderTangentVelocity         = tSlip.mVelocity;
+        aGapData->mFollowerDisplacements         = tFollowerFieldInterpolator->val();
+        aGapData->mFollowerPreviousDisplacements = tSlip.mFollowerPreviousDisplacements;
 
-            real detadu_i  = detadu_vec( 0, i );
-            real detadu_j  = detadu_vec( 0, j );
-            real detadv_i  = detadv_vec( 0, i );
-            real detadv_j  = detadv_vec( 0, j );
-            real dzetadu_i = ( nEta > 1 ) ? dzetadu_vec( 0, i ) : 0.0;
-            real dzetadu_j = ( nEta > 1 ) ? dzetadu_vec( 0, j ) : 0.0;
-            real dzetadv_i = ( nEta > 1 ) ? dzetadv_vec( 0, i ) : 0.0;
-            real dzetadv_j = ( nEta > 1 ) ? dzetadv_vec( 0, j ) : 0.0;
+        aGapData->set_matrix_sizes( tSpaceDim, tNumDofs, tNumNodes, false );
 
-            Matrix< DDRMat > H_uu = dyv_11 * ( detadu_i * detadu_j );
-            Matrix< DDRMat > H_vv = dyv_11 * ( detadv_i * detadv_j );
-            Matrix< DDRMat > H_uv = dyv_11 * ( detadu_i * detadv_j );
-
-            if ( nEta > 1 )
-            {
-                H_uu += dyv_12 * ( detadu_i * dzetadu_j );
-                H_uu += dyv_21 * ( dzetadu_i * detadu_j );
-                H_uu += dyv_22 * ( dzetadu_i * dzetadu_j );
-
-                H_vv += dyv_12 * ( detadv_i * dzetadv_j );
-                H_vv += dyv_21 * ( dzetadv_i * detadv_j );
-                H_vv += dyv_22 * ( dzetadv_i * dzetadv_j );
-
-                H_uv += dyv_12 * ( detadu_i * dzetadv_j );
-                H_uv += dyv_21 * ( dzetadu_i * detadv_j );
-                H_uv += dyv_22 * ( dzetadu_i * dzetadv_j );
-            }
-
-            // rhs matrices are tSpaceDim x 1; we will assign into tRHS_* at column tCol
-            Matrix< DDRMat > rhs_uu = H_uu;
-            rhs_uu( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tGap * tLeaderdNormal2dU2( { 0, tSpaceDim - 1 }, { tColUU, tColUU } );
-            rhs_uu( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tLeaderdNormaldU( { 0, tSpaceDim - 1 }, { i, i } ) * tdGapdu( 0, j );
-            rhs_uu( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tLeaderdNormaldU( { 0, tSpaceDim - 1 }, { j, j } ) * tdGapdu( 0, i );
-
-            Matrix< DDRMat > rhs_vv = H_vv;
-            rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi1dv( { 0, tSpaceDim - 1 }, { j, j } ) * detadv_i;
-            if ( nEta > 1 ) rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi2dv( { 0, tSpaceDim - 1 }, { j, j } ) * dzetadv_i;
-            rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi1dv( { 0, tSpaceDim - 1 }, { i, i } ) * detadv_j;
-            if ( nEta > 1 ) rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi2dv( { 0, tSpaceDim - 1 }, { i, i } ) * dzetadv_j;
-
-            Matrix< DDRMat > rhs_uv = H_uv;
-            rhs_uv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tLeaderdNormaldU( { 0, tSpaceDim - 1 }, { i, i } ) * tdGapdv( 0, j );
-            rhs_uv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi1dv( { 0, tSpaceDim - 1 }, { j, j } ) * detadu_i;
-            if ( nEta > 1 ) rhs_uv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi2dv( { 0, tSpaceDim - 1 }, { j, j } ) * dzetadu_i;
-
-            // Assign into RHS matrices using scalar writes to avoid subview/moris::Matrix mismatch
-            for ( uint c = 0; c < tSpaceDim; ++c )
-            {
-                tRHS_uu( c, tCol ) = rhs_uu( c, 0 );
-                tRHS_vv( c, tCol ) = rhs_vv( c, 0 );
-                tRHS_uv( c, tCol ) = rhs_uv( c, 0 );
-            }
-        }
-
-        // Batched linear solves: J^{-1} * RHS
-        Matrix< DDRMat > tSol_vv = tJacRayInv * tRHS_vv;    // tSpaceDim x tNcols
-        Matrix< DDRMat > tSol_uu = tJacRayInv * tRHS_uu;    // tSpaceDim x tNcols
-        Matrix< DDRMat > tSol_uv = tJacRayInv * tRHS_uv;    // tSpaceDim x tNcols
-
-        // Unpack: column index = j*tNumDofs + i  => d2X(i,j) = sol(row, j*N+i)
-        for ( uint idof = 0; idof < tNumDofs; ++idof )
-        {
-            for ( uint jdof = 0; jdof < tNumDofs; ++jdof )
-            {
-                uint tCol = idof * tNumDofs + jdof;
-
-                tdGap2dv2( idof, jdof ) = tSol_vv( 0, tCol );
-                tdGap2du2( idof, jdof ) = tSol_uu( 0, tCol );
-                tdGap2duv( idof, jdof ) = tSol_uv( 0, tCol );
-
-                for ( uint iEta = 0; iEta < nEta; ++iEta )
-                {
-                    tdEta2dv2( iEta * tNumDofs + idof, jdof ) = tSol_vv( 1 + iEta, tCol );
-                    tdEta2du2( iEta * tNumDofs + idof, jdof ) = tSol_uu( 1 + iEta, tCol );
-                    tdEta2duv( iEta * tNumDofs + idof, jdof ) = tSol_uv( 1 + iEta, tCol );
-
-                    (void)0;    // suppressed temporary debug print
-                }
-            }
-        }
-
-        // -----------------------------------------------------------------------
-        // Gap vector and its derivatives
-        // -----------------------------------------------------------------------
-
-
-        Matrix< DDRMat > tdGapvecdu = tGap * tLeaderdNormaldU + tLeaderNormal * tdGapdu;
-        Matrix< DDRMat > tdGapvecdv = tLeaderNormal * tdGapdv;
-
-        // Assemble gap vector second derivatives directly into the destination layout.
-        Matrix< DDRMat > tdGapvec2du2( tSpaceDim, tNcols, 0.0 );
-        Matrix< DDRMat > tdGapvec2duv( tSpaceDim, tNcols, 0.0 );
-        Matrix< DDRMat > tdGapvec2dv2( tSpaceDim, tNcols, 0.0 );
-
-        for ( uint idof = 0; idof < tNumDofs; ++idof )
-        {
-            for ( uint jdof = 0; jdof < tNumDofs; ++jdof )
-            {
-                const uint tCol = idof * tNumDofs + jdof;
-
-                for ( uint c = 0; c < tSpaceDim; ++c )
-                {
-                    tdGapvec2du2( c, tCol ) = tGap * tLeaderdNormal2dU2( c, tCol )
-                                            + tLeaderdNormaldU( c, idof ) * tdGapdu( 0, jdof )
-                                            + tLeaderdNormaldU( c, jdof ) * tdGapdu( 0, idof )
-                                            + tLeaderNormal( c, 0 ) * tdGap2du2( idof, jdof );
-
-                    tdGapvec2duv( c, tCol ) = tLeaderdNormaldU( c, idof ) * tdGapdv( 0, jdof )
-                                            + tLeaderNormal( c, 0 ) * tdGap2duv( idof, jdof );
-                    tdGapvec2dv2( c, tCol ) = tLeaderNormal( c, 0 ) * tdGap2dv2( idof, jdof );
-                }
-            }
-        }
-
-        // -----------------------------------------------------------------------
-        // Store results in GapData
-        // -----------------------------------------------------------------------
-        aGapData->mGap             = tGap;
-        aGapData->mEta             = tEta;
-        aGapData->mLeaderNormal    = tLeaderNormal;
-        aGapData->mLeaderRefNormal = tLeaderRefNormal;
-        aGapData->mGapVec          = tGapVector;
-
-        aGapData->set_matrix_sizes_3d( tSpaceDim, tNumDofs, tNumDofs );
-
-        aGapData->set_first_order_derivatives_3d(
+        aGapData->set_first_order_derivatives(
                 tSpaceDim,
                 tNumNodes,
                 tdGapdu,
@@ -1244,25 +1207,177 @@ namespace moris::fem
                 tdEtadv,
                 tLeaderdNormaldU,
                 tdGapvecdu,
-                tdGapvecdv );
+                tdGapvecdv,
+                tSlip.mdVelocitydu,
+                tSlip.mdVelocitydv,
+                tSlip.mdVelocityduprev,
+                tSlip.mdVelocitydvprev,
+                tFollowerdDisplacementsdu,
+                tFollowerdDisplacementsdv,
+                tSlip.mFollowerPreviousdDisplacementsdu,
+                tSlip.mFollowerPreviousdDisplacementsdv,
+                tFollowerShapeFunctiondu,
+                tFollowerShapeFunctiondv );
 
-        aGapData->set_second_order_derivatives_3d(
-                tSpaceDim,
-                tNumNodes,
-                tNumDofs,
-                tdGap2du2,
-                tdGap2dv2,
-                tdGap2duv,
-                tdEta2du2,
-                tdEta2dv2,
-                tdEta2duv,
-                tLeaderdNormal2dU2,
-                tdGapvec2du2,
-                tdGapvec2dv2,
-                tdGapvec2duv );
+        // Seitz assembly needs first derivatives only. The DOF-pair loops below
+        // are quadratic in the number of dofs, so evaluate them on request.
+        if ( aEvaluateSecondDerivatives )
+        {
+            // Storage for second-order sensitivities
+            Matrix< DDRMat > tdGap2dv2( tNumDofs, tNumDofs, 0.0 );
+            Matrix< DDRMat > tdGap2du2( tNumDofs, tNumDofs, 0.0 );
+            Matrix< DDRMat > tdGap2duv( tNumDofs, tNumDofs, 0.0 );
+            Matrix< DDRMat > tdEta2dv2( nEta * tNumDofs, tNumDofs, 0.0 );
+            Matrix< DDRMat > tdEta2du2( nEta * tNumDofs, tNumDofs, 0.0 );
+            Matrix< DDRMat > tdEta2duv( nEta * tNumDofs, tNumDofs, 0.0 );
 
-        aGapData->mHasSecondOrderDerivatives = true;
-        aGapData->mEval                      = false;
+            // Extract first derivatives as vectors for faster access
+            Matrix< DDRMat > detadu_vec  = tdEtadu.get_row( 0 );
+            Matrix< DDRMat > detadv_vec  = tdEtadv.get_row( 0 );
+            Matrix< DDRMat > dzetadu_vec = ( nEta > 1 ) ? tdEtadu.get_row( 1 ) : Matrix< DDRMat >( 1, tNumDofs, 0.0 );
+            Matrix< DDRMat > dzetadv_vec = ( nEta > 1 ) ? tdEtadv.get_row( 1 ) : Matrix< DDRMat >( 1, tNumDofs, 0.0 );
+
+            const uint       tNcols = tNumDofs * tNumDofs;
+            Matrix< DDRMat > tRHS_vv( tSpaceDim, tNcols, 0.0 );
+            Matrix< DDRMat > tRHS_uu( tSpaceDim, tNcols, 0.0 );
+            Matrix< DDRMat > tRHS_uv( tSpaceDim, tNcols, 0.0 );
+
+            // Vectorized RHS assembly: process all columns at once
+            for ( uint tCol = 0; tCol < tNcols; ++tCol )
+            {
+                uint i      = tCol / tNumDofs;
+                uint j      = tCol % tNumDofs;
+                uint tColUU = i * tNumDofs + j;
+
+                real detadu_i  = detadu_vec( 0, i );
+                real detadu_j  = detadu_vec( 0, j );
+                real detadv_i  = detadv_vec( 0, i );
+                real detadv_j  = detadv_vec( 0, j );
+                real dzetadu_i = ( nEta > 1 ) ? dzetadu_vec( 0, i ) : 0.0;
+                real dzetadu_j = ( nEta > 1 ) ? dzetadu_vec( 0, j ) : 0.0;
+                real dzetadv_i = ( nEta > 1 ) ? dzetadv_vec( 0, i ) : 0.0;
+                real dzetadv_j = ( nEta > 1 ) ? dzetadv_vec( 0, j ) : 0.0;
+
+                Matrix< DDRMat > H_uu = dyv_11 * ( detadu_i * detadu_j );
+                Matrix< DDRMat > H_vv = dyv_11 * ( detadv_i * detadv_j );
+                Matrix< DDRMat > H_uv = dyv_11 * ( detadu_i * detadv_j );
+
+                if ( nEta > 1 )
+                {
+                    H_uu += dyv_12 * ( detadu_i * dzetadu_j );
+                    H_uu += dyv_21 * ( dzetadu_i * detadu_j );
+                    H_uu += dyv_22 * ( dzetadu_i * dzetadu_j );
+
+                    H_vv += dyv_12 * ( detadv_i * dzetadv_j );
+                    H_vv += dyv_21 * ( dzetadv_i * detadv_j );
+                    H_vv += dyv_22 * ( dzetadv_i * dzetadv_j );
+
+                    H_uv += dyv_12 * ( detadu_i * dzetadv_j );
+                    H_uv += dyv_21 * ( dzetadu_i * detadv_j );
+                    H_uv += dyv_22 * ( dzetadu_i * dzetadv_j );
+                }
+
+                // rhs matrices are tSpaceDim x 1; we will assign into tRHS_* at column tCol
+                Matrix< DDRMat > rhs_uu = H_uu;
+                rhs_uu( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tGap * tLeaderdNormal2dU2( { 0, tSpaceDim - 1 }, { tColUU, tColUU } );
+                rhs_uu( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tLeaderdNormaldU( { 0, tSpaceDim - 1 }, { i, i } ) * tdGapdu( 0, j );
+                rhs_uu( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tLeaderdNormaldU( { 0, tSpaceDim - 1 }, { j, j } ) * tdGapdu( 0, i );
+
+                Matrix< DDRMat > rhs_vv = H_vv;
+                rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi1dv( { 0, tSpaceDim - 1 }, { j, j } ) * detadv_i;
+                if ( nEta > 1 ) rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi2dv( { 0, tSpaceDim - 1 }, { j, j } ) * dzetadv_i;
+                rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi1dv( { 0, tSpaceDim - 1 }, { i, i } ) * detadv_j;
+                if ( nEta > 1 ) rhs_vv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi2dv( { 0, tSpaceDim - 1 }, { i, i } ) * dzetadv_j;
+
+                Matrix< DDRMat > rhs_uv = H_uv;
+                rhs_uv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= tLeaderdNormaldU( { 0, tSpaceDim - 1 }, { i, i } ) * tdGapdv( 0, j );
+                rhs_uv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi1dv( { 0, tSpaceDim - 1 }, { j, j } ) * detadu_i;
+                if ( nEta > 1 ) rhs_uv( { 0, tSpaceDim - 1 }, { 0, 0 } ) -= dR2xi2dv( { 0, tSpaceDim - 1 }, { j, j } ) * dzetadu_i;
+
+                // Assign into RHS matrices using scalar writes to avoid subview/moris::Matrix mismatch
+                for ( uint c = 0; c < tSpaceDim; ++c )
+                {
+                    tRHS_uu( c, tCol ) = rhs_uu( c, 0 );
+                    tRHS_vv( c, tCol ) = rhs_vv( c, 0 );
+                    tRHS_uv( c, tCol ) = rhs_uv( c, 0 );
+                }
+            }
+
+            // Batched linear solves: J^{-1} * RHS
+            Matrix< DDRMat > tSol_vv = tJacRayInv * tRHS_vv;    // tSpaceDim x tNcols
+            Matrix< DDRMat > tSol_uu = tJacRayInv * tRHS_uu;    // tSpaceDim x tNcols
+            Matrix< DDRMat > tSol_uv = tJacRayInv * tRHS_uv;    // tSpaceDim x tNcols
+
+            // Unpack: column index = j*tNumDofs + i  => d2X(i,j) = sol(row, j*N+i)
+            for ( uint idof = 0; idof < tNumDofs; ++idof )
+            {
+                for ( uint jdof = 0; jdof < tNumDofs; ++jdof )
+                {
+                    uint tCol = idof * tNumDofs + jdof;
+
+                    tdGap2dv2( idof, jdof ) = tSol_vv( 0, tCol );
+                    tdGap2du2( idof, jdof ) = tSol_uu( 0, tCol );
+                    tdGap2duv( idof, jdof ) = tSol_uv( 0, tCol );
+
+                    for ( uint iEta = 0; iEta < nEta; ++iEta )
+                    {
+                        tdEta2dv2( iEta * tNumDofs + idof, jdof ) = tSol_vv( 1 + iEta, tCol );
+                        tdEta2du2( iEta * tNumDofs + idof, jdof ) = tSol_uu( 1 + iEta, tCol );
+                        tdEta2duv( iEta * tNumDofs + idof, jdof ) = tSol_uv( 1 + iEta, tCol );
+                    }
+                }
+            }
+
+            // -----------------------------------------------------------------------
+            // Gap vector and its derivatives
+            // -----------------------------------------------------------------------
+
+
+            // Assemble gap vector second derivatives directly into the destination layout.
+            Matrix< DDRMat > tdGapvec2du2( tSpaceDim, tNcols, 0.0 );
+            Matrix< DDRMat > tdGapvec2duv( tSpaceDim, tNcols, 0.0 );
+            Matrix< DDRMat > tdGapvec2dv2( tSpaceDim, tNcols, 0.0 );
+
+            for ( uint idof = 0; idof < tNumDofs; ++idof )
+            {
+                for ( uint jdof = 0; jdof < tNumDofs; ++jdof )
+                {
+                    const uint tCol = idof * tNumDofs + jdof;
+
+                    for ( uint c = 0; c < tSpaceDim; ++c )
+                    {
+                        tdGapvec2du2( c, tCol ) = tGap * tLeaderdNormal2dU2( c, tCol )
+                                                + tLeaderdNormaldU( c, idof ) * tdGapdu( 0, jdof )
+                                                + tLeaderdNormaldU( c, jdof ) * tdGapdu( 0, idof )
+                                                + tLeaderNormal( c, 0 ) * tdGap2du2( idof, jdof );
+
+                        tdGapvec2duv( c, tCol ) = tLeaderdNormaldU( c, idof ) * tdGapdv( 0, jdof )
+                                                + tLeaderNormal( c, 0 ) * tdGap2duv( idof, jdof );
+                        tdGapvec2dv2( c, tCol ) = tLeaderNormal( c, 0 ) * tdGap2dv2( idof, jdof );
+                    }
+                }
+            }
+
+
+            aGapData->set_second_order_matrix_sizes_3d( tSpaceDim, tNumDofs, tNumDofs );
+
+            aGapData->set_second_order_derivatives_3d(
+                    tSpaceDim,
+                    tNumNodes,
+                    tNumDofs,
+                    tdGap2du2,
+                    tdGap2dv2,
+                    tdGap2duv,
+                    tdEta2du2,
+                    tdEta2dv2,
+                    tdEta2duv,
+                    tLeaderdNormal2dU2,
+                    tdGapvec2du2,
+                    tdGapvec2dv2,
+                    tdGapvec2duv );
+        }
+
+        aGapData->mEval = false;
 
         return tFollowerParamPoint;
     }
