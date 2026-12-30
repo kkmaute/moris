@@ -1,0 +1,82 @@
+/**
+@page exa_elastic_half_ring Elastic half ring contact
+
+The example presses an elastic half ring into an elastic block and checks the
+forward analysis at finite strain with large sliding. The ring first flattens;
+later its crown lifts off and buckles upwards. Contact is integrated on both
+nonconformal interface orientations. All cases require ArborX and use one MPI rank.
+
+@section half_ring_model Model
+
+The half ring has an outer radius of 100 and is open at the top. It consists of two
+bonded shells of thickness 5: a stiff inner shell with Young's modulus 1e5 and a
+soft outer shell with 1e3. The block below is 260 wide and 50 high and has Young's
+modulus 300. All bodies use a compressible Neo-Hookean material with Poisson's
+ratio 0.3 in plane strain. The initial gap between the crown and the block is 0.5.
+
+The two ends of the ring move down by up to 70.5, which corresponds to a nominal
+penetration of 70; their horizontal displacement is zero. The base of the block is
+fixed. The displacement is ramped linearly over 70 load steps, without load control
+in the Newton solver. A smaller number of load steps stops on the same load path.
+
+The mesh has 52 by 30 biquadratic elements. Boundary conditions and the bond between
+the shells use Nitsche's method, and cut cells use ghost stabilization.
+
+@section half_ring_cases Cases
+
+The driver globals select the contact formulation, the friction coefficient, the
+mesh and the number of load steps before the input is loaded:
+
+- Mlika-Frictionless uses Mlika's energy-based formulation, which supports only
+  frictionless contact.
+- Seitz-Frictionless uses Seitz's formulation without friction.
+- Seitz-Friction uses Seitz's formulation with Coulomb friction coefficient 0.5.
+
+CTest runs the first 15 load steps of each case. The full load path takes a few
+minutes per case and is not registered with CTest. Run it with the tags
+[.HalfRingFullMlikaFrictionless], [.HalfRingFullSeitzFrictionless] or
+[.HalfRingFullSeitzFriction], for example
+
+@code
+bin/Main_Elastic_Half_Ring.exe "[.HalfRingFullSeitzFriction]"
+@endcode
+
+Run the cases in separate directories, because they write the same output file.
+
+@section half_ring_solver Contact and solver settings
+
+The contact stabilization is 1, and six quadrature points are used per contact
+facet. Contact is remapped in every Newton iteration, whose step size adapts to the
+residual. The relative residual tolerance is 1e-9.
+
+Rays may be up to 500 long in the direction of the normal. With a limit of 50,
+Mlika's formulation failed to converge late on the load path on a mesh with 32
+elements in the horizontal direction; with 500 it converged.
+
+@section half_ring_accuracy Mesh dependence
+
+The table lists the vertical displacement of the inner surface at the crown after
+the full load path, in serial Release runs. The mesh with 152 elements used 140 load
+steps.
+
+| Elements in x | Mlika, frictionless | Seitz, frictionless | Seitz, friction |
+| ------------: | ------------------: | ------------------: | --------------: |
+| 32            | 64.36               | 64.37               | 21.36           |
+| 40            | 64.85               | 64.85               | 20.66           |
+| 52            | 64.78               | 64.78               | 17.79           |
+| 152           | 64.85               | 64.85               | 12.50           |
+
+The frictionless results hardly depend on the mesh, but the results with friction
+do. The friction case is therefore a regression test, not a mesh-converged solution.
+On the mesh with 152 elements, the friction case also failed to reach a tolerance of
+1e-12 in one load step, because the residual alternated between two values.
+
+@section half_ring_checks Result checks
+
+Each case is a Catch test, and the registered cases have their own CTest working
+directories. The checks read the VIS Exodus output and compare the mesh, the time,
+the displacements of the crown and of a node inside the block, and the strain
+energies of the three bodies with stored references. They also check that the weakly
+imposed motion of the ring matches the prescribed one. Set gPrintReferenceValues in
+the driver to print the reference values.
+*/

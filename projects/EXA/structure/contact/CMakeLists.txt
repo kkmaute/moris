@@ -8,4 +8,5 @@ add_subdirectory(Parabolic_Indenter)
 # Nonconformal contact mapping requires ArborX.
 if(MORIS_HAVE_ARBORX)
     add_subdirectory(Coulomb_Shear)
+    add_subdirectory(Elastic_Half_Ring)
 endif()
