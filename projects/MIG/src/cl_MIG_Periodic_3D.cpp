@@ -1030,9 +1030,6 @@ namespace moris::mig
         // set the max size in order to avoid resizing at each step
         aIntersectedAreasIdentifier.reserve( tMaxSize );
 
-        // counter to assign for cut polygon and their identifier
-        uint iCounter = 0;
-
         // Loop over second mesh
         for ( uint iI = 0; iI < aParamCoordsCell1.size(); iI++ )
         {
@@ -1050,17 +1047,14 @@ namespace moris::mig
                 {
                     // add the cut polygon to the cell and assign identifier to it
                     aIntersectedAreas.push_back( tP );
-                    aIntersectedAreasIdentifier( iCounter ) = aIGCellToSideClusterMap1( iI ) * tMultiplier + aIGCellToSideClusterMap2( iJ );
-
-                    // increase the counter by 1
-                    iCounter++;
+                    aIntersectedAreasIdentifier.push_back( aIGCellToSideClusterMap1( iI ) * tMultiplier + aIGCellToSideClusterMap2( iJ ) );
                 }
             }
         }
 
-        // resize the cell and matrix to the actual size
+        // release the unused capacity
         aIntersectedAreas.shrink_to_fit();
-        aIntersectedAreasIdentifier.resize( iCounter, 1 );
+        aIntersectedAreasIdentifier.shrink_to_fit();
     }
 
     // ----------------------------------------------------------------------------

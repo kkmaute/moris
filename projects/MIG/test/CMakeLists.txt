@@ -4,7 +4,7 @@
 # MIG Tests
 
 # Sources.
-set(TEST_SOURCES test_main.cpp UT_MIG_Coords.cpp)
+set(TEST_SOURCES test_main.cpp UT_MIG_Coords.cpp UT_MIG_Periodic_3D.cpp)
 # )
 
 # Test dependencies.
