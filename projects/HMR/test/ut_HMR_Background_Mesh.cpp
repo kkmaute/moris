@@ -22,6 +22,7 @@
 
 #include "cl_HMR.hpp" //HMR/src
 #include "cl_HMR_Database.hpp" //HMR/src
+#include "fn_PRM_HMR_Parameters.hpp"
 
 namespace moris::hmr
 {
@@ -1053,6 +1054,35 @@ namespace moris::hmr
             tParameters.set_severity_level( 0 );
         }
     }
+
+    // The processor grid needs one entry per dimension, whatever the number of processors in each direction.
+    TEST_CASE( "HMR_Background_Mesh_Proc_Decomp_User_Defined",
+            "[moris],[mesh],[hmr],[Proc_Decomp_User_Defined],[Background_Mesh]" )
+    {
+        const auto tCreateMesh = []( const Vector< uint >& aProcessorDimensions ) {
+            Module_Parameter_Lists tParameterLists( Module_Type::HMR );
+            tParameterLists.set( "number_of_elements_per_dimension", 8, 8 * par_size() );
+            tParameterLists.set( "domain_dimensions", 1.0, 1.0 );
+            tParameterLists.set( "processor_decomposition_method", 0 );
+            tParameterLists.set( "processor_dimensions", aProcessorDimensions );
+            tParameterLists.set( "severity_level", 0 );
+
+            Parameters tParameters( tParameterLists, nullptr );
+            Factory    tFactory( &tParameters );
+
+            const std::unique_ptr< Background_Mesh_Base > tMesh( tFactory.create_background_mesh() );
+            return tMesh->get_number_of_active_elements_on_proc();
+        };
+
+        // A strip of processors in the second direction
+        const uint tNumProcs = par_size();
+        CHECK( tCreateMesh( { 1, tNumProcs } ) == 64 );
+
+        // A grid with the wrong number of dimensions
+        CHECK_THROWS( tCreateMesh( { 1, tNumProcs, 1 } ) );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
 
     TEST_CASE( "HMR_Background_Mesh_Proc_Decomp_Min_Mesh_Interface",
                "[moris],[mesh],[hmr],[Proc_Decomp_Min_Mesh],[Background_Mesh]" )
