@@ -3,7 +3,6 @@
 
 set(EXAMPLE_MAIN Parabolic_Indenter)
 set(EXAMPLE_FILES Parabolic_Indenter_Linear Parabolic_Indenter_NonLinear)
-set(EXAMPLE_PROCS 1)
 
 # Sources.
 set(EXAMPLE_SOURCES ../../../src/example_main.cpp example_test_case.cpp)
@@ -83,31 +82,24 @@ foreach(EXAMPLE_FILE ${EXAMPLE_FILES})
     dynamic_link_input(${EXAMPLE_FILE} ${EXAMPLE_FILE} ${EXAMPLE_FILE}.cpp ${SO_INCLUDES})
 endforeach()
 
-# Register tests for the configured MPI process counts.
-if(MORIS_HAVE_PARALLEL_TESTS)
-    foreach(PROCS ${EXAMPLE_PROCS})
-        add_test(
-            NAME Parabolic_Indentor-${PROCS}-procs
-            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
-            COMMAND ${MORIS_EXECUTE_COMMAND} -n ${PROCS} ${VALGRIND} ${VALGRIND_OPTIONS_EXA}
-                    $<TARGET_FILE:${EXAMPLE_MAIN}> "[IndenterLegacy]"
-        )
-    endforeach()
-endif()
-
-# Driver globals select Seitz without copying the input implementation. Each
-# case has its own output directory because input/output filenames are reused.
+# The driver globals select the contact formulation without copying the input.
 target_compile_definitions(Parabolic_Indenter_NonLinear PRIVATE MORIS_INDENTER_TEST_DRIVER)
 
+# Contact mapping requires ArborX and currently supports a single process.
 if(MORIS_HAVE_ARBORX)
-    foreach(CASE Frictionless Friction FrictionlessSensitivity FrictionSensitivity)
-        set(SEITZ_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/runs/$<CONFIG>/Seitz-${CASE}-1")
+    foreach(CASE Linear Mlika-Frictionless Seitz-Frictionless Seitz-Friction)
+        # Give each case its own directory because the output filenames are reused.
+        set(CASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/runs/$<CONFIG>/${CASE}-1")
+
         # Expand $<CONFIG> when creating the test working directory.
-        file(GENERATE OUTPUT "${SEITZ_DIRECTORY}/.moris-test-directory" CONTENT "")
-        add_test(
-            NAME Parabolic_Indenter-Seitz-${CASE}-1-procs WORKING_DIRECTORY "${SEITZ_DIRECTORY}"
-            COMMAND ${MORIS_EXECUTE_COMMAND} -n 1 ${VALGRIND} ${VALGRIND_OPTIONS_EXA}
-                    $<TARGET_FILE:${EXAMPLE_MAIN}> "[Seitz${CASE}]"
+        file(GENERATE OUTPUT "${CASE_DIRECTORY}/.moris-test-directory" CONTENT "")
+
+        # The Catch tags use the case names without dashes.
+        string(REPLACE "-" "" CASE_TAG "${CASE}")
+
+        add_test(NAME Parabolic_Indenter-${CASE}-1-procs WORKING_DIRECTORY "${CASE_DIRECTORY}"
+                 COMMAND ${MORIS_EXECUTE_COMMAND} -n 1 ${VALGRIND} ${VALGRIND_OPTIONS_EXA}
+                         $<TARGET_FILE:${EXAMPLE_MAIN}> "[Indenter${CASE_TAG}]"
         )
     endforeach()
 endif()

@@ -2,57 +2,56 @@
 @page exa_parabolic_indenter Parabolic indenter contact
 
 The example presses a deformable parabolic top body into a flat deformable
-bottom body in a unit square. Both bodies use Young's modulus 1000, Poisson's
-ratio zero, bilinear displacement interpolation on a 10 by 10 background mesh,
-Nitsche displacement boundary conditions, and ghost stabilization. Contact is
-integrated on both nonconformal interface orientations. Runs require ArborX
-and currently use one MPI rank.
+bottom body and checks the forward analysis. The design sensitivities of the
+finite-strain problem are checked by @ref exa_parabolic_indenter_sensitivity.
+Contact is integrated on both nonconformal interface orientations. All cases
+require ArborX and use one MPI rank.
 
-The original linear-contact and nonlinear Mlika cases retain their stored reference
-checks and their CTest registration, Parabolic_Indentor-1-procs. Mlika implements
-only the frictionless energy formulation of thesis Eqs. (4.28)-(4.30); frictional
-contact uses Seitz. The existing Mlika four-scalar input layout is retained:
-nonpositive frictionless marker, reserved value, penalty-only flag, debug flag.
-Positive friction coefficients are rejected. The former dormant penalty-friction
-prototype and its traction-history map have been removed.
+@section indenter_nonlinear Finite-strain cases
 
-@section indenter_seitz Seitz variants
+The input Parabolic_Indenter_NonLinear.cpp models two compressible Neo-Hookean
+bodies in plane strain with Young's modulus 1000 and Poisson's ratio 0.3. The
+domain is a unit square centered at the origin with 10 by 10 biquadratic
+elements. Prescribed displacements use Nitsche's method, and cut cells use ghost
+stabilization.
 
-The nonlinear input also supports Seitz's unbiased unsymmetric Nitsche
-formulation with compressible Neo-Hookean materials in plane strain.
-Driver globals select the contact law before the input library
-loads; the input supplies its own defaults for standalone use. The Seitz
-variants use the same mesh, material, stabilization and solver tolerances.
-The top boundary moves horizontally by 0.03 and vertically by -0.051 over
-three physical steps ending at time 10. Each step uses the existing nonlinear
-load continuation and ray-remapping strategy. This loading sequence exercises
-previous-slab displacement contributions to the slip increment. The friction
-projection uses current constitutive traction; no traction history is stored.
+The top surface has its apex 0.005 above and the bottom surface lies 0.005 below
+the horizontal mesh line y=0. Centering the gap on a mesh line avoids elements
+that are cut by both surfaces. GEN does not provide shape derivatives for such
+elements, and the sensitivity example uses the same geometry.
 
-- Seitz-Frictionless uses a negative friction coefficient to select frictionless
-  contact.
-- Seitz-Friction uses Coulomb coefficient 0.3; the tangential penalty is derived
-  from the contact stabilization parameter.
-- Seitz-FrictionlessSensitivity and Seitz-FrictionSensitivity repeat the
-  corresponding model with the top Young's modulus as one constant property
-  ADV. The bottom modulus is fixed. The sweep checks final-state top-body
-  vertical and horizontal displacement integrals against full-workflow
-  forward, backward and central finite differences at two step sizes.
+The top boundary moves down and the bottom boundary moves up by 0.0175 each, which
+closes the gap and prescribes an approach of 0.025. The top boundary also moves
+sideways by 0.02. The side walls constrain the bottom body horizontally; the top
+body does not touch them. The displacements are ramped linearly over three
+physical time steps of unit length, without load control in the Newton solver.
+Contact is remapped in every Newton iteration.
 
-Each case is an explicit Catch test with its own CTest working directory.
-Sensitivity partials use MORIS's semi-analytical quadrature machinery, while
-current-state and previous-state contact Jacobians are analytical. The
-sensitivity cases perform a complete backward solve through the load history.
-The example does not exercise shape sensitivities or parallel contact.
+The driver globals select the contact formulation before the input is loaded:
+
+- Mlika-Frictionless uses Mlika's energy-based formulation, which supports only
+  frictionless contact and does not depend on the previous load step.
+- Seitz-Frictionless uses Seitz's formulation without friction.
+- Seitz-Friction uses Seitz's formulation with Coulomb friction coefficient 0.3.
+  The slip increments depend on the displacements of the previous load step.
+
+The contact stabilization is 10 for Mlika's and 20 for Seitz's formulation. Contact
+points that switch on and off between iterations can prevent full Newton steps from
+converging. In mesh studies from 10 by 10 to 40 by 40 elements, each formulation
+converged on all meshes with its value, but not with the other one. This does not
+guarantee convergence for other geometries or loads.
+
+@section indenter_linear Small-strain case
+
+The case Linear uses the separate input Parabolic_Indenter_Linear.cpp. It keeps
+its original bilinear small-strain model, load control and stored references.
 
 @section indenter_checks Result checks
 
-The Seitz checkers read the VIS Exodus file and check mesh dimensions, node
-and element counts, reference-node coordinates, final time, displacement and
-global displacement integrals. Time_Offset is zero in Seitz cases, so output
-uses a stable .exo filename and physical time during sensitivity sweeps.
-Reference data and their acquisition are
-recorded beside the checker. Set gPrintReferenceValues in the driver to print
-reference values. Sensitivity cases additionally check the sweep HDF5 data;
-each run removes its previous checked outputs before starting.
+Each case is a Catch test with its own CTest working directory. The checks read
+the VIS Exodus output and compare the mesh, the time and the displacements of
+reference nodes with stored references. The finite-strain cases also check the
+strain energies, the integral of the horizontal displacement of the top body, and
+that the weakly imposed boundary motion matches the prescribed one. Set
+gPrintReferenceValues in the driver to print the reference values.
 */

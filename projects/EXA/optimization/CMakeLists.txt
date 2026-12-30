@@ -22,6 +22,12 @@ add_subdirectory(Thermal_Flow_About_Sphere_2D)
 add_subdirectory(Thermal_Turbulent_Flow_About_Sphere_2D)
 #add_subdirectory(Thermal_Flow_About_Sphere_3D)
 add_subdirectory(Contact_Sensitivity_Test)
+
+# Nonconformal contact mapping requires ArborX.
+if(MORIS_HAVE_ARBORX)
+    add_subdirectory(Parabolic_Indenter_Sensitivity)
+endif()
+
 add_subdirectory(Bedding_Sensitivity_Test)
 add_subdirectory(One_Element_Mat_Geo_Pdv_sweep)
 add_subdirectory(Level_Set_Beam_SIMP_Hole_Seeding)

@@ -1,0 +1,43 @@
+/**
+@page exa_parabolic_indenter_sensitivity Parabolic indenter design sensitivities
+
+The example checks design sensitivities of finite-strain contact over several load
+steps. Mesh, materials, loading, contact formulations and forward solver settings
+are the ones of the finite-strain cases in @ref exa_parabolic_indenter; keep both
+inputs consistent.
+
+@section indenter_sensitivity_variables Design variables and criteria
+
+The five design variables are
+
+- the horizontal position, the apex height and the curvature of the top surface,
+- the height of the bottom surface,
+- Young's modulus of the top body.
+
+The criteria are the strain energies and volumes of both bodies, integrated over
+all load steps, and the integral of the horizontal displacement of the top body in
+the final load step.
+
+@section indenter_sensitivity_checks Checks
+
+The sweep algorithm evaluates the adjoint sensitivities at the nominal design and
+compares them with central finite differences of the complete workflow. State
+tangents, including those with respect to the previous load step, are analytical.
+Partial derivatives with respect to the design use finite differences at the
+quadrature points.
+
+The cases Mlika-Frictionless, Seitz-Frictionless and Seitz-Friction differ only in
+the contact formulation and its stabilization, which is 10 for Mlika's and 20 for
+Seitz's formulation. Mlika's formulation has no time continuity, so its shape
+sensitivities also verify that the previous load step is not evaluated. With
+friction, the backward solve must include the slip derivatives with respect to the
+previous load step.
+
+The driver additionally checks the volume of the bottom body and its derivative
+with respect to the surface height against exact values, derivatives that vanish,
+and the final displacement integral against the reference of the forward example.
+Set gPrintReferenceValues in the driver to print the results.
+
+The example uses one MPI rank and requires ArborX. It does not cover parallel
+contact or three-dimensional problems.
+*/

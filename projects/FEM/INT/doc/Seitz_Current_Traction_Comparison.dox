@@ -85,6 +85,9 @@ frictional, frictionless sensitivity and frictional sensitivity. The sensitivity
 cases compare the transient adjoint with full-workflow finite differences of a
 material ADV. Existing numerical references and tolerances were retained.
 A full Eigen build and Eigen end-to-end sensitivity rerun were not performed.
+The indenter checks have since been split: the forward cases are described in
+@ref exa_parabolic_indenter and the material and shape sensitivity cases in
+@ref exa_parabolic_indenter_sensitivity.
 The independent global shear loading-cycle benchmark described above remains
 future verification beyond these existing indenter checks.
 */
