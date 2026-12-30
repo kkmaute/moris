@@ -707,10 +707,10 @@ namespace moris::gen
     void Level_Set_Geometry::update_dependencies( const Vector< std::shared_ptr< Design > >& aAllUpdatedDesigns )
     {
         // Get fields from designs
-        Vector< std::shared_ptr< Field > > tUpdatedFields( aAllUpdatedDesigns.size() );
-        for ( uint iFieldIndex = 0; iFieldIndex < tUpdatedFields.size(); iFieldIndex++ )
+        Vector< std::shared_ptr< Field > > tUpdatedFields;
+        for ( uint iDesignIndex = 0; iDesignIndex < aAllUpdatedDesigns.size(); iDesignIndex++ )
         {
-            tUpdatedFields.append( aAllUpdatedDesigns( iFieldIndex )->get_fields() );
+            tUpdatedFields.append( aAllUpdatedDesigns( iDesignIndex )->get_fields() );
         }
 
         // Update fields

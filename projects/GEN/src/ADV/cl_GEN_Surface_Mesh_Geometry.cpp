@@ -439,7 +439,11 @@ namespace moris::gen
         // If no intersection was found (but there should be one), loosen the intersection tolerance and try again
         Surface_Mesh::mIntersectionTolerance *= 10.0;
 
-        MORIS_ASSERT( Surface_Mesh::mIntersectionTolerance < 0.1, "Surface mesh intersection tolerance is too large. No valid intersection found." );
+        if ( Surface_Mesh::mIntersectionTolerance >= 0.1 )
+        {
+            Surface_Mesh::mIntersectionTolerance = aOriginalTolerance;    // reset intersection tolerance
+            MORIS_ERROR( false, "Surface mesh intersection tolerance is too large. No valid intersection found." );
+        }
 
         // Recast the ray
         bool                     tWarning;
@@ -816,6 +820,11 @@ namespace moris::gen
             {
                 Surface_Mesh::set_vertex_displacement( iVertexIndex, tCombinedVertexCoordinates( { 0, tDims - 1 }, { iVertexIndex, iVertexIndex } ) );
             }
+            else if ( this->do_regularization() )
+            {
+                // This vertex only moves by regularization, which must start from the original position
+                Surface_Mesh::set_vertex_displacement( iVertexIndex, Matrix< DDRMat >( tDims, 1, 0.0 ) );
+            }
         }
 
         // Apply any surface mesh regularization if needed
@@ -853,263 +862,128 @@ namespace moris::gen
 
     void Surface_Mesh_Geometry::regularize()
     {
-        if ( this->do_regularization() )
+        if ( not this->do_regularization() )
         {
-            uint tDims = this->get_spatial_dimension();
-            uint tNumV = this->get_number_of_vertices();
+            return;
+        }
 
-            // Get the regularization from whatever function was loaded
-            Matrix< DDRMat > tRegularizationDisp = regularize_mesh( this->get_all_vertex_coordinates(), this->get_all_original_vertex_coordinates(), this->get_facet_connectivity(), mVertexConnectivity, mParameters.mRegularizationFactors, get_discretization_scaling_user_defined );
+        // Regularization is applied at least once
+        const moris_index tNumIterations = std::max< moris_index >( 1, mParameters.mRegularizationIterations );
+
+        for ( moris_index iRegIter = 0; iRegIter < tNumIterations; iRegIter++ )
+        {
+            // Get the regularization from whatever function was loaded, which includes any user-defined scaling
+            const Matrix< DDRMat > tRegularizationDisp = regularize_mesh(
+                    this->get_all_vertex_coordinates(),
+                    this->get_all_original_vertex_coordinates(),
+                    this->get_facet_connectivity(),
+                    mVertexConnectivity,
+                    mParameters.mRegularizationFactors,
+                    get_discretization_scaling_user_defined );
 
             MORIS_ASSERT( tRegularizationDisp.n_rows() == this->get_spatial_dimension(), "Regularization function for surface mesh %s does not return the correct number of rows. Expected %d, got %lu", mParameters.mName.c_str(), this->get_spatial_dimension(), tRegularizationDisp.n_rows() );
             MORIS_ASSERT( tRegularizationDisp.n_cols() == this->get_number_of_vertices(), "Regularization function for surface mesh %s does not return the correct number of cols. Expected %d, got %lu", mParameters.mName.c_str(), this->get_number_of_vertices(), tRegularizationDisp.n_cols() );
 
-            // Scale the regularization displacement for all vertices
-            for ( uint iVertexIndex = 0; iVertexIndex < this->get_number_of_vertices(); iVertexIndex++ )
+            // The sensitivities must be evaluated at the same coordinates as the regularization
+            if ( this->depends_on_advs() )
             {
-                // Get the factor that scales this vertex's movement
-                Vector< real > tFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( this->get_spatial_dimension(), 1.0 ) : get_discretization_scaling_user_defined( Surface_Mesh::get_original_vertex_coordinates( iVertexIndex ) );
-
-                for ( uint iDim = 0; iDim < tDims; iDim++ )
-                {
-                    tRegularizationDisp( iDim, iVertexIndex ) *= tFactor( iDim );
-                }
+                this->update_regularization_sensitivities( iRegIter == 0 );
             }
 
             // Apply the regularization to the vertex displacements
             this->set_all_displacements( this->get_vertex_displacements() + tRegularizationDisp );
-
-            // Compute regularization sensitivities for the first iteration
-            if ( this->depends_on_advs() )
-            {
-                this->initialize_regularization_sensitivities();
-            }
-
-            std::map< uint, uint > tADVIdMap;    // Map to store the full sensitivities for this iteration, cleared for each vertex
-
-            // See if we need to apply regularization again
-            for ( moris_index iRegIter = 1; iRegIter < mParameters.mRegularizationIterations; iRegIter++ )
-            {
-                // Get the regularization from whatever function was loaded
-                Matrix< DDRMat > tRegularizationDisp = regularize_mesh( this->get_all_vertex_coordinates(), this->get_all_original_vertex_coordinates(), this->get_facet_connectivity(), mVertexConnectivity, mParameters.mRegularizationFactors, get_discretization_scaling_user_defined );
-
-                MORIS_ASSERT( tRegularizationDisp.n_rows() == this->get_spatial_dimension(), "Regularization function for surface mesh %s does not return the correct number of rows. Expected %d, got %lu", mParameters.mName.c_str(), this->get_spatial_dimension(), tRegularizationDisp.n_rows() );
-                MORIS_ASSERT( tRegularizationDisp.n_cols() == tNumV, "Regularization function for surface mesh %s does not return the correct number of cols. Expected %d, got %lu", mParameters.mName.c_str(), tNumV, tRegularizationDisp.n_cols() );
-
-                // Compute sensitivities and scale the regularization displacement by the user defined scaling factor
-                for ( uint iV = 0; iV < tNumV; iV++ )
-                {
-                    // Get the factor that scales this vertex's movement
-                    Vector< real > tFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( this->get_spatial_dimension(), 1.0 ) : get_discretization_scaling_user_defined( Surface_Mesh::get_original_vertex_coordinates( iV ) );
-
-                    // Scale the regularization displacement for this vertex
-                    for ( uint iDim = 0; iDim < tDims; iDim++ )
-                    {
-                        tRegularizationDisp( iDim, iV ) *= tFactor( iDim );
-                    }
-
-                    if ( this->depends_on_advs() )
-                    {
-                        // Initialize new sensitivities
-                        tADVIdMap.clear();
-
-                        // Populate the ADV ID map for existing sensitivities for my vertex
-                        uint tColumn = 0;
-                        for ( const auto iADV : mRegularizationSensitivities( iV ).first )
-                        {
-                            tADVIdMap[ iADV ] = tColumn++;
-                        }
-
-                        // Initialize matrix for new sensitivities
-                        Matrix< DDRMat > tVertexSensitivity( tDims, tColumn );
-
-                        // Get surface mesh vertex dependencies
-                        Vector< moris_index > tVertexDependencies = regularization_vertex_inds(
-                                this->get_all_vertex_coordinates(),
-                                this->get_facet_connectivity(),
-                                mVertexConnectivity,
-                                mParameters.mRegularizationFactors,
-                                iV );
-
-                        // Loop over all vertex dependencies and compute dv_i/dADV
-                        for ( auto iDependency : tVertexDependencies )
-                        {
-                            // Check if this vertex depends on any ADVs
-                            if ( this->facet_vertex_depends_on_advs( iDependency ) )
-                            {
-                                // Get dx_i/dx_k for this vertex
-                                Matrix< DDRMat > tDviDvk = regularization_sensitivity(
-                                        this->get_all_vertex_coordinates(),
-                                        this->get_all_original_vertex_coordinates(),
-                                        this->get_facet_connectivity(),
-                                        mVertexConnectivity,
-                                        mParameters.mRegularizationFactors,
-                                        iV,
-                                        iDependency,
-                                        get_discretization_scaling_user_defined );
-
-                                // Get the sensitivity and ADV IDs for this vertex
-                                Vector< moris_index > tDependencyADVIds      = this->get_vertex_adv_ids( iDependency );
-                                Matrix< DDRMat >      tDependencySensitivity = tDviDvk * this->get_dvertex_dadv( iDependency );
-
-                                MORIS_ASSERT( tDependencyADVIds.size() == tDependencySensitivity.n_cols(),
-                                        "Surface mesh %s has %lu ADV IDs for vertex %d, but regularization sensitivities have %lu columns.",
-                                        mParameters.mName.c_str(),
-                                        tDependencyADVIds.size(),
-                                        iDependency,
-                                        tDependencySensitivity.n_cols() );
-
-                                // Loop through all the ADV IDs for this new sensitivity and update the sensitivities
-                                for ( uint iADV = 0; iADV < tDependencyADVIds.size(); iADV++ )
-                                {
-                                    // Get the ADV ID for this sensitivity
-                                    moris_index tADVID = tDependencyADVIds( iADV );
-
-                                    // Check if this ADV ID is already in the sensitivities map for this iteration
-                                    if ( tADVIdMap.find( tADVID ) == tADVIdMap.end() )
-                                    {
-                                        // If not, add it to the map with a new column index
-                                        moris_index tColumnIndex = tADVIdMap.size();
-                                        tADVIdMap[ tADVID ]      = tColumnIndex;
-
-                                        // Resize the sensitivity matrix to accommodate the new column
-                                        tVertexSensitivity.resize( tDims, tColumnIndex + 1 );
-                                        tVertexSensitivity.set_column( tColumnIndex, tDependencySensitivity.get_column( iADV ) );
-                                    }
-                                    else
-                                    {    // Get the column index for this ADV ID
-                                        moris_index tColumnIndex = tADVIdMap[ tADVID ];
-
-                                        // Update the sensitivity for this ADV ID
-                                        tVertexSensitivity.set_column( tColumnIndex, tVertexSensitivity.get_column( tColumnIndex ) + tDependencySensitivity.get_column( iADV ) );
-                                    }
-                                }
-                            }
-                        }
-
-                        // Convert ADV ID map to vector
-                        Vector< moris_index > tKeys( tADVIdMap.size() );
-                        for ( const auto& tPair : tADVIdMap )
-                        {
-                            // Store the ADV ID in the vector
-                            tKeys( tPair.second ) = tPair.first;
-                        }
-
-                        // Set the sensitivities for this vertex
-                        mRegularizationSensitivities( iV ) = std::make_pair( tKeys, tVertexSensitivity );
-
-                        MORIS_ASSERT( mRegularizationSensitivities( iV ).first.size() == mRegularizationSensitivities( iV ).second.n_cols(),
-                                "Surface mesh %s has %lu ADV IDs for vertex %d, but regularization sensitivities have %lu columns.",
-                                mParameters.mName.c_str(),
-                                mRegularizationSensitivities( iV ).first.size(),
-                                iV,
-                                mRegularizationSensitivities( iV ).second.n_cols() );
-                    }
-                }
-
-                // Apply the regularization to the vertex displacements
-                this->set_all_displacements( this->get_vertex_displacements() + tRegularizationDisp );
-            }
         }
     }
 
     //--------------------------------------------------------------------------------------------------------------
 
-    void Surface_Mesh_Geometry::initialize_regularization_sensitivities()
+    void Surface_Mesh_Geometry::update_regularization_sensitivities( const bool aFirstIteration )
     {
-        uint tDims = this->get_spatial_dimension();
-        uint tNumV = this->get_number_of_vertices();
+        const uint tDims = this->get_spatial_dimension();
+        const uint tNumV = this->get_number_of_vertices();
 
-        mRegularizationSensitivities.resize( tNumV );
+        // Every vertex needs its neighbors' sensitivities before this iteration, so keep the new ones separate
+        Vector< std::pair< Vector< moris_index >, Matrix< DDRMat > > > tNewSensitivities( tNumV );
 
-        // Initialize map for this vertex to keep track of unique ADV IDs
-        std::map< uint, uint > tADVIdMap;
+        // Map from ADV ID to the column in the sensitivity matrix, cleared for each vertex
+        std::map< moris_index, uint > tADVIdMap;
 
-        // Loop through all vertices
         for ( uint iV = 0; iV < tNumV; iV++ )
         {
-            tADVIdMap.clear();    // Clear the ADV ID map for this vertex
+            tADVIdMap.clear();
+            Matrix< DDRMat > tVertexSensitivity( tDims, 0 );
 
-            // Initialize sensitivity matrix for this vertex
-            Matrix< DDRMat > tVertexSensitivity;
+            // Get surface mesh vertex dependencies
+            const Vector< moris_index > tVertexDependencies = regularization_vertex_inds(
+                    this->get_all_vertex_coordinates(),
+                    this->get_facet_connectivity(),
+                    mVertexConnectivity,
+                    mParameters.mRegularizationFactors,
+                    iV );
 
-            // Get the factor that scales this vertex's movement
-            Vector< real > tFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDims, 1.0 ) : get_discretization_scaling_user_defined( Surface_Mesh::get_original_vertex_coordinates( iV ) );
-
-            // Get the regularization dependencies for this vertex
-            Vector< moris_index > tVertexDependencies = regularization_vertex_inds( this->get_all_vertex_coordinates(), this->get_facet_connectivity(), mVertexConnectivity, mParameters.mRegularizationFactors, iV );
-
-            // Loop through all the vertex dependencies and set the initial sensitivity to be identity
+            // Loop over all vertex dependencies and compute dv_i/dADV
             for ( auto iDependency : tVertexDependencies )
             {
-                // Check if this vertex depends on any ADVs explicitly
-                if ( this->facet_vertex_explicitly_depends_on_advs( iDependency ) )
+                // Before the first iteration, vertices only depend on ADVs explicitly
+                const bool tDependsOnADVs = aFirstIteration ? this->facet_vertex_explicitly_depends_on_advs( iDependency )
+                                                            : this->facet_vertex_depends_on_advs( iDependency );
+                if ( not tDependsOnADVs )
                 {
-                    // Get dx_i/dx_k regularization sensitivity for this dependency vertex
-                    Matrix< DDRMat > tDviDvk = regularization_sensitivity(
-                            this->get_all_vertex_coordinates(),
-                            this->get_all_original_vertex_coordinates(),
-                            this->get_facet_connectivity(),
-                            mVertexConnectivity,
-                            mParameters.mRegularizationFactors,
-                            iV,
-                            iDependency,
-                            get_discretization_scaling_user_defined );
+                    continue;
+                }
 
-                    // Get the sensitivity and ADV IDs for this vertex
-                    Vector< moris_index > tDependencyADVIds      = this->get_vertex_adv_ids_explicit( iDependency );
-                    Matrix< DDRMat >      tDependencySensitivity = tDviDvk * this->get_dvertex_dadv_explicit( iDependency );
+                // Get dx_i/dx_k for this vertex
+                const Matrix< DDRMat > tDviDvk = regularization_sensitivity(
+                        this->get_all_vertex_coordinates(),
+                        this->get_all_original_vertex_coordinates(),
+                        this->get_facet_connectivity(),
+                        mVertexConnectivity,
+                        mParameters.mRegularizationFactors,
+                        iV,
+                        iDependency,
+                        get_discretization_scaling_user_defined );
 
-                    // Loop through all ADV IDs and update the sensitivity matrix
-                    for ( uint iADV = 0; iADV < tDependencyADVIds.size(); iADV++ )
+                // Get the sensitivity and ADV IDs for this vertex
+                const Vector< moris_index > tDependencyADVIds      = aFirstIteration ? this->get_vertex_adv_ids_explicit( iDependency ) : this->get_vertex_adv_ids( iDependency );
+                const Matrix< DDRMat >      tDependencySensitivity = tDviDvk * ( aFirstIteration ? this->get_dvertex_dadv_explicit( iDependency ) : this->get_dvertex_dadv( iDependency ) );
+
+                MORIS_ASSERT( tDependencyADVIds.size() == tDependencySensitivity.n_cols(),
+                        "Surface mesh %s has %lu ADV IDs for vertex %d, but regularization sensitivities have %lu columns.",
+                        mParameters.mName.c_str(),
+                        tDependencyADVIds.size(),
+                        iDependency,
+                        tDependencySensitivity.n_cols() );
+
+                // Add the contribution of every ADV to its column
+                for ( uint iADV = 0; iADV < tDependencyADVIds.size(); iADV++ )
+                {
+                    const auto [ tEntry, tIsNew ] = tADVIdMap.emplace( tDependencyADVIds( iADV ), tADVIdMap.size() );
+                    const uint tColumn            = tEntry->second;
+
+                    if ( tIsNew )
                     {
-                        // Get the ADV ID for this sensitivity
-                        moris_index tADVID = tDependencyADVIds( iADV );
-
-                        // // Scale the sensitivity by the user defined scaling factor
-                        // for ( uint iDim = 0; iDim < tDims; iDim++ )
-                        // {
-                        //     tDependencySensitivity( iDim, iADV ) *= tFactor( iDim );
-                        // }
-
-                        // Check if this ADV ID is already in the sensitivities map
-                        if ( tADVIdMap.find( tADVID ) == tADVIdMap.end() )
-                        {
-                            // If not, add it to the map with a new column index
-                            moris_index tColumnIndex = tADVIdMap.size();
-                            tADVIdMap[ tADVID ]      = tColumnIndex;
-
-                            // Resize the sensitivity matrix to accommodate the new column
-                            tVertexSensitivity.resize( tDims, tColumnIndex + 1 );
-                            tVertexSensitivity.set_column( tColumnIndex, tDependencySensitivity.get_column( iADV ) );
-                        }
-                        else
-                        {    // Get the column index for this ADV ID
-                            moris_index tColumnIndex = tADVIdMap[ tADVID ];
-
-                            // Update the sensitivity for this ADV ID
-                            tVertexSensitivity.set_column( tColumnIndex, tVertexSensitivity.get_column( tColumnIndex ) + tDependencySensitivity.get_column( iADV ) );
-                        }
+                        // Resize the sensitivity matrix to accommodate the new column
+                        tVertexSensitivity.resize( tDims, tColumn + 1 );
+                        tVertexSensitivity.set_column( tColumn, tDependencySensitivity.get_column( iADV ) );
+                    }
+                    else
+                    {
+                        tVertexSensitivity.set_column( tColumn, tVertexSensitivity.get_column( tColumn ) + tDependencySensitivity.get_column( iADV ) );
                     }
                 }
             }
 
-            // Store the sensitivities for this vertex
-            Vector< moris_index > tKeys( tADVIdMap.size() );
+            // Convert ADV ID map to vector
+            Vector< moris_index > tADVIds( tADVIdMap.size() );
             for ( const auto& tPair : tADVIdMap )
             {
-                // Fill the vector with the keys from the map
-                tKeys( tPair.second ) = tPair.first;
+                tADVIds( tPair.second ) = tPair.first;
             }
-            mRegularizationSensitivities( iV ) = std::make_pair( tKeys, tVertexSensitivity );
 
-            MORIS_ASSERT( mRegularizationSensitivities( iV ).first.size() == mRegularizationSensitivities( iV ).second.n_cols(),
-                    "Surface mesh %s has %lu ADV IDs for vertex %d, but regularization sensitivities have %lu columns.",
-                    mParameters.mName.c_str(),
-                    mRegularizationSensitivities( iV ).first.size(),
-                    iV,
-                    mRegularizationSensitivities( iV ).second.n_cols() );
+            tNewSensitivities( iV ) = std::make_pair( tADVIds, tVertexSensitivity );
         }
+
+        mRegularizationSensitivities = std::move( tNewSensitivities );
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -1285,7 +1159,7 @@ namespace moris::gen
 
     bool Surface_Mesh_Geometry::facet_vertex_depends_on_advs( const uint aFacetVertexIndex ) const
     {
-        return this->do_regularization() ? mRegularizationSensitivities( aFacetVertexIndex ).first.size() > 0 : this->facet_vertex_explicitly_depends_on_advs( aFacetVertexIndex );
+        return this->has_regularization_sensitivities() ? mRegularizationSensitivities( aFacetVertexIndex ).first.size() > 0 : this->facet_vertex_explicitly_depends_on_advs( aFacetVertexIndex );
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -1309,7 +1183,7 @@ namespace moris::gen
     Matrix< DDRMat >
     Surface_Mesh_Geometry::get_dvertex_dadv( const uint aFacetVertexIndex ) const
     {
-        return this->do_regularization() ? mRegularizationSensitivities( aFacetVertexIndex ).second : this->get_dvertex_dadv_explicit( aFacetVertexIndex );
+        return this->has_regularization_sensitivities() ? mRegularizationSensitivities( aFacetVertexIndex ).second : this->get_dvertex_dadv_explicit( aFacetVertexIndex );
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -1385,7 +1259,7 @@ namespace moris::gen
     Vector< sint >
     Surface_Mesh_Geometry::get_vertex_adv_ids( const uint aFacetVertexIndex ) const
     {
-        return this->do_regularization() ? mRegularizationSensitivities( aFacetVertexIndex ).first : this->get_vertex_adv_ids_explicit( aFacetVertexIndex );
+        return this->has_regularization_sensitivities() ? mRegularizationSensitivities( aFacetVertexIndex ).first : this->get_vertex_adv_ids_explicit( aFacetVertexIndex );
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -2091,6 +1965,13 @@ namespace moris::gen
     bool Surface_Mesh_Geometry::do_regularization() const
     {
         return mParameters.mRegularizationType != Regularization_Type::NONE;
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    bool Surface_Mesh_Geometry::has_regularization_sensitivities() const
+    {
+        return this->do_regularization() and this->depends_on_advs();
     }
 
     //--------------------------------------------------------------------------------------------------------------

@@ -36,6 +36,7 @@ namespace moris::gen
             const Vector< real >&   aParameters,
             Matrix< DDRMat >&       aSensitivities );
 
+    // Regularization functions return displacements which already include the scaling by the last argument
     using Regularization_Function = Matrix< DDRMat > ( * )(
             const Matrix< DDRMat >&                aVertexCoordinates,
             const Matrix< DDRMat >&                aOriginalVertexCoordinates,
@@ -358,14 +359,18 @@ namespace moris::gen
 
         /**
          * Regularizes the surface mesh with any default or user-defined regularization functions.
-         * Called every time the surface mesh shape is updated.
+         * Called every time the surface mesh shape is updated. The discretization scaling is applied by the
+         * regularization functions only; user-defined functions receive it as an argument and must do the same.
          */
         void regularize();
 
         /**
-         * Computes the vertex sensitivities with respect to the ADVs due to regularization for the first regualrization iteration.
+         * Updates the vertex sensitivities with respect to the ADVs for one regularization iteration. Must be called
+         * before the displacements of this iteration are applied.
+         *
+         * @param aFirstIteration If the vertices only depend on the ADVs explicitly so far
          */
-        void initialize_regularization_sensitivities();
+        void update_regularization_sensitivities( bool aFirstIteration );
 
         /**
          * If intended for this field, maps the field to B-spline coefficients or stores the nodal field values in a stored field object.
@@ -542,6 +547,13 @@ namespace moris::gen
          * @return Logic for regularization
          */
         bool do_regularization() const;
+
+        /**
+         * Gets if vertex sensitivities are stored by the regularization. Otherwise, only explicit ones exist.
+         *
+         * @return If this surface mesh is regularized and depends on ADVs
+         */
+        bool has_regularization_sensitivities() const;
 
         /**
          * Gets a discretization mesh index for a discretized field.

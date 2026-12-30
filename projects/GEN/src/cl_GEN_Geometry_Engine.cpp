@@ -595,9 +595,10 @@ namespace moris::gen
                 tGeometrySigns.set( iGeometryIndex, true );
                 goto region_determined;
             }
-            else if ( tRegion == Geometric_Region::UNDEFINED )
+            else
             {
-                // All vertices are on the interface, and the geometry can't figure out the region inside the cell. Return this is a problem
+                // All vertices are on the interface, and the geometry can't figure out the region inside the cell
+                // (undefined, or the centroid is on the interface as well). Return this is a problem
                 return MORIS_INDEX_MAX;
             }
 
@@ -1068,21 +1069,22 @@ namespace moris::gen
         // Loop to discretize geometries when requested
         for ( uint iGeometryIndex = 0; iGeometryIndex < mGeometries.size(); iGeometryIndex++ )
         {
-            for ( uint iGeometryFieldIndex = 0; iGeometryFieldIndex < mGeometries( iGeometryIndex )->get_num_fields(); iGeometryFieldIndex++ )
+            // Loop over MTK fields to find a match
+            bool tUseMTKField = false;
+            for ( const auto& iMTKField : aFields )
             {
-                // Loop over MTK fields to find a match
-                bool tUseMTKField = false;
-                for ( const auto& iMTKField : aFields )
+                if ( mGeometries( iGeometryIndex )->get_name() == iMTKField->get_label() )
                 {
                     mGeometries( iGeometryIndex )->discretize( iMTKField, aMeshPair, tNewOwnedADVs );
                     tUseMTKField = true;
+                    break;
                 }
+            }
 
-                // Otherwise discretize with original field
-                if ( not tUseMTKField )
-                {
-                    mGeometries( iGeometryIndex )->discretize( aMeshPair, tNewOwnedADVs );
-                }
+            // Otherwise discretize all fields of this geometry from their original definition
+            if ( not tUseMTKField )
+            {
+                mGeometries( iGeometryIndex )->discretize( aMeshPair, tNewOwnedADVs );
             }
 
             // Shape sensitivities logic

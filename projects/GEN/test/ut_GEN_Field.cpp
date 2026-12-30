@@ -14,12 +14,17 @@
 #include "catch.hpp"
 #include "fn_trans.hpp"
 #include "cl_GEN_User_Defined_Field.hpp"
+#include "cl_GEN_Circle.hpp"
+#include "cl_GEN_Scaled_Field.hpp"
+#include "cl_GEN_Level_Set_Geometry.hpp"
 #include "cl_GEN_Design_Factory.hpp"
 #include "fn_PRM_GEN_Parameters.hpp"
 
 #include "cl_GEN_Geometry_Engine_Test.hpp"
 #include "fn_GEN_create_simple_mesh.hpp"
 #include "fn_check_equal.hpp"
+#include "cl_MTK_Mesh_Factory.hpp"
+#include "cl_MTK_Mesh_Pair.hpp"
 
 #include "cl_SOL_Matrix_Vector_Factory.hpp"
 
@@ -1255,4 +1260,115 @@ namespace moris::gen
     }
 
     //--------------------------------------------------------------------------------------------------------------
+
+    // Remeshing supplies remapped fields for some geometries only. A geometry
+    // without a matching field must still be discretized from its own field.
+    TEST_CASE( "Discretization matches remapped fields by name", "[gen], [field], [distributed advs], [remapped field]" )
+    {
+        const Vector< std::string > tNames = { "first", "second" };
+        const Vector< real >        tRadii = { 0.5, 0.25 };
+
+        Module_Parameter_Lists tParameters( Module_Type::GEN );
+        for ( uint iGeometry = 0; iGeometry < 2; iGeometry++ )
+        {
+            tParameters( GEN::GEOMETRIES ).add_parameter_list( gen::Field_Type::CIRCLE );
+            tParameters( GEN::GEOMETRIES ).set( "name", tNames( iGeometry ) );
+            tParameters( GEN::GEOMETRIES ).set( "center_x", 0.0 );
+            tParameters( GEN::GEOMETRIES ).set( "center_y", 0.0 );
+            tParameters( GEN::GEOMETRIES ).set( "radius", tRadii( iGeometry ) );
+            tParameters( GEN::GEOMETRIES ).set( "discretization_mesh_index", 0 );
+            tParameters( GEN::GEOMETRIES ).set( "discretization_lower_bound", -1.0 );
+            tParameters( GEN::GEOMETRIES ).set( "discretization_upper_bound", 1.0 );
+        }
+
+        mtk::Interpolation_Mesh* tMesh = create_simple_mesh( 4, 4 );
+
+        const mtk::Mesh_Pair tMeshPair(
+                tMesh,
+                mtk::create_integration_mesh_from_interpolation_mesh( tMesh->get_mesh_type(), tMesh ),
+                true );
+
+        // Reference ADVs, with both geometries discretized from their own fields
+        Geometry_Engine tReferenceEngine( tParameters );
+        tReferenceEngine.distribute_advs( tMeshPair );
+        const Vector< real > tReferenceADVs = tReferenceEngine.get_advs();
+
+        // Use the first geometry's field as the only remapped field
+        Vector< std::shared_ptr< mtk::Field > > tRemappedFields = tReferenceEngine.get_mtk_fields();
+        REQUIRE( tRemappedFields.size() == 2 );
+        tRemappedFields.resize( 1 );
+        REQUIRE( tRemappedFields( 0 )->get_label() == "first" );
+
+        Geometry_Engine tEngine( tParameters );
+        tEngine.distribute_advs( tMeshPair, tRemappedFields );
+        const Vector< real > tADVs = tEngine.get_advs();
+
+        REQUIRE( tADVs.size() == tReferenceADVs.size() );
+        for ( uint iADV = 0; iADV < tADVs.size(); iADV++ )
+        {
+            CHECK( tADVs( iADV ) == Approx( tReferenceADVs( iADV ) ).margin( 1e-10 ) );
+        }
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    // The designs passed in may hold several fields each, or none.
+    TEST_CASE( "Level set updates its field dependencies", "[gen], [field], [level set dependencies]" )
+    {
+        auto tOldCircle = std::make_shared< Circle >( 0.0, 0.0, 0.5, "circle" );
+        auto tNewCircle = std::make_shared< Circle >( 0.0, 0.0, 0.25, "circle" );
+        auto tOther     = std::make_shared< Circle >( 1.0, 0.0, 0.5, "other" );
+
+        Level_Set_Geometry tGeometry( std::make_shared< Scaled_Field >( tOldCircle, 2.0, "scaled" ) );
+
+        const Matrix< DDRMat > tCoordinates = { { 1.0, 0.0 } };
+        CHECK( tGeometry.get_field_value( 0, tCoordinates ) == Approx( 2.0 * tOldCircle->get_field_value( tCoordinates ) ) );
+
+        tGeometry.update_dependencies( { std::make_shared< Level_Set_Geometry >( tOther ), std::make_shared< Level_Set_Geometry >( tNewCircle ) } );
+        CHECK( tGeometry.get_field_value( 0, tCoordinates ) == Approx( 2.0 * tNewCircle->get_field_value( tCoordinates ) ) );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    // A geometry for which all points lie on the interface
+    class Interface_Geometry : public Level_Set_Geometry
+    {
+      public:
+        Interface_Geometry()
+                : Level_Set_Geometry( std::make_shared< Circle >( 0.0, 0.0, 1.0 ) )
+        {
+        }
+
+        Geometric_Region get_geometric_region( uint, const Matrix< DDRMat >& ) override
+        {
+            return Geometric_Region::INTERFACE;
+        }
+
+        Geometric_Region disambiguate_geometric_region( const Matrix< DDRMat >& ) override
+        {
+            return Geometric_Region::INTERFACE;
+        }
+    };
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    TEST_CASE( "Element phase on an unresolved interface", "[gen], [unresolved interface]" )
+    {
+        std::unique_ptr< mtk::Interpolation_Mesh > tMesh( create_simple_mesh( 2, 2 ) );
+        auto                                       tCircle = std::make_shared< Level_Set_Geometry >( std::make_shared< Circle >( 10.0, 0.0, 1.0 ) );
+
+        Geometry_Engine_Parameters tResolvedParameters;
+        tResolvedParameters.mGeometries = { tCircle };
+        Geometry_Engine tResolvedEngine( tMesh.get(), tResolvedParameters );
+        CHECK( tResolvedEngine.get_element_phase_index( tMesh->get_mtk_cell( 0 ) ) == 1 );
+
+        // The sign cannot be determined, which must be reported and not guessed
+        Geometry_Engine_Parameters tParameters;
+        tParameters.mGeometries = { tCircle, std::make_shared< Interface_Geometry >() };
+        Geometry_Engine tEngine( tMesh.get(), tParameters );
+        CHECK( tEngine.get_element_phase_index( tMesh->get_mtk_cell( 0 ) ) == MORIS_INDEX_MAX );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
 }    // namespace moris::gen
