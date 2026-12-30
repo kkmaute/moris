@@ -83,10 +83,10 @@ namespace moris::xtk
         Vector< Vector< moris_index > > tConnectivities( tNumCMPoints );
 
         // Allocate variables used for geompack3d call
-        uint  tMaxNumTriangles = tDim == 2 ? 10000 : 10000;                             // Input: maximum number of triangles (faces in 3D)
-        uint* tStack           = (uint*)alloca( sizeof( uint ) * tMaxNumTriangles );    // Unused but required by the function
-        uint  tNumTriangles    = 0;                                                     // OUTPUT: number of cells after triangulation
-        uint  tError           = 0;                                                     // Error flag
+        uint           tMaxNumTriangles = 10000;      // Input: maximum number of triangles (faces in 3D)
+        Vector< uint > tStack( tMaxNumTriangles );    // Work array; stack in 2D, hash table in 3D
+        uint           tNumTriangles = 0;             // OUTPUT: number of cells after triangulation
+        uint           tError        = 0;             // Error flag
 
         // Allocate additional variables that are used for 3D triangulation only
         uint tHashTableSize    = 0;
@@ -126,7 +126,7 @@ namespace moris::xtk
                             tNumTriangles,
                             &tDelaunayTriangulation( 0 ),
                             &tDelaunayTriangulationNBR( 0 ),
-                            tStack,
+                            &tStack( 0 ),
                             tError );
 
                     tSize = tNumTriangles * 3;    // Number of indices for all triangles
@@ -136,10 +136,9 @@ namespace moris::xtk
                 }
                 else if ( tDim == 3 )
                 {
-                    tHashTableSize = 3.0 / 2.0 * tNumAllSurfacePoints;                    // Hash table size
-                    tHashTableSize = prime_( tHashTableSize );                            // Get the next prime number
-                    tStack         = (uint*)alloca( sizeof( uint ) * tHashTableSize );    // Hash table
-                    std::fill( tStack, tStack + tHashTableSize, 0 );                      // Initialize the hash table
+                    tHashTableSize = 3.0 / 2.0 * tNumAllSurfacePoints;       // Hash table size
+                    tHashTableSize = prime_( tHashTableSize );               // Get the next prime number
+                    tStack         = Vector< uint >( tHashTableSize, 0 );    // Initialize the hash table
 
                     // Perform delaunay triangulation to get the connectivity for the new cells FIXME @bc add compiler directive to check if geompack3d is available
                     dtris3_(
@@ -155,7 +154,7 @@ namespace moris::xtk
                             tNumTetrahedra,                     // NTETRA
                             &tDelaunayTriangulation( 0 ),       // BF
                             &tDelaunayTriangulationNBR( 0 ),    // FC
-                            tStack,                             // HT
+                            &tStack( 0 ),                       // HT
                             tError );                           // IERR
 
                     tSize = tNumTetrahedra * 4;    // Number of indices for all tetrahedra

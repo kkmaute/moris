@@ -201,16 +201,23 @@ namespace moris::xtk
             std::shared_ptr< Decomposition_Algorithm > tRegSubAlg =
                     create_decomposition_algorithm( this->determine_reg_subdivision_template(), mXTKModel->get_parameter_list() );
 
-            // swap the list of intersected cells out with list of non-intersected cells to trigger regular subdivision on the non-intersected cells
-            Vector< moris_index > tAllIntersectedBgCells = tGenerationData.mAllIntersectedBgCellInds;
-            tGenerationData.mAllIntersectedBgCellInds    = tGenerationData.mAllNonIntersectedBgCellInds;
+            // The subdivision templates read separate lists. Select only the non-intersected
+            // cells for regular subdivision, so that no cell is decomposed twice.
+            const Vector< moris_index > tAllIntersectedBgCells = tGenerationData.mAllIntersectedBgCellInds;
+            const Vector< moris_index > tRegularBgCells        = tGenerationData.mRegularSubdivisionBgCellInds;
+            const Vector< moris_index > tDelaunayBgCells       = tGenerationData.mDelaunayBgCellInds;
+            tGenerationData.mAllIntersectedBgCellInds          = tGenerationData.mAllNonIntersectedBgCellInds;
+            tGenerationData.mRegularSubdivisionBgCellInds      = tGenerationData.mAllNonIntersectedBgCellInds;
+            tGenerationData.mDelaunayBgCellInds.clear();
 
             // perform the regular subdivision on the non-intersected cells
             Decomposition_Data tDecompositionData;
             tRegSubAlg->perform( &tGenerationData, &tDecompositionData, tCutIntegrationMesh.get(), tBackgroundMesh, this );
 
-            // assign list of intersected BG cells back to Mesh Generation Data
-            tGenerationData.mAllIntersectedBgCellInds = tAllIntersectedBgCells;
+            // assign the original cell lists back to Mesh Generation Data
+            tGenerationData.mAllIntersectedBgCellInds     = tAllIntersectedBgCells;
+            tGenerationData.mRegularSubdivisionBgCellInds = tRegularBgCells;
+            tGenerationData.mDelaunayBgCellInds           = tDelaunayBgCells;
 
             // re-finalize mesh
             tCutIntegrationMesh->finalize_cut_mesh_construction();
@@ -490,6 +497,12 @@ namespace moris::xtk
             {
                 if ( mXTKModel->get_geom_engine()->has_surface_points( iGeom, &aBackgroundMesh->get_mtk_cell( iCell ) ) )
                 {
+#ifndef MORIS_HAVE_GEOMPACK
+                    MORIS_ERROR( false,
+                            "Integration_Mesh_Generator::determine_intersected_background_cells() - "
+                            "Geometry %lu requests a Delaunay triangulation, which requires MORIS to be built with MORIS_HAVE_GEOMPACK.",
+                            iGeom );
+#endif
                     tDelaunay = true;
 
                     // Get the surface points for this cell for this geometry and store
@@ -526,6 +539,9 @@ namespace moris::xtk
                 // add to the global list of intersected cells
                 else if ( mXTKModel->triangulate_all() )
                 {
+                    // uncut cells use the regular subdivision template
+                    tRegular = true;
+
                     aMeshGenerationData.mAllIntersectedBgCellInds.push_back( iCell );
                 }
             }
@@ -589,7 +605,10 @@ namespace moris::xtk
             for ( moris::size_t iGeom = 0; iGeom < tNumGeometries; iGeom++ )
             {
                 // set to true if cell is cut by current or any previous geometry
-                tCellIsCut = tCellIsCut || mXTKModel->get_geom_engine()->is_intersected( iGeom, tGeometricQuery.get_query_entity_to_vertex_connectivity() );
+                // cells with surface points are decomposed by the Delaunay triangulation, even if no edge is intersected
+                tCellIsCut = tCellIsCut
+                          || mXTKModel->get_geom_engine()->has_surface_points( iGeom, &aBackgroundMesh->get_mtk_cell( (moris_index)iCell ) )
+                          || mXTKModel->get_geom_engine()->is_intersected( iGeom, tGeometricQuery.get_query_entity_to_vertex_connectivity() );
             }
 
             // if the cell is not cut by any geometry, store the cell's index

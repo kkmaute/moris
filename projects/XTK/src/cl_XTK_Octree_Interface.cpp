@@ -344,7 +344,7 @@ namespace moris::xtk
     Vector< moris_index >
     Octree_Interface::get_decomposed_cell_indices()
     {
-        return mIgMeshGenData->mRegularSubdivisionBgCellInds;
+        return mIgMeshGenData->mAllIntersectedBgCellInds;
     }
 
     // ----------------------------------------------------------------------------------

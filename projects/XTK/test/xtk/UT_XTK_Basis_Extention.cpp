@@ -19,6 +19,9 @@
 #define private public
 #include "cl_XTK_Model.hpp"
 #include "cl_XTK_Enriched_Interpolation_Mesh.hpp"
+#include "cl_XTK_Integration_Mesh_Generator.hpp"
+#include "cl_XTK_Elevate_Order_Interface.hpp"
+#include "cl_XTK_Octree_Interface.hpp"
 #undef protected
 #undef private
 
@@ -269,4 +272,170 @@ namespace moris::xtk
 
     // ----------------------------------------------------------------------------------
 
+    // The circle cuts the middle column of a 3 x 3 mesh. Both options must also
+    // triangulate the six cells that no geometry intersects.
+    TEST_CASE( "XTK triangulates non-intersected cells", "[XTK],[XTK_Triangulate_All]" )
+    {
+        if ( par_size() == 1 )
+        {
+            const bool tInPost = GENERATE( false, true );
+
+            moris::Module_Parameter_Lists tParameters( Module_Type::HMR );
+            tParameters.set( "number_of_elements_per_dimension", 3, 3 );
+            tParameters.set( "domain_dimensions", 1.0, 1.0 );
+            tParameters.set( "lagrange_output_meshes", "0" );
+            tParameters.set( "lagrange_orders", "1" );
+            tParameters.set( "lagrange_pattern", "0" );
+            tParameters.set( "bspline_orders", "1" );
+            tParameters.set( "bspline_pattern", "0" );
+            tParameters.set( "lagrange_to_bspline", "0" );
+
+            hmr::HMR tHMR( tParameters );
+            tHMR.perform_initial_refinement();
+            tHMR.finalize();
+            hmr::Interpolation_Mesh_HMR* tInterpolationMesh = tHMR.create_interpolation_mesh( 0 );
+
+            auto                                   tCircle = std::make_shared< moris::gen::Circle >( 3.0, 0.5, 2.5 );
+            moris::gen::Geometry_Engine_Parameters tGeometryEngineParameters;
+            tGeometryEngineParameters.mGeometries = { std::make_shared< gen::Level_Set_Geometry >( tCircle ) };
+            moris::gen::Geometry_Engine tGeometryEngine( tInterpolationMesh, tGeometryEngineParameters );
+
+            moris::Parameter_List tXTKParameters = moris::prm::create_xtk_parameter_list();
+            tXTKParameters.insert( "has_parameter_list", true );
+
+            Model tXTKModel( 2, tInterpolationMesh, &tGeometryEngine );
+            tXTKModel.mVerbose              = false;
+            tXTKModel.mParameterList        = tXTKParameters;
+            tXTKModel.mBsplineMeshIndices   = { { 0 } };
+            tXTKModel.mTriangulateAll       = !tInPost;
+            tXTKModel.mTriangulateAllInPost = tInPost;
+
+            Vector< enum Subdivision_Method > tDecompositionMethods = { Subdivision_Method::NC_REGULAR_SUBDIVISION_QUAD4, Subdivision_Method::C_TRI3 };
+            tXTKModel.decompose( tDecompositionMethods );
+
+            // The regular subdivision splits each uncut quad into four triangles.
+            Cut_Integration_Mesh* tCutMesh       = tXTKModel.get_cut_integration_mesh();
+            uint                  tNumUncutCells = 0;
+            for ( uint iCell = 0; iCell < tInterpolationMesh->get_num_elems(); iCell++ )
+            {
+                const uint tNumIgCells = tCutMesh->get_ig_cell_group( tCutMesh->get_parent_cell_group_index( iCell ) )->mIgCellGroup.size();
+                INFO( "background cell " << iCell << ", in post " << tInPost );
+                CHECK( tNumIgCells >= 4 );
+                tNumUncutCells += tNumIgCells == 4 ? 1 : 0;
+            }
+            CHECK( tNumUncutCells == 6 );
+
+            delete tInterpolationMesh;
+        }
+    }
+
+    // ----------------------------------------------------------------------------------
+
+    // New vertices belong to every decomposed cell, including those of the Delaunay triangulation.
+    TEST_CASE( "XTK decomposition algorithms return all intersected cells", "[XTK],[XTK_Decomposed_Cells]" )
+    {
+        Integration_Mesh_Generation_Data tData;
+        tData.mAllIntersectedBgCellInds     = { 1, 4, 7 };
+        tData.mRegularSubdivisionBgCellInds = { 1, 7 };
+        tData.mDelaunayBgCellInds           = { 4 };
+
+        moris::Parameter_List tParameters = moris::prm::create_xtk_parameter_list();
+
+        Elevate_Order_Interface tElevateOrder( tParameters, Subdivision_Method::P_ELEVATE_ORDER_TRI3_TRI6 );
+        tElevateOrder.mMeshGenerationData = &tData;
+        CHECK( tElevateOrder.get_decomposed_cell_indices().size() == 3 );
+
+        Octree_Interface tOctree( tParameters );
+        tOctree.mIgMeshGenData = &tData;
+        CHECK( tOctree.get_decomposed_cell_indices().size() == 3 );
+    }
+
+    // ----------------------------------------------------------------------------------
+
+    // A geometry which does not cut any edge, but which may have a surface point in one cell
+    class Surface_Point_Geometry : public gen::Level_Set_Geometry
+    {
+      public:
+        moris_index mCellWithPoint = MORIS_INDEX_MAX;
+
+        Surface_Point_Geometry()
+                : gen::Level_Set_Geometry( std::make_shared< moris::gen::Circle >( 10.0, 0.0, 1.0 ) )
+        {
+        }
+
+        bool has_surface_points( mtk::Cell* aCell ) override
+        {
+            return aCell->get_index() == mCellWithPoint;
+        }
+
+        Matrix< DDRMat > get_surface_points( mtk::Cell* aCell ) override
+        {
+            return this->has_surface_points( aCell ) ? Matrix< DDRMat >{ { 0.2, 0.1 } } : Matrix< DDRMat >( 0, 2 );
+        }
+    };
+
+    // ----------------------------------------------------------------------------------
+
+    TEST_CASE( "XTK cells with surface points", "[XTK],[XTK_Surface_Points]" )
+    {
+        if ( par_size() == 1 )
+        {
+            moris::Module_Parameter_Lists tParameters( Module_Type::HMR );
+            tParameters.set( "number_of_elements_per_dimension", 3, 3 );
+            tParameters.set( "domain_dimensions", 1.0, 1.0 );
+            tParameters.set( "lagrange_output_meshes", "0" );
+            tParameters.set( "lagrange_orders", "1" );
+            tParameters.set( "lagrange_pattern", "0" );
+            tParameters.set( "bspline_orders", "1" );
+            tParameters.set( "bspline_pattern", "0" );
+            tParameters.set( "lagrange_to_bspline", "0" );
+
+            hmr::HMR tHMR( tParameters );
+            tHMR.perform_initial_refinement();
+            tHMR.finalize();
+            std::unique_ptr< hmr::Interpolation_Mesh_HMR > tInterpolationMesh( tHMR.create_interpolation_mesh( 0 ) );
+
+            auto                                   tGeometry = std::make_shared< Surface_Point_Geometry >();
+            moris::gen::Geometry_Engine_Parameters tGeometryEngineParameters;
+            tGeometryEngineParameters.mGeometries = { tGeometry };
+            moris::gen::Geometry_Engine tGeometryEngine( tInterpolationMesh.get(), tGeometryEngineParameters );
+
+            moris::Parameter_List tXTKParameters = moris::prm::create_xtk_parameter_list();
+            tXTKParameters.insert( "has_parameter_list", true );
+
+            Model tXTKModel( 2, tInterpolationMesh.get(), &tGeometryEngine );
+            tXTKModel.mVerbose            = false;
+            tXTKModel.mParameterList      = tXTKParameters;
+            tXTKModel.mBsplineMeshIndices = { { 0 } };
+
+            const Vector< enum Subdivision_Method > tMethods = { Subdivision_Method::NC_REGULAR_SUBDIVISION_QUAD4, Subdivision_Method::C_TRI3 };
+            tXTKModel.decompose( tMethods );
+            Cut_Integration_Mesh* tCutMesh = tXTKModel.get_cut_integration_mesh();
+
+            // Without surface points, no cell is intersected
+            Integration_Mesh_Generator       tGenerator( &tXTKModel, tMethods );
+            Integration_Mesh_Generation_Data tUncutData;
+            tGenerator.determine_non_intersected_background_cells( tUncutData, tCutMesh, tInterpolationMesh.get() );
+            CHECK( tUncutData.mAllNonIntersectedBgCellInds.size() == 9 );
+
+            // The cell with a surface point is decomposed already and must not be decomposed again
+            tGeometry->mCellWithPoint = 4;
+            Integration_Mesh_Generation_Data tData;
+            tGenerator.determine_non_intersected_background_cells( tData, tCutMesh, tInterpolationMesh.get() );
+            CHECK( tData.mAllNonIntersectedBgCellInds.size() == 8 );
+            for ( moris_index iCell : tData.mAllNonIntersectedBgCellInds )
+            {
+                CHECK( iCell != 4 );
+            }
+
+            Integration_Mesh_Generation_Data tIntersectedData;
+#ifdef MORIS_HAVE_GEOMPACK
+            tGenerator.determine_intersected_background_cells( tIntersectedData, tCutMesh, tInterpolationMesh.get() );
+            CHECK( tIntersectedData.mDelaunayBgCellInds.size() == 1 );
+#else
+            // Surface points need the Delaunay triangulation; ignoring them would leave the cell untriangulated
+            CHECK_THROWS( tGenerator.determine_intersected_background_cells( tIntersectedData, tCutMesh, tInterpolationMesh.get() ) );
+#endif
+        }
+    }
 }    // namespace moris::xtk
