@@ -92,6 +92,16 @@ namespace moris::mtk
 
         // ----------------------------------------------------------------------------------
 
+        /**
+         * Gets the geometric node to facet map
+         * Contains the corner nodes only
+         * @param[ in ] aSideOrdinal Side ordinal of the cell
+         */
+        moris::Matrix< moris::IndexMat >
+        get_geometric_node_to_facet_map( moris::uint aSideOrdinal ) const override;
+
+        // ----------------------------------------------------------------------------------
+
         moris::Matrix< moris::IndexMat >
         get_node_to_edge_map() const override;
 

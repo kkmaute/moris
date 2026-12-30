@@ -152,8 +152,8 @@ namespace moris::mtk
                 Matrix< DDRMat > tTargetdYgpdrs = tTargetdNYgpdrs * tGeomSpaceInterpolator.get_space_coeff();
                 Matrix< DDRMat > tTargetdVgpdrs = tTargetdNYgpdrs * tFieldSpaceInterpolator.get_space_coeff();
                 // Chain rule: dY/dxi = [dY/dr, dY/ds] * dxi/dxi_hat
-                Matrix< DDRMat > tTargetdYgpdeta = tTargetdYgpdrs * tTargetdrsdeta;
-                Matrix< DDRMat > tTargetdVgpdeta = tTargetdVgpdrs * tTargetdrsdeta;
+                Matrix< DDRMat > tTargetdYgpdeta = trans( tTargetdYgpdrs ) * tTargetdrsdeta;
+                Matrix< DDRMat > tTargetdVgpdeta = trans( tTargetdVgpdrs ) * tTargetdrsdeta;
 
                 // Compute the residual
                 Matrix< DDRMat > tResRay = mOrigin - trans( tTargetYgp ) + tSolRay( 0 ) * mDirection - trans( tTargetVgp );

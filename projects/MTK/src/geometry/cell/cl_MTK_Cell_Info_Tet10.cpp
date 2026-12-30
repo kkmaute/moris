@@ -9,6 +9,7 @@
  */
 
 #include "cl_MTK_Cell_Info_Tet10.hpp"
+#include "cl_MTK_Cell_Info_Tet4.hpp"
 #include "cl_MTK_Cell.hpp"
 #include "cl_MTK_Vertex.hpp"
 
@@ -127,6 +128,15 @@ namespace moris::mtk
     Cell_Info_Tet10::get_node_to_facet_map( moris::uint aSideOrdinal ) const
     {
         return this->get_node_to_face_map( aSideOrdinal );
+    }
+
+    // ----------------------------------------------------------------------------------
+
+    moris::Matrix< moris::IndexMat >
+    Cell_Info_Tet10::get_geometric_node_to_facet_map( moris::uint aSideOrdinal ) const
+    {
+        Cell_Info_Tet4 tTet4;
+        return tTet4.get_node_to_face_map( aSideOrdinal );
     }
 
     // ----------------------------------------------------------------------------------

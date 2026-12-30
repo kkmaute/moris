@@ -55,7 +55,9 @@ namespace moris::mtk::arborx
             ExecutionSpace const            &aExecutionSpace,
             moris::mtk::MappingResult const &aMappingResult )
     {
-        uint const tNumPoints = aMappingResult.mSourcePhysicalCoordinate.n_cols();
+        // use the same (curved) source points and normals as the exact ray intersection; otherwise, the search may miss candidates
+        uint const tNumPoints = aMappingResult.mSourcePhysicalCoordinateNonlinear.n_cols();
+
         // since rays are directional, we need to double the number of rays to store rays pointing in both directions (positive and negative)
         const uint                                               tNumRays = 2 * tNumPoints;
         Kokkos::View< ArborX::Experimental::Ray *, MemorySpace > tRays( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:rays" ), tNumRays );
@@ -68,8 +70,8 @@ namespace moris::mtk::arborx
                     KOKKOS_LAMBDA( size_t const iRay ) {
                         size_t const tIndex = 2 * iRay;    // store the two rays of the first point pointing in positive, then negative direction. The second ray will be at index 2*iRay and so on...
 
-                        auto const &tCoord  = aMappingResult.mSourcePhysicalCoordinate.get_column( iRay );
-                        auto const &tNormal = aMappingResult.mNormals.get_column( iRay );
+                        auto const &tCoord  = aMappingResult.mSourcePhysicalCoordinateNonlinear.get_column( iRay );
+                        auto const &tNormal = aMappingResult.mNormalsNonlinear.get_column( iRay );
 
                         ArborX::Point const tOrigin = coordinate_to_arborx_point< ArborX::Point >( tCoord );
 

@@ -37,6 +37,10 @@ namespace moris::mtk::arborx
             return { static_cast< float >( aMatrix( 0, 0 ) ), static_cast< float >( aMatrix( 1, 0 ) ), tZCoord };
         }
     }
+
+    // other source files use these conversions as well
+    template ArborX::Point                coordinate_to_arborx_point( Matrix< moris::DDRMat > const & );
+    template ArborX::Experimental::Vector coordinate_to_arborx_point( Matrix< moris::DDRMat > const & );
 }    // namespace moris::mtk::arborx
 
 namespace moris::mtk
@@ -625,32 +629,20 @@ namespace moris::mtk
         // Prepare warning vector if needed
         if ( not aIgnoreWarnings )
         {
-            aWarnings.resize( tNumberOfOrigins, false );
-        }
-
-#if MORIS_HAVE_ARBORX
-        // Get the facets that the ray could intersect
-        Vector< Vector< Vector< uint > > > tCandidateFacets = this->batch_preselect_with_arborx( aOrigins, aDirections );
-
-        // Resize the warnings vector
-        if ( not aIgnoreWarnings )
-        {
+            aWarnings.resize( tNumberOfOrigins );
             for ( uint iOrigin = 0; iOrigin < tNumberOfOrigins; iOrigin++ )
             {
                 aWarnings( iOrigin ).resize( aDirections( iOrigin ).n_cols() );
             }
         }
+
+#if MORIS_HAVE_ARBORX
+        // Get the facets that the ray could intersect
+        Vector< Vector< Vector< uint > > > tCandidateFacets = this->batch_preselect_with_arborx( aOrigins, aDirections );
 #else
         // All rays share the same candidate list when no spatial index is available.
         Vector< uint > tAllFacetIndices( this->get_number_of_facets() );
         std::iota( tAllFacetIndices.begin(), tAllFacetIndices.end(), 0 );
-        if ( !aIgnoreWarnings )
-        {
-            for ( uint iOrigin = 0; iOrigin < tNumberOfOrigins; ++iOrigin )
-            {
-                aWarnings( iOrigin ).resize( aDirections( iOrigin ).n_cols() );
-            }
-        }
 #endif
 
         // Initialize return variables
@@ -803,10 +795,13 @@ namespace moris::mtk
         // Get the determinant of the edge and the cast direction
         real tDet = cross_2d( aDirection, tEdge );
 
-        // If the determinant is close to zero, the ray is parallel or colinear to the line
-        if ( std::abs( tDet ) < mIntersectionTolerance )
+        // If the angle between the ray and the line is close to zero, they are parallel or colinear. Comparing
+        // to the lengths of both vectors makes this independent of the size of the facet.
+        const real tDirectionNorm = norm( aDirection );
+        if ( std::abs( tDet ) <= mIntersectionTolerance * tDirectionNorm * norm( tEdge ) )
         {
-            if ( std::abs( cross_2d( tRayToVertex, aDirection ) ) >= mIntersectionTolerance )
+            // Distance between the parallel lines
+            if ( std::abs( cross_2d( tRayToVertex, aDirection ) ) >= mIntersectionTolerance * tDirectionNorm )
             {
                 return std::numeric_limits< real >::quiet_NaN();
             }
@@ -823,6 +818,10 @@ namespace moris::mtk
                 return std::numeric_limits< real >::quiet_NaN();
             }
             const real tClosest = std::min( tFirst, tSecond );
+
+            // A ray along the line does not show on which side of it the ray continues
+            aWarning = tClosest > mIntersectionTolerance;
+
             return tClosest <= mIntersectionTolerance ? 0.0 : tClosest;
         }
 
@@ -833,11 +832,10 @@ namespace moris::mtk
         real tDistance = cross_2d( tRayToVertex, tEdge ) * tInverseDet;
         real tU        = cross_2d( tRayToVertex, aDirection ) * tInverseDet;
 
-        // Check the u parameter for edge cases
-        aWarning = ( ( std::abs( tU ) < 1e-3 and std::abs( tU ) > mIntersectionTolerance )
-                           or ( std::abs( tU - 1.0 ) < 1e-3 and std::abs( tU - 1.0 ) > mIntersectionTolerance ) )
+        // Warn if the ray passes close to or through a vertex. The hits on both adjacent facets are merged,
+        // which cannot distinguish a ray that enters the surface there from one that only touches it.
+        aWarning = ( std::abs( tU ) < 1e-3 or std::abs( tU - 1.0 ) < 1e-3 )
                and std::abs( tDistance ) > mIntersectionTolerance;
-
 
         // Check if the intersection is within the line segment
         if ( tU < -mIntersectionTolerance or tU > 1.0 + mIntersectionTolerance or tDistance < -mIntersectionTolerance )
@@ -870,8 +868,9 @@ namespace moris::mtk
         Matrix< DDRMat > tP   = cross( aDirection, tEdge2 );
         real             tDet = dot( tEdge1, tP );
 
-        // If the determinant is close to zero, the ray is parallel to the triangle. Return NaN
-        if ( tDet > -mIntersectionTolerance and tDet < mIntersectionTolerance )
+        // If the determinant is close to zero compared to the lengths of its vectors, the ray is parallel to the
+        // triangle. Return NaN
+        if ( std::abs( tDet ) <= mIntersectionTolerance * norm( aDirection ) * norm( tEdge1 ) * norm( tEdge2 ) )
         {
             return std::numeric_limits< real >::quiet_NaN();
         }
@@ -1142,8 +1141,12 @@ namespace moris::mtk
         // Get the number of origins
         const uint tNumOrigins = aOrigins.n_cols();
 
-        // Initialize the return vector
+        // Initialize the return vector, with an empty list for every ray in case there are no hits
         Vector< Vector< Vector< uint > > > tFacetIndices( tNumOrigins );
+        for ( uint iOrigin = 0; iOrigin < tNumOrigins; iOrigin++ )
+        {
+            tFacetIndices( iOrigin ).resize( aDirections( iOrigin ).n_cols() );
+        }
 
         // Initialize the results and offsets
         Kokkos::View< arborx::QueryResult*, MemorySpace > tResults( "values", 0 );
@@ -1165,9 +1168,6 @@ namespace moris::mtk
             {
                 // Get the number of directions for this origin
                 const uint tNumDirections = aDirections( iOrigin ).n_cols();
-
-                // Initialize the return vector for this origin and a temporary vector to store intersection results for this ray
-                tFacetIndices( iOrigin ).resize( tNumDirections );
 
                 // Loop through the directions for this origin point
                 for ( uint iDirection = 0; iDirection < tNumDirections; iDirection++ )

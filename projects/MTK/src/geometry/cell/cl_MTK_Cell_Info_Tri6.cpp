@@ -9,6 +9,7 @@
  */
 
 #include "cl_MTK_Cell_Info_Tri6.hpp"
+#include "cl_MTK_Cell_Info_Tri3.hpp"
 #include "cl_MTK_Cell.hpp"
 #include "cl_MTK_Vertex.hpp"
 #include "fn_det.hpp"
@@ -362,7 +363,8 @@ namespace moris::mtk
     moris::Matrix< moris::IndexMat >
     Cell_Info_Tri6::get_geometric_node_to_facet_map( moris::uint aSideOrdinal ) const
     {
-        return this->get_node_to_edge_map( aSideOrdinal );
+        Cell_Info_Tri3 tTri3;
+        return tTri3.get_node_to_edge_map( aSideOrdinal );
     }
 
     // ----------------------------------------------------------------------------------

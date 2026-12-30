@@ -123,6 +123,14 @@ namespace moris::mtk
     }
 
     // ----------------------------------------------------------------------------------
+
+    moris::Matrix< moris::IndexMat >
+    Cell_Info_Tet4::get_geometric_node_to_facet_map( moris::uint aSideOrdinal ) const
+    {
+        return this->get_node_to_face_map( aSideOrdinal );
+    }
+
+    // ----------------------------------------------------------------------------------
     moris::Matrix< moris::IndexMat >
     Cell_Info_Tet4::get_node_to_edge_map() const
     {

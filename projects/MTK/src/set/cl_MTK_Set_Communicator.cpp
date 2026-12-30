@@ -58,11 +58,11 @@ namespace moris::mtk
         }
 
         /* ---------------------------------------- */
-        // 3.) communicate all the information
-        min_all_matrix( tIpCellGeometries );
-        min_all_matrix( tIgCellGeometries );
-        min_all_matrix( tIpInterpolationOrders );
-        min_all_matrix( tIgInterpolationOrders );
+        // 3.) communicate all the information; sets without local clusters are UNDEFINED, which is the largest enum value
+        tIpCellGeometries      = min_all_matrix( tIpCellGeometries );
+        tIgCellGeometries      = min_all_matrix( tIgCellGeometries );
+        tIpInterpolationOrders = min_all_matrix( tIpInterpolationOrders );
+        tIgInterpolationOrders = min_all_matrix( tIgInterpolationOrders );
 
         /* ---------------------------------------- */
         // 4.) store communicated information on current proc

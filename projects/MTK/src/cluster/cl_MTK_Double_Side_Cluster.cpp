@@ -391,13 +391,13 @@ namespace moris::mtk
             // use "UNDEFINED" to return a list of all vertices on the side cluster
             case mtk::Leader_Follower::UNDEFINED:
             {
-                // number of cells in cluster
-                uint tLeaderNumVertices   = mLeaderSideCluster->get_num_vertices_in_cluster();
-                uint tFollowerNumVertices = mFollowerSideCluster->get_num_vertices_in_cluster();
-
                 // access the vertices in a side cluster
                 Vector< moris::mtk::Vertex const * > const &tLeaderVertices   = mLeaderSideCluster->get_vertices_in_cluster();
                 Vector< moris::mtk::Vertex const * > const &tFollowerVertices = mFollowerSideCluster->get_vertices_in_cluster();
+
+                // number of vertices per side; count the lists, since not every cluster type implements the vertex count
+                uint const tLeaderNumVertices   = tLeaderVertices.size();
+                uint const tFollowerNumVertices = tFollowerVertices.size();
 
                 // initialize output
                 Matrix< IndexMat > tVertexIndices( 1, tLeaderNumVertices + tFollowerNumVertices );

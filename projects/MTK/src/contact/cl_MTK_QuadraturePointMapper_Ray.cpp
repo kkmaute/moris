@@ -186,15 +186,15 @@ namespace moris::mtk
                 Matrix< DDRMat > tSourceNRsgp = trans( tFacetInterpolator.NXi() );
                 Matrix< DDRMat > tSourceRsgp  = tSourceLocalCoordsTrans * tSourceNRsgp;
 
-                if ( tSourceRsgp.n_rows() == 2 )
-                {
-                    assert_param_in_bounds_box( tSourceRsgp, "QuadraturePointMapper_Ray::source_rs_interp (box)" );
-                }
-                else if ( tSourceRsgp.n_rows() == 3 )
+                // The bounds depend on the shape of the interpolation cell and not on its dimension
+                if ( tIPElement.get_geometry_type() == Geometry_Type::TRI or tIPElement.get_geometry_type() == Geometry_Type::TET )
                 {
                     assert_param_in_bounds_simplex( tSourceRsgp, "QuadraturePointMapper_Ray::source_rs_interp (simplex)" );
                 }
-
+                else
+                {
+                    assert_param_in_bounds_box( tSourceRsgp, "QuadraturePointMapper_Ray::source_rs_interp (box)" );
+                }
 
                 tGeomSpaceInterpolator.set_space_time( tSourceRsgp );
                 tFieldSpaceInterpolator.set_space( tSourceRsgp );
@@ -208,9 +208,9 @@ namespace moris::mtk
                 Matrix< DDRMat > tSourcedNXgpdrs = tGeomSpaceInterpolator.dNdXi();
                 Matrix< DDRMat > tSourceIGNodes  = tGeomSpaceInterpolator.get_space_coeff();
 
-                // dX/dr and dX/ds as column vectors (nDim x 1)
+                // dX/dr and dX/ds are rows; transpose to get the facet tangents as columns
                 Matrix< DDRMat > tSourcedXgpdrs = tSourcedNXgpdrs * tSourceIGNodes;
-                Matrix< DDRMat > tSourcedXgpdXi = tSourcedXgpdrs * tSourcedrsdXi;
+                Matrix< DDRMat > tSourcedXgpdXi = trans( tSourcedXgpdrs ) * tSourcedrsdXi;
 
                 // // Displacement derivatives
                 Matrix< DDRMat > tSourcedNUgpdr = tFieldSpaceInterpolator.dNdXi();

@@ -148,7 +148,7 @@ namespace moris::mtk
 
         /**
          * Gets the geometric node to facet map
-         * For linear Tri elements it is the same as the node to facet map
+         * Contains the corner nodes only
          * @param[ in ] aSideOrdinal Side ordinal of the cell
          */
         moris::Matrix< moris::IndexMat >
