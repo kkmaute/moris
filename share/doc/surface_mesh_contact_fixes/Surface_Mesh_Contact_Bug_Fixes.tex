@@ -1,0 +1,876 @@
+% Build twice with pdflatex, or once with tectonic. No figures or bibliography are required.
+\PassOptionsToPackage{obeyspaces,hyphens}{url}
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,longtable,array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{needspace}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+\setlength{\emergencystretch}{3em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5\baselineskip}
+\setlist{nosep}
+
+\DeclareUrlCommand\code{\urlstyle{tt}}
+\newcommand{\tr}{^{\mathsf T}}
+\newcommand{\vn}{\bm n}
+\newcommand{\vx}{\bm x}
+\newcommand{\vy}{\bm y}
+\newcommand{\vt}{\bm t}
+\newcommand{\Proj}{\bm P}
+
+% Lines starting with - are the old code and lines starting with + the new code.
+\lstdefinelanguage{cppdiff}{
+  morecomment=[f][\color{red!65!black}]{-},
+  morecomment=[f][\color{green!40!black}]{+}}
+\lstset{language=cppdiff,basicstyle=\ttfamily\footnotesize,breaklines=true,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  aboveskip=0.6\baselineskip,belowskip=0.4\baselineskip,showstringspaces=false}
+
+\newcommand{\bug}[2]{\needspace{9\baselineskip}\subsection*{#1\quad #2}\label{#1}\addcontentsline{toc}{subsection}{#1\quad #2}}
+\newcommand{\bugref}[1]{\hyperref[#1]{#1}}
+\newenvironment{facts}{\begin{list}{}{\setlength{\leftmargin}{1.8cm}\setlength{\labelwidth}{1.6cm}%
+  \setlength{\labelsep}{0.2cm}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\topsep}{2pt}%
+  \renewcommand{\makelabel}[1]{\small\textbf{##1}\hfill}}\small\raggedright}{\end{list}}
+\newcommand{\problem}{\textbf{Problem.}\ }
+\newcommand{\fix}{\textbf{Fix.}\ }
+
+\title{Bug Fixes after Merging \texttt{surface\_mesh-contact}\\
+\large What was wrong, why it happened, and how it was fixed}
+\author{Prepared for the \texttt{surface\_mesh-contact} developers}
+\date{December 28, 2026; commit references updated December 30, 2026}
+
+\begin{document}
+\maketitle
+
+\section{Overview}
+
+The branch \texttt{surface\_mesh-contact} was merged into \texttt{cmake-refactor} (merge commit
+\texttt{4bf0643b2}). The merged code was then reviewed, and this document explains the 35 fixes that
+came out of the merge and the review. For each bug it states what went wrong, the cause in the code,
+the fix, and the test that now guards it.
+
+Most of these bugs passed the existing tests for understandable reasons: the test meshes were
+aligned with the axes, the facets were of order one in size, or the scaling factors were 0 or 1.
+Section~\ref{sec:lessons} collects the patterns that are worth remembering.
+
+\textbf{Status of each fix.}
+\begin{itemize}
+\item \textbf{Merge}: fixed while resolving the merge, part of \texttt{4bf0643b2}.
+\item \textbf{Committed}: a separate commit after the merge; the hash is given.
+\end{itemize}
+Each entry names its test, if there is one; the fix \bugref{X6} has never been run. None of this had been
+pushed when this was written, so the fixes may not be in your copy of \texttt{cmake-refactor} yet.
+
+\textbf{Evidence.} ``Fails before, passes after'' means that the new test was run on the code before
+the fix, where it failed, and on the fixed code, where it passes. If this was not done, the entry
+says so.
+
+\textbf{Reading the code excerpts.} Lines starting with \texttt{-} are the old code, and lines
+starting with \texttt{+} the new code. Some excerpts are shortened.
+
+\subsection*{Summary}
+\small
+\begin{longtable}{@{}l>{\raggedright\arraybackslash}p{10.6cm}l@{}}
+\toprule
+\textbf{ID} & \textbf{Bug} & \textbf{Status}\\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{3}{@{}l}{\emph{Contact (MTK and FEM)}}\\
+\bugref{C1} & Contact normals wrong on rotated or skewed cells & \texttt{777bbd511}\\
+\bugref{C2} & Wrong Jacobian in the 2D nonlinear ray solve & \texttt{777bbd511}\\
+\bugref{C3} & Valid points in hexahedra rejected in debug builds & \texttt{777bbd511}\\
+\bugref{C4} & Tangential projection and slip missing in 3D & \texttt{6568fe4ee}\\
+\bugref{C5} & 3D ray solve fails for surfaces that already touch & \texttt{6568fe4ee}\\
+\bugref{C6} & Second derivatives of the normal dropped for small facets & \texttt{6568fe4ee}\\
+\bugref{C7} & Second derivatives always computed in 3D & \texttt{6568fe4ee}\\
+\bugref{C8} & Crash on ranks without contact facets & \texttt{3ff687c85}\\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Surface mesh and ray casting (MTK)}}\\
+\bugref{R1} & Misplaced parenthesis in the test for collinear rays & Merge\\
+\bugref{R2} & Small facets missed & \texttt{777bbd511}\\
+\bugref{R3} & Rays through a vertex can flip inside and outside & \texttt{777bbd511}\\
+\bugref{R4} & Crash if no ray in a batch hits anything & \texttt{777bbd511}\\
+\bugref{R5} & Vertex-to-facet list loses facets & Merge\\
+\bugref{R6} & Fixed first ray direction never used & Merge\\
+\bugref{R7} & Surface mesh files read incorrectly & Merge\\
+\bugref{R8} & Geometric side vertices include midside nodes & \texttt{777bbd511}\\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Geometry engine (GEN)}}\\
+\bugref{G1} & Typo in the derivative of the 3D facet normal & \texttt{7d4b985d7}\\
+\bugref{G2} & Smoothing: user scaling applied twice & \texttt{7d4b985d7}\\
+\bugref{G3} & Smoothing: sensitivities overwritten while still needed & \texttt{7d4b985d7}\\
+\bugref{G4} & Smoothing: derivatives evaluated after the vertices moved & \texttt{7d4b985d7}\\
+\bugref{G5} & Smoothing: crash without design variables & \texttt{7d4b985d7}\\
+\bugref{G6} & Smoothing accumulates over design iterations & \texttt{7d4b985d7}\\
+\bugref{G7} & Loosened intersection tolerance & \texttt{7d4b985d7}\\
+\bugref{G8} & Remeshing no longer matches fields by name & \texttt{7d4b985d7}\\
+\bugref{G9} & Level set dependency update reads invalid entries & \texttt{7d4b985d7}\\
+\bugref{G10} & Undecidable element phase guessed & \texttt{7d4b985d7}\\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Mesh generation (XTK and MIG)}}\\
+\bugref{X1} & \code{triangulate_all} skips uncut cells & \texttt{f80152236}\\
+\bugref{X2} & Post-triangulation decomposes the wrong cells & \texttt{f80152236}\\
+\bugref{X3} & Cells with surface points treated as uncut & \texttt{f80152236}\\
+\bugref{X4} & Delaunay cells missing from the list of decomposed cells & \texttt{f80152236}\\
+\bugref{X5} & Delaunay request silently ignored without GEOMPACK & \texttt{f80152236}\\
+\bugref{X6} & Large work arrays on the stack & \texttt{f80152236}\\
+\bugref{X7} & 3D periodic search writes to an empty vector & \texttt{f29e04398}\\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Signed distance fields (SDF)}}\\
+\bugref{S1} & Rotate, scale and shift lost; distance facets not updated & \texttt{1af153288}\\
+\bugref{S2} & Standalone SDF program aborts & \texttt{954967252}\\
+\end{longtable}
+\normalsize
+
+\bugref{G9} and part of \bugref{R8} (the six-node triangle) are older than the branch. They were found
+in the same review and are included for completeness.
+
+\clearpage
+
+% ======================================================================
+\section{Contact}
+
+\bug{C1}{Contact normals wrong on rotated or skewed cells}
+\begin{facts}
+\item[File] \code{MTK/src/contact/cl_MTK_QuadraturePointMapper_Ray.cpp}
+\item[Status] Committed, \texttt{777bbd511}
+\item[Test] ``MTK contact normal on a rotated and sheared cell''. Fails before, passes after.
+\end{facts}
+
+\problem The facet normal is built from the facet tangents, which follow from the chain rule. In
+MORIS, \code{dNdXi() * coordinates} stores one \emph{parametric} direction per row:
+\begin{equation*}
+\bm J=\begin{bmatrix}\partial x/\partial r & \partial y/\partial r\\
+\partial x/\partial s & \partial y/\partial s\end{bmatrix},
+\qquad
+\frac{\partial\vx}{\partial\xi}=\bm J\tr\,\frac{\partial\bm r}{\partial\xi}.
+\end{equation*}
+The code multiplied by $\bm J$ instead of $\bm J\tr$. The dimensions agree, so nothing complains. For
+a cell aligned with the axes $\bm J$ is diagonal and the result is correct. If the cell is rotated by
+an angle $\theta$, the computed tangent is rotated by $-\theta$. At $\theta=90^\circ$ the normal points
+in exactly the opposite direction.
+
+\fix Transpose, as the displacement part a few lines below already did.
+\begin{lstlisting}
+-Matrix< DDRMat > tSourcedXgpdXi = tSourcedXgpdrs * tSourcedrsdXi;
++Matrix< DDRMat > tSourcedXgpdXi = trans( tSourcedXgpdrs ) * tSourcedrsdXi;
+\end{lstlisting}
+Contact results from meshes that were not aligned with the axes may be worth rerunning.
+
+\bug{C2}{Wrong Jacobian in the 2D nonlinear ray solve}
+\begin{facts}
+\item[File] \code{MTK/src/intersection/cl_MTK_Ray_Line_Intersection.cpp}
+\item[Status] Committed, \texttt{777bbd511}
+\item[Test] ``MTK nonlinear ray hits a rotated and displaced cell''. Fails before, passes after.
+\end{facts}
+
+\problem This is the same missing transpose as in \bugref{C1}, here in the Jacobian of the Newton
+solve that finds where a ray hits a displaced edge. The residual was correct, so Newton can only
+converge to correct points, but with a wrong Jacobian it may not converge and the hit is lost.
+
+\fix Transpose both the geometry and the displacement term.
+\begin{lstlisting}
+-Matrix< DDRMat > tTargetdYgpdeta = tTargetdYgpdrs * tTargetdrsdeta;
+-Matrix< DDRMat > tTargetdVgpdeta = tTargetdVgpdrs * tTargetdrsdeta;
++Matrix< DDRMat > tTargetdYgpdeta = trans( tTargetdYgpdrs ) * tTargetdrsdeta;
++Matrix< DDRMat > tTargetdVgpdeta = trans( tTargetdVgpdrs ) * tTargetdrsdeta;
+\end{lstlisting}
+
+\bug{C3}{Valid points in hexahedra rejected in debug builds}
+\begin{facts}
+\item[Files] \code{MTK/src/contact/cl_MTK_QuadraturePointMapper_Ray.cpp},
+  \code{MTK/src/fn_MTK_Param_Assert.hpp}
+\item[Status] Committed, \texttt{777bbd511}
+\item[Tests] ``MTK contact source points in a hexahedron'' and ``MTK parametric bounds include the
+  third coordinate''. Fail before, pass after.
+\end{facts}
+
+\problem The bounds check chose the reference cell from the number of coordinates: two meant a
+quadrilateral and three a tetrahedron. A hexahedron also has three coordinates, but they range over
+$[-1,1]$, so valid negative coordinates stopped a debug run. In addition, the check functions never
+looked at the third coordinate. Release builds skip these checks and were not affected.
+
+\fix Choose the check from the geometry type of the cell, and check every coordinate.
+\begin{lstlisting}
+-if ( tSourceRsgp.n_rows() == 2 )       // box check
+-else if ( tSourceRsgp.n_rows() == 3 )  // simplex check
++if ( tIPElement.get_geometry_type() == Geometry_Type::TRI
++        or tIPElement.get_geometry_type() == Geometry_Type::TET )  // simplex check
++else                                                               // box check
+\end{lstlisting}
+
+\bug{C4}{Tangential projection and slip missing in 3D}
+\begin{facts}
+\item[Files] \code{FEM/INT/src/IWG/cl_FEM_Contact_Geometry.cpp} and \code{.hpp},
+  \code{cl_FEM_Contact_Gap_Data.hpp}
+\item[Status] Committed, \texttt{6568fe4ee}
+\item[Tests] ``Contact slip on flat facets in 3D'' and ``Contact Jacobians in 3D'', which compares the
+  Seitz and Mlika Jacobians to finite differences. These tests were \emph{not} run on the old code.
+\end{facts}
+
+\problem In 3D, the remapping returns early into a separate function,
+\code{remap_nonconformal_rays_3d}. This function computed the gap and the normal, but never set
+\code{mLeaderTangentProjection} and \code{mLeaderTangentVelocity}, which the 2D path provides. The
+Seitz formulation uses the projection for every point in contact, even without friction, and
+friction additionally needs the slip. The 3D path also did not receive the interpolators of the
+previous time step, so it could not compute the slip at all.
+
+\fix The computation of the slip was moved from the 2D path into one function,
+\code{compute_tangential_slip}, which both paths now call. With the projection
+$\Proj=\bm I-\vn\vn\tr$ and the gap $g$, the slip over one time increment is
+\begin{equation*}
+\bm s=\Proj\,\bm v,\qquad
+\bm v=\vx^{\text{prev}}+g\,\vn^{\text{prev}}-\vy^{\text{prev}} .
+\end{equation*}
+Here $\vx^{\text{prev}}$ and $\vy^{\text{prev}}$ are the previous positions of the leader and follower
+points that are in contact \emph{now}. Its derivative with respect to the leader displacements
+$\bm u$ is
+\begin{equation*}
+\frac{\partial\bm s}{\partial\bm u}
+=-(\vn\cdot\bm v)\,\frac{\partial\vn}{\partial\bm u}
+-\vn\,\bm v\tr\frac{\partial\vn}{\partial\bm u}
++\Proj\left(\vn^{\text{prev}}\frac{\partial g}{\partial\bm u}
+-\frac{\partial\vy^{\text{prev}}}{\partial\bm\eta}\,\frac{\partial\bm\eta}{\partial\bm u}\right).
+\end{equation*}
+The last term accounts for the contact point moving along the follower facet. In 3D, $\bm\eta$ has two
+components, so the storage for its derivatives now has two rows instead of one. The duplicate 3D
+function for storing first derivatives was removed.
+
+\bug{C5}{3D ray solve fails for surfaces that already touch}
+\begin{facts}
+\item[File] \code{FEM/INT/src/IWG/cl_FEM_Contact_Geometry.cpp}
+\item[Status] Committed, \texttt{6568fe4ee}
+\item[Test] ``Contact ray handles exact and singular intersections in 3D''. Not run on the old code.
+\end{facts}
+
+\problem The Newton solve only accepted a residual that was small \emph{relative to the first one}:
+$\|\bm r\|<10^{-10}\,\|\bm r_0\|$. If the initial guess is already the solution, then
+$\|\bm r_0\|=0$ and the condition $0<0$ is never true. The point could then be reported as ``no
+contact''. The singularity check compared the determinant to an absolute number, although the
+determinant scales with the facet area.
+
+\fix Add an absolute tolerance based on the facet size $L$, the length of the longest facet tangent,
+and scale the singularity check with the lengths of the tangents $\vt_i$:
+\begin{equation*}
+\|\bm r\|\le\max\left(10^{-10}\,\|\bm r_0\|,\;10^{-12}L\right),\qquad
+|\det\bm J|\le\varepsilon\,\|\vt_1\|\,\|\vt_2\|\;\Rightarrow\;\text{singular}.
+\end{equation*}
+
+\bug{C6}{Second derivatives of the normal dropped for small facets}
+\begin{facts}
+\item[File] \code{FEM/INT/src/IWG/cl_FEM_Contact_Gap_Data.cpp}
+\item[Status] Committed, \texttt{6568fe4ee}
+\item[Test] ``Contact geometry evaluates Hessians on request in 3D'', which uses several length
+  scales. Not run on the old code.
+\end{facts}
+
+\problem The second derivatives were only computed if $\|\tilde{\vn}\|^2>10^{-6}$, where
+$\tilde{\vn}$ is the normal before normalization. Its length is about the square of the facet's edge
+length $h$, so the second derivatives were silently zero for all facets with $h$ below roughly $0.03$
+length units. Such facets are common. The derivatives are not negligible there; they \emph{grow} as
+$1/h^2$. The tangent is then inconsistent with the residual, and Newton convergence suffers.
+
+\fix The cut-off was removed. A degenerate facet is already caught by an error earlier in the same
+function.
+\begin{lstlisting}
+-const real tGammaMin = 1.0e-6;
+-if ( tGamma > tGammaMin )
++if ( aEvaluateSecondDerivatives )
+\end{lstlisting}
+
+\bug{C7}{Second derivatives always computed in 3D}
+\begin{facts}
+\item[Files] \code{FEM/INT/src/IWG/cl_FEM_Contact_Geometry.cpp}, \code{cl_FEM_Contact_Gap_Data.cpp}
+\item[Status] Committed, \texttt{6568fe4ee}
+\item[Test] ``Contact geometry evaluates Hessians on request in 3D''. Not run on the old code.
+\end{facts}
+
+\problem The caller can request first derivatives only, but the 3D path ignored this flag. It always
+evaluated the second derivatives, whose cost grows with the square of the number of degrees of
+freedom. This affects run time, not results.
+
+\fix The flag is passed on. If second derivatives are requested later for the same point, they are
+added then. If the ray misses, old second derivatives are cleared so that they cannot be reused.
+
+\bug{C8}{Crash on ranks without contact facets}
+\begin{facts}
+\item[Files] \code{MTK/src/mesh/cl_MTK_Integration_Surface_Mesh.cpp} and \code{.hpp}
+\item[Status] Committed, \texttt{3ff687c85}. Part of the fix is in the merge.
+\item[Test] ``MTK contact surface can be empty on some ranks'', run on 1, 2 and 4 ranks. No run on the
+  old code is recorded.
+\end{facts}
+
+\problem In parallel, some ranks usually own no part of the contact surface. The constructor still
+created a displacement interpolator from the first facet, which does not exist on those ranks. The
+base class had the same problem: \code{clean_extraneous_vertices} read \code{mFacetConnectivity( 0 )}.
+
+\fix The interpolator is now a \code{std::optional} that is only created if the rank owns facets, and
+\code{clean_extraneous_vertices} returns early for an empty surface.
+\begin{lstlisting}
++if ( get_number_of_facets() > 0 )
++{
++    mFieldSpaceInterpolator.emplace( get_ip_field_interpolation_rule( aData ) );
++}
+\end{lstlisting}
+
+% ======================================================================
+\section{Surface mesh and ray casting}
+
+All files in this section are in \code{MTK/src/mesh} unless stated otherwise.
+
+\bug{R1}{Misplaced parenthesis in the test for collinear rays}
+\begin{facts}
+\item[File] \code{cl_MTK_Surface_Mesh.cpp}
+\item[Status] Merge. Found by reading; no test was run on the branch version.
+\end{facts}
+
+\problem For a ray parallel to an edge, the code checks if both are on the same line:
+\begin{lstlisting}
+-if ( std::abs( cross_2d( tRayToVertex, aDirection ) < mIntersectionTolerance ) )
++if ( std::abs( cross_2d( tRayToVertex, aDirection ) ) >= mIntersectionTolerance )
++{
++    return std::numeric_limits< real >::quiet_NaN();   // parallel, but not collinear
++}
+\end{lstlisting}
+In the old line, \code{std::abs} is applied to the \emph{result of the comparison}. Every negative
+cross product therefore counts as collinear, and a parallel ray at any distance on that side can
+register a hit. The distance to the nearer endpoint was also chosen by comparing signed $x$ differences,
+which fails for vertical edges and for rays in the negative $x$ direction.
+
+\fix The parenthesis was corrected, and both endpoints are now projected onto the ray. The smaller
+ray parameter is the distance, for any direction.
+
+\bug{R2}{Small facets missed}
+\begin{facts}
+\item[File] \code{cl_MTK_Surface_Mesh.cpp}
+\item[Status] Committed, \texttt{777bbd511}
+\item[Test] ``MTK raycast finds small facets''. Fails before, passes after for the small facets. The
+  case scaled up by 1000 was not checked separately on the old code.
+\end{facts}
+
+\problem A ray counts as parallel to a facet if a determinant is close to zero. The determinant was
+compared to a fixed tolerance, but it scales with the edge length in 2D and with the facet
+\emph{area} in 3D. At the default tolerance of $10^{-8}$, a ray that hit a 3D facet of size $10^{-5}$
+head-on was reported as a miss.
+
+\fix Compare to the lengths of the vectors, so that only the \emph{angle} matters:
+\begin{equation*}
+|\det|\le\text{tol}\cdot\|\bm d\|\,\|\bm e_1\|\,\|\bm e_2\|
+\qquad\text{(3D; one edge length in 2D)}.
+\end{equation*}
+
+\bug{R3}{Rays through a vertex can flip inside and outside}
+\begin{facts}
+\item[File] \code{cl_MTK_Surface_Mesh.cpp}
+\item[Status] Committed, \texttt{777bbd511}
+\item[Test] ``MTK raycast warns about rays through vertices''. Fails before, passes after.
+\end{facts}
+
+\problem A point is inside if a ray from it crosses the surface an odd number of times. A ray through
+a vertex hits both adjacent edges at the same distance, and the two hits are merged into one. This is
+correct if the ray enters the body there, but wrong if it only touches a corner: an outside point is
+then counted as inside. The code warns about such rays and tries another direction, but the
+condition excluded the exact hit. It only warned if the ray passed \emph{close to} the vertex.
+\begin{lstlisting}
+-aWarning = ( ( std::abs( tU ) < 1e-3 and std::abs( tU ) > mIntersectionTolerance )
+-        or ( std::abs( tU - 1.0 ) < 1e-3 and std::abs( tU - 1.0 ) > mIntersectionTolerance ) )
++aWarning = ( std::abs( tU ) < 1e-3 or std::abs( tU - 1.0 ) < 1e-3 )
+        and std::abs( tDistance ) > mIntersectionTolerance;
+\end{lstlisting}
+
+\fix Warn for the exact hit too, and for a ray that runs along an edge, which is just as ambiguous. The
+existing retry with a new direction then resolves both cases.
+
+\bug{R4}{Crash if no ray in a batch hits anything}
+\begin{facts}
+\item[File] \code{cl_MTK_Surface_Mesh.cpp}
+\item[Status] Committed, \texttt{777bbd511}
+\item[Test] ``MTK batch of rays without any hit''. Fails before, passes after.
+\end{facts}
+
+\problem The version of \code{batch_preselect_with_arborx} with separate directions for every origin
+only sized its result inside \code{if ( tResults.extent( 0 ) > 0 )}. If all rays missed, the caller
+indexed into empty lists.
+
+\fix Size the result for every origin and direction first. No hits is a valid result: a list of empty
+lists. The sizing of the warnings, which was written twice, is now in one place.
+
+\bug{R5}{Vertex-to-facet list loses facets}
+\begin{facts}
+\item[File] \code{cl_MTK_Surface_Mesh.cpp}
+\item[Status] Merge. Found by reading; no test was run on the branch version.
+\end{facts}
+
+\problem The list of facets at each vertex had a fixed length equal to the spatial dimension, and the
+entry was chosen by the vertex's \emph{position within the facet}:
+\begin{lstlisting}
+-mVertexToFacetConnectivity.resize( tNumVertices, Vector< moris_index >( tDim ) );
+-mVertexToFacetConnectivity( tFacetVertices( iV ) )( iV ) = iF;
++mVertexToFacetConnectivity.resize( tNumVertices );
++mVertexToFacetConnectivity( tFacetVertices( iV ) ).push_back( iF );
+\end{lstlisting}
+In 2D this works for consistently oriented closed curves. In 3D, about six facets typically meet at a
+vertex, so facets overwrote each other. Entries that were never written kept the value 0 and referred
+to facet 0. The vertex normals, which are averages over this list, were therefore wrong.
+
+\fix Append each facet to a list of variable length.
+
+\bug{R6}{Fixed first ray direction never used}
+\begin{facts}
+\item[File] \code{cl_MTK_Surface_Mesh.cpp}, \code{get_region_from_raycast}
+\item[Status] Merge. Found by reading; no test was run on the branch version.
+\end{facts}
+
+\problem The function set up a fixed direction but also set \code{tWarning = true}, and so went
+directly to the retry loop, which draws a random direction. Every query was random, which makes
+failures hard to reproduce.
+
+\fix Cast the first ray in the fixed direction, and use random directions only if it is ambiguous.
+
+\bug{R7}{Surface mesh files read incorrectly}
+\begin{facts}
+\item[File] \code{fn_MTK_Load_External_Surface_Mesh.cpp}
+\item[Status] Merge. Found by reading; no test was run on the branch version.
+\end{facts}
+
+\problem The spatial dimension was determined by counting spaces in the first vertex line, so a double
+space changed the dimension. Vertex indices, coordinates and the number of vertices per facet were not
+validated. The SDF object also passed STL files to this OBJ reader before its own STL reader, which
+gives an empty mesh.
+
+\fix One function, \code{load_external_surface_mesh}, now reads both formats by splitting lines into
+tokens. It stops with a clear error for invalid numbers, indices or facet sizes. The SDF and GEN
+modules share it.
+
+\bug{R8}{Geometric side vertices include midside nodes}
+\begin{facts}
+\item[Files] \code{MTK/src/geometry/cell/cl_MTK_Cell.cpp}, \code{cl_MTK_Cell_Info_Tet4},
+  \code{cl_MTK_Cell_Info_Tet10}, \code{cl_MTK_Cell_Info_Tri6}
+\item[Status] Committed, \texttt{777bbd511}
+\item[Tests] ``MTK geometric side vertices exclude midside nodes'' and ``MTK geometric facet maps
+  contain the corners'', which covers all cell types. Fail before, pass after.
+\end{facts}
+
+\problem \code{get_geometric_vertices_on_side_ordinal} should return the corners of a side only. The
+branch switched it to the map with \emph{all} nodes, so quadratic cells also returned midside nodes.
+Surface meshes and ghost stabilization rely on corners only. The likely reason for the switch is that
+tetrahedra did not provide the geometric map, so calling it fails for them.
+
+\fix The function uses the geometric map again, and the missing map was added for four- and ten-node
+tetrahedra. The first version of this fix restored the map without adding it for tetrahedra, which would
+have broken 3D contact surfaces; the test over all cell types was added for this reason. The six-node
+triangle also returned all three nodes in its geometric map, which is an older bug, and now returns the
+two corners.
+
+% ======================================================================
+\section{Geometry engine}
+
+\bugref{G2} to \bugref{G6} concern the smoothing (regularization) of surface meshes in
+\code{GEN/src/ADV/cl_GEN_Surface_Mesh_Geometry.cpp}. Errors in sensitivities are easy to miss: the
+analysis runs normally, but the optimizer receives wrong gradients.
+
+\bug{G1}{Typo in the derivative of the 3D facet normal}
+\begin{facts}
+\item[File] \code{GEN/src/PDV/cl_GEN_Intersection_Node_Surface_Mesh.cpp}
+\item[Status] Committed, \texttt{7d4b985d7}
+\item[Test] Finite-difference check for a tilted facet in \code{ut_GEN_Intersection_Surface_Mesh.cpp}.
+  Fails before, passes after.
+\end{facts}
+
+\problem In the derivative of the normal's length with respect to the third vertex, one row index was
+wrong, so a $y$ coordinate was combined with a $z$ coordinate:
+\begin{lstlisting}
+-tNormal( 1 ) * ( tVertexCoordinates( 1, 0 ) - tVertexCoordinates( 2, 1 ) )   // y0 - z1
++tNormal( 1 ) * ( tVertexCoordinates( 2, 0 ) - tVertexCoordinates( 2, 1 ) )   // z0 - z1
+\end{lstlisting}
+The error vanishes if the normal has no $y$ component or if $y_0=z_0$, so simple geometries hide it. For
+one general triangle the values are:
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Finite difference & $-0.21820$\\
+Old formula & $-0.17097$\\
+Corrected formula & $-0.21820$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\fix Correct the index. This affects every 3D surface mesh with design variables, with or without
+smoothing.
+
+\bug{G2}{Smoothing: user scaling applied twice}
+\begin{facts}
+\item[Status] Committed, \texttt{7d4b985d7}
+\item[Test] ``Surface Mesh Regularization - Scaling is applied once''. Fails before, passes after.
+\end{facts}
+
+\problem The built-in smoothing functions multiply the displacement by the user's scaling factor $f$.
+\code{regularize()} then multiplied by $f$ again. With isotropic smoothing, the vertices thus moved with
+$f^2$, while the sensitivities used $f$. Factors of 0 and 1 hide this, because then $f^2=f$.
+
+\fix The factor is applied in one place, inside the smoothing functions, because their sensitivities
+already include it there.
+
+\textbf{Note:} user-defined smoothing functions receive the scaling function as an argument and must now
+apply it themselves. No input file in the repository uses such a function, but other input files that do
+must be updated.
+
+\bug{G3}{Smoothing: sensitivities overwritten while still needed}
+\begin{facts}
+\item[Status] Committed, \texttt{7d4b985d7}
+\item[Test] ``Surface Mesh Regularization - Sensitivities'' (finite differences). Fails before, passes
+  after.
+\end{facts}
+
+\problem In smoothing step $k$, all vertices move at once, based on their old positions. With
+$\bm S_i=\partial\vx_i/\partial\text{ADV}$, the sensitivities must do the same:
+\begin{equation*}
+\bm S_i^{k+1}=\sum_j\frac{\partial\vx_i^{k+1}}{\partial\vx_j^{k}}\,\bm S_j^{k}.
+\end{equation*}
+The code stored $\bm S_i^{k+1}$ directly in the array from which the next vertex reads its
+$\bm S_j^{k}$. Later vertices thus used a mix of old and new values. This happens from the second
+smoothing step on, so one step looked correct.
+
+\fix Collect the new values separately and replace the old ones after the loop.
+\begin{lstlisting}
+-mRegularizationSensitivities( iV ) = std::make_pair( tKeys, tVertexSensitivity );
++tNewSensitivities( iV ) = std::make_pair( tADVIds, tVertexSensitivity );
++// after the loop over all vertices:
++mRegularizationSensitivities = std::move( tNewSensitivities );
+\end{lstlisting}
+
+\bug{G4}{Smoothing: derivatives evaluated after the vertices moved}
+\begin{facts}
+\item[Status] Committed, \texttt{7d4b985d7}
+\item[Test] ``Surface Mesh Regularization - Sensitivities'', with a user-defined function that is
+  quadratic in the coordinates. Fails before, passes after.
+\end{facts}
+
+\problem $\partial\vx^{k+1}/\partial\vx^{k}$ must be evaluated at $\vx^{k}$. In the first step, the code
+moved the vertices first and then evaluated the derivative at $\vx^{k+1}$. The built-in isotropic and
+Taubin smoothing are linear in the coordinates, so their derivatives do not depend on the position.
+Only nonlinear user-defined functions show the error.
+
+\fix Update the sensitivities first, then move the vertices. The first step had its own copy of the code,
+which is how the order came to differ. Both copies are now one loop and one function,
+\code{update_regularization_sensitivities}.
+
+\bug{G5}{Smoothing: crash without design variables}
+\begin{facts}
+\item[Status] Committed, \texttt{7d4b985d7}
+\item[Test] ``Surface Mesh Regularization - Without ADVs''. Fails before, passes after.
+\end{facts}
+
+\problem The smoothing sensitivities are only computed if the geometry depends on design variables
+(ADVs). The functions that return them only checked if smoothing was active, and then read from a list
+that was never filled.
+
+\fix Both conditions are now combined in \code{has_regularization_sensitivities()}, which all three
+access functions use.
+
+\bug{G6}{Smoothing accumulates over design iterations}
+\begin{facts}
+\item[Status] Committed, \texttt{7d4b985d7}
+\item[Test] ``Surface Mesh Regularization - Without ADVs'', which updates the design repeatedly. Fails
+  before, passes after.
+\end{facts}
+
+\problem A new design sets the displacement of every vertex that depends on design variables. The other
+vertices were skipped and kept their previous displacement, which already included smoothing. Each
+design iteration smoothed them further, so the shape depended on the number of iterations and not only
+on the design.
+
+\fix With smoothing active, these vertices are reset to their original position before smoothing.
+
+\bug{G7}{Loosened intersection tolerance}
+\begin{facts}
+\item[Status] Committed, \texttt{7d4b985d7}
+\item[Test] An edge that misses the surface, in \code{ut_GEN_Intersection_Surface_Mesh.cpp}. Fails before,
+  passes after.
+\end{facts}
+
+\problem If an expected intersection is not found, the search repeats with a tolerance that is ten times
+larger. The limit was only checked by \code{MORIS_ASSERT}, which does nothing in release builds, so
+the search was not stopped there. If the assertion was triggered, the loosened tolerance stayed in the
+object and affected later searches.
+
+\fix At the limit, restore the original tolerance and then raise \code{MORIS_ERROR}, which is active in
+all builds.
+
+\bug{G8}{Remeshing no longer matches fields by name}
+\begin{facts}
+\item[File] \code{GEN/src/cl_GEN_Geometry_Engine.cpp}
+\item[Status] Committed, \texttt{7d4b985d7}
+\item[Test] ``Discretization matches remapped fields by name''. Fails before, passes after.
+\end{facts}
+
+\problem After remeshing, each geometry should use the remapped field with its own name, or its original
+definition if there is none. The branch removed the name comparison. Every geometry was then marked as
+having a remapped field as soon as there was \emph{any}. Level sets without a matching field were
+silently not discretized, and surface meshes stopped with an error. The work was also repeated for each
+field of a geometry.
+
+\fix Restore the comparison, and discretize each geometry once.
+\begin{lstlisting}
+ for ( const auto& iMTKField : aFields )
+ {
++    if ( mGeometries( iGeometryIndex )->get_name() == iMTKField->get_label() )
++    {
+         mGeometries( iGeometryIndex )->discretize( iMTKField, aMeshPair, tNewOwnedADVs );
+         tUseMTKField = true;
++        break;
++    }
+ }
+\end{lstlisting}
+
+\bug{G9}{Level set dependency update reads invalid entries}
+\begin{facts}
+\item[File] \code{GEN/src/ADV/cl_GEN_Level_Set_Geometry.cpp}
+\item[Status] Committed, \texttt{7d4b985d7}. Older than the branch.
+\item[Test] ``Level set updates its field dependencies''. Fails before, passes after.
+\end{facts}
+
+\problem The list of fields was created with $n$ empty pointers, and the real fields were appended after
+them. The loop ran up to the size of this same list, which grows during the loop, so it read past the
+end of the list of designs.
+\begin{lstlisting}
+-Vector< std::shared_ptr< Field > > tUpdatedFields( aAllUpdatedDesigns.size() );
+-for ( uint i = 0; i < tUpdatedFields.size(); i++ )
++Vector< std::shared_ptr< Field > > tUpdatedFields;
++for ( uint i = 0; i < aAllUpdatedDesigns.size(); i++ )
+ {
+     tUpdatedFields.append( aAllUpdatedDesigns( i )->get_fields() );
+ }
+\end{lstlisting}
+
+\fix Start with an empty list and loop over the designs.
+
+\bug{G10}{Undecidable element phase guessed}
+\begin{facts}
+\item[File] \code{GEN/src/cl_GEN_Geometry_Engine.cpp}
+\item[Status] Committed, \texttt{7d4b985d7}
+\item[Test] ``Element phase on an unresolved interface''. Fails before, passes after.
+\end{facts}
+
+\problem If all vertices of a cell are on the interface, the geometry is asked about the centroid. The
+branch handled the answers negative, positive and undefined, but not \emph{interface}. In that case no
+branch was taken, the sign bit kept its default, and the cell was silently assigned to the negative
+phase.
+
+\fix Replace \code{else if ( UNDEFINED )} with \code{else}, so that every unresolved case returns
+\code{MORIS_INDEX_MAX} and is reported.
+
+% ======================================================================
+\section{Mesh generation}
+
+\bugref{X1} to \bugref{X4} have a common cause. The branch split the list of intersected cells into
+separate lists for regular subdivision and Delaunay triangulation, but not all code that used the
+original list was updated.
+
+\bug{X1}{\texttt{triangulate\_all} skips uncut cells}
+\begin{facts}
+\item[File] \code{XTK/src/cl_XTK_Integration_Mesh_Generator.cpp}
+\item[Status] Committed, \texttt{f80152236}
+\item[Test] ``XTK triangulates non-intersected cells''. Fails before, passes after.
+\end{facts}
+
+\problem With \code{triangulate_all}, uncut cells were added to the list of all intersected cells, but
+not to the new list that the regular subdivision reads. They were never triangulated.
+
+\fix Mark these cells for regular subdivision by setting \code{tRegular = true}.
+
+\bug{X2}{Post-triangulation decomposes the wrong cells}
+\begin{facts}
+\item[File] \code{XTK/src/cl_XTK_Integration_Mesh_Generator.cpp}
+\item[Status] Committed, \texttt{f80152236}
+\item[Test] ``XTK triangulates non-intersected cells''. Fails before, passes after.
+\end{facts}
+
+\problem To triangulate uncut cells after the cut cells, the code temporarily replaces the list of
+intersected cells with the uncut ones. It only replaced the old list. The subdivision reads the new
+list, which still held the cut cells, so those were subdivided a second time and the uncut cells were
+not.
+
+\fix Replace all three lists for this step (the Delaunay list is emptied), and restore all three
+afterwards. Post-triangulation together with Delaunay cells is untested, because it needs GEOMPACK.
+
+\bug{X3}{Cells with surface points treated as uncut}
+\begin{facts}
+\item[File] \code{XTK/src/cl_XTK_Integration_Mesh_Generator.cpp}
+\item[Status] Committed, \texttt{f80152236}
+\item[Test] ``XTK cells with surface points''. Fails before, passes after.
+\end{facts}
+
+\problem A surface mesh vertex can lie inside a cell whose edges are not cut. The search for intersected
+cells recognized this, but the search for uncut cells only looked at the edges. Such a cell was in both
+lists and would be decomposed twice.
+
+\fix The search for uncut cells now also checks \code{has_surface_points}.
+
+\bug{X4}{Delaunay cells missing from the list of decomposed cells}
+\begin{facts}
+\item[Files] \code{XTK/src/cl_XTK_Elevate_Order_Interface.cpp}, \code{cl_XTK_Octree_Interface.cpp}
+\item[Status] Committed, \texttt{f80152236}
+\item[Test] ``XTK decomposition algorithms return all intersected cells''. Fails before, passes after.
+\end{facts}
+
+\problem Raising the element order and the octree refinement work on every decomposed cell, but
+\code{get_decomposed_cell_indices} returned only those from regular subdivision.
+
+\fix Return \code{mAllIntersectedBgCellInds}.
+
+\bug{X5}{Delaunay request silently ignored without GEOMPACK}
+\begin{facts}
+\item[File] \code{XTK/src/cl_XTK_Integration_Mesh_Generator.cpp}
+\item[Status] Committed, \texttt{f80152236}
+\item[Test] ``XTK cells with surface points''. Fails before, passes after.
+\end{facts}
+
+\problem The Delaunay triangulation needs the GEOMPACK library. In a build without it, cells that
+requested it were taken off the regular list and then not decomposed at all, without any message.
+
+\fix Stop with an error that names the geometry and the missing build option,
+\code{MORIS_HAVE_GEOMPACK}.
+
+\bug{X6}{Large work arrays on the stack}
+\begin{facts}
+\item[File] \code{XTK/src/cl_XTK_Delaunay_Subdivision_Interface.cpp}
+\item[Status] Committed, \texttt{f80152236}. \textbf{Not tested}: only the syntax was checked, because no available build has
+  GEOMPACK. Please run this with a GEOMPACK build.
+\end{facts}
+
+\problem Work arrays were allocated with \code{alloca}. This memory is on the stack and is only released
+when the function returns, not at the end of a loop pass. In 3D, a new array was allocated for every
+cell, so a large mesh can overflow the stack.
+
+\fix Use \code{Vector< uint >}, which is on the heap and is released automatically.
+
+\bug{X7}{3D periodic search writes to an empty vector}
+\begin{facts}
+\item[File] \code{MIG/src/cl_MIG_Periodic_3D.cpp}
+\item[Status] Committed, \texttt{f29e04398}
+\item[Test] ``MIG periodic search identifies cluster pairs''. Fails before, passes after.
+\end{facts}
+
+\problem The identifiers of intersected facet pairs were changed from a \code{Matrix} to a
+\code{Vector}. For the matrix, \code{set_size} created the entries. Its replacement, \code{reserve},
+only sets memory aside, and the vector still has size zero. Writing to entry \code{iCounter} is then
+out of bounds: a debug build stops, and a release build corrupts memory. The final call also changed
+its meaning:
+\begin{lstlisting}
+ aIntersectedAreasIdentifier.reserve( tMaxSize );
+-aIntersectedAreasIdentifier( iCounter ) = ...;     // the vector is still empty
+-aIntersectedAreasIdentifier.resize( iCounter, 1 ); // Vector: fill new entries with the VALUE 1
++aIntersectedAreasIdentifier.push_back( ... );
++aIntersectedAreasIdentifier.shrink_to_fit();
+\end{lstlisting}
+For a matrix, \code{resize( n, 1 )} means $n$ rows and one column. For a vector, it means $n$ entries
+with new ones set to 1, so every identifier became 1.
+
+\fix Use \code{push_back}, which needs no counter.
+
+% ======================================================================
+\section{Signed distance fields}
+
+\bug{S1}{Rotate, scale and shift lost; distance facets not updated}
+\begin{facts}
+\item[Files] \code{GEN/SDF/src/cl_SDF_Object.cpp} and \code{.hpp}
+\item[Status] Committed, \texttt{1af153288}
+\item[Test] ``SDF object transforms its raycast and distance geometry''. No run on the old code is
+  recorded.
+\end{facts}
+
+\problem When \code{sdf::Object} was changed to use the MTK surface mesh, its functions \code{rotate},
+\code{scale} and \code{shift} were dropped. In addition, the object holds its geometry twice: the MTK
+surface mesh for ray casting, and its own facets for distances. Moving the object only updated the
+first, so the sign and the distance could refer to different shapes.
+
+\fix The three functions are back. The object overrides \code{set_all_displacements}, and all
+transformations and the reset go through it, so both copies are always updated together.
+
+\bug{S2}{Standalone SDF program aborts}
+\begin{facts}
+\item[File] \code{GEN/SDF/src/main.cpp}
+\item[Status] Committed, \texttt{954967252}
+\item[Test] No automated test.
+\end{facts}
+
+\problem Every surface mesh now builds an ArborX search tree on construction, which requires Kokkos to be
+initialized. The standalone SDF program never did this and aborted.
+
+\fix Create a \code{Kokkos::ScopeGuard} before the first surface mesh. It must also outlive the last one,
+because the search tree uses Kokkos memory. The MTK, GEN and SDF test programs do the same.
+
+% ======================================================================
+\section{What to watch for next time}
+\label{sec:lessons}
+
+\begin{enumerate}[itemsep=4pt]
+\item \textbf{Test with general shapes.} Rotate and shear the cell, tilt the facet, and use factors other
+  than 0 and 1. Symmetric test cases hid \bugref{C1}, \bugref{C2}, \bugref{G1} and \bugref{G2}.
+\item \textbf{Check derivatives against finite differences.} Include more than one iteration and at least
+  one nonlinear function. This finds \bugref{G1}, \bugref{G3} and \bugref{G4} immediately. If
+  the two disagree, suspect the analytical derivative first.
+\item \textbf{Make tolerances relative.} Ask what units the number has. A tolerance on a length, area or
+  determinant must scale with the size of the facet (\bugref{C5}, \bugref{C6}, \bugref{R2}).
+\item \textbf{Test the empty case.} No facets on a rank, no hits in a batch, no design variables
+  (\bugref{C8}, \bugref{R4}, \bugref{G5}).
+\item \textbf{When you replace a data structure, find all its users.} This applies to splitting a list
+  (\bugref{X1} to \bugref{X4}) and to changing a type. \code{Vector} and \code{Matrix} have functions with
+  the same names but different meanings (\bugref{X7}).
+\item \textbf{Do not read and write the same array} if the update is supposed to be simultaneous
+  (\bugref{G3}).
+\item \textbf{Write each computation once.} The differences between copies were the bug in \bugref{G2},
+  \bugref{G4} and \bugref{C4}.
+\item \textbf{Fail loudly.} Use \code{MORIS_ERROR} for anything that can happen in a real run;
+  \code{MORIS_ASSERT} disappears in release builds. End \code{if}/\code{else if} chains with an
+  \code{else} (\bugref{G7}, \bugref{G10}, \bugref{X5}).
+\end{enumerate}
+
+\section{Changes in behavior}
+
+Results may differ from earlier runs in these cases:
+\begin{itemize}
+\item contact on meshes that are not aligned with the axes (\bugref{C1}, \bugref{C2});
+\item contact on 3D facets with edges shorter than about 0.03, where Newton may converge differently
+  (\bugref{C6});
+\item optimization with 3D surface meshes, or with surface mesh smoothing (\bugref{G1} to \bugref{G6});
+\item points whose ray passes through a vertex of a 2D surface mesh (\bugref{R3});
+\item \code{triangulate_all} and post-triangulation (\bugref{X1}, \bugref{X2}).
+\end{itemize}
+User-defined smoothing functions now have to apply the scaling themselves (see \bugref{G2}).
+
+\section{Testing}
+
+The full test suite was run on the final code with all fixes: \textbf{137 of 137 tests passed}. This was a debug
+build with Armadillo and ArborX, without GEOMPACK. The GEN, MTK, XTK and SDF unit tests ran on 1, 2 and 4
+ranks.
+
+\textbf{Not tested:} release builds, the Eigen backend, anything that needs GEOMPACK, contact examples in
+parallel, and 3D Seitz or Mlika contact in a complete example.
+
+\section{Questions for the developers}
+
+Two changes on the branch had no explanation. Please check them and let us know:
+\begin{enumerate}
+\item \textbf{Shape sensitivity tolerance.} In \code{Shape_Sensitivity_Bspline/example_test_case.cpp}, the
+  margin was raised by a factor of $10^8$, to \code{1.0e8 * MORIS_REAL_EPS} (about $2\times10^{-8}$). Was
+  this needed because of the finite-difference error, or did it cover one of the bugs above? Is it still
+  needed?
+\item \textbf{Parabolic Indenter reference.} Commit \texttt{77a0d9a96} changed the reference values, by about
+  0.1\% for case~0. Which change in the code caused this, and how was the new value verified?
+\end{enumerate}
+
+A comment in the same shape sensitivity test says that the smoothing sensitivities are correct and that
+the finite differences are discontinuous. \bugref{G2} to \bugref{G4} show that the sensitivities did have
+errors. It would be worth trying to enable that test again.
+
+\end{document}
