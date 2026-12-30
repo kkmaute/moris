@@ -4,6 +4,7 @@
  */
 #include "UT_LINALG_Test_Helpers.hpp"
 #include "fn_all_true.hpp"
+#include "fn_concatenate_vector_of_mats.hpp"
 #include "fn_cond.hpp"
 #include "fn_diag_mat.hpp"
 #include "fn_diag_vec.hpp"
@@ -117,6 +118,31 @@ namespace moris
         const Matrix< DDRMat > tEmpty( 2, 0 );
         check_matrix( Matrix< DDRMat >( join_horiz( tEmpty, tB ) ), tB );
         check_matrix( Matrix< DDRMat >( join_horiz( tB, tEmpty ) ), tB );
+    }
+
+    TEST_CASE( "LINALG vector concatenation skips empty blocks", "[linalgebra],[function_edges],[concatenate_vector_of_mats]" )
+    {
+        // Empty contributions can keep their fixed extent, e.g. a 0 x 3
+        // coordinate block. They must not change the result in any position.
+        const Matrix< DDRMat > tA = { { 1.0, 2.0, 3.0 }, { 4.0, 5.0, 6.0 } };
+        const Matrix< DDRMat > tB = { { 7.0, 8.0, 9.0 } };
+        const Matrix< DDRMat > tDefaultEmpty;
+
+        const Matrix< DDRMat > tNoRows( 0, 3 );
+        const Matrix< DDRMat > tRowsReference = { { 1.0, 2.0, 3.0 }, { 4.0, 5.0, 6.0 }, { 7.0, 8.0, 9.0 } };
+        check_matrix( concatenate_vector_of_mats( Vector< Matrix< DDRMat > >{ tNoRows, tA, tB }, 1 ), tRowsReference );
+        check_matrix( concatenate_vector_of_mats( Vector< Matrix< DDRMat > >{ tA, tNoRows, tB }, 1 ), tRowsReference );
+        check_matrix( concatenate_vector_of_mats( Vector< Matrix< DDRMat > >{ tA, tB, tNoRows, tDefaultEmpty }, 1 ), tRowsReference );
+
+        const Matrix< DDRMat > tATrans = trans( tA );
+        const Matrix< DDRMat > tBTrans = trans( tB );
+        const Matrix< DDRMat > tNoCols( 3, 0 );
+        const Matrix< DDRMat > tColsReference = trans( tRowsReference );
+        check_matrix( concatenate_vector_of_mats( Vector< Matrix< DDRMat > >{ tNoCols, tATrans, tBTrans }, 0 ), tColsReference );
+        check_matrix( concatenate_vector_of_mats( Vector< Matrix< DDRMat > >{ tATrans, tNoCols, tBTrans }, 0 ), tColsReference );
+        check_matrix( concatenate_vector_of_mats( Vector< Matrix< DDRMat > >{ tDefaultEmpty, tATrans, tBTrans, tNoCols }, 0 ), tColsReference );
+
+        CHECK( concatenate_vector_of_mats( Vector< Matrix< DDRMat > >{ tNoRows, tNoRows }, 1 ).numel() == 0 );
     }
 
     TEST_CASE( "LINALG sorting indices form ordered permutations with duplicates", "[linalgebra],[function_edges]" )

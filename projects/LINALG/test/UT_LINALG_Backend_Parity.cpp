@@ -161,7 +161,12 @@ namespace moris
         tBorrowed = tBorrowed + tOther;
         CHECK( tBorrowed.data() == tStorage );
         CHECK( tStorage[ 2 ] == 10.0 );
+        // The size restriction holds in all build types and keeps the binding.
         CHECK_THROWS( tBorrowed.set_size( 3, 2 ) );
+        CHECK_THROWS( tBorrowed.set_size( 3, 2, 0.0 ) );
+        CHECK_THROWS( tBorrowed.resize( 3, 2 ) );
+        CHECK_THROWS( tBorrowed.reshape( 3, 2 ) );
+        CHECK( tBorrowed.data() == tStorage );
         Matrix< DDRMat > tCopy = tBorrowed;
         tCopy( 0, 0 )          = -5.0;
         CHECK( tStorage[ 0 ] == 2.0 );

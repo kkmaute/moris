@@ -25,6 +25,9 @@
     "fn_comp_abs.cpp",
     "UT_LINALG_Complex_Functions.cpp"
   ],
+  "fn_concatenate_vector_of_mats.hpp": [
+    "UT_LINALG_Function_Edges.cpp"
+  ],
   "fn_cond.hpp": [
     "fn_cond.cpp",
     "UT_LINALG_Function_Edges.cpp"

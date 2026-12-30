@@ -232,6 +232,20 @@ namespace moris
 
         // -----------------------------------------------------------------
 
+        // Strictly borrowed storage must keep its number of elements. Enforce this
+        // here in all build types, as the Eigen wrapper does; without Armadillo's
+        // conformance checks, a resize would silently detach the external storage.
+        void
+        check_borrowed_size(
+                const size_t& aNumRows,
+                const size_t& aNumCols ) const
+        {
+            MORIS_ERROR( mMatrix.mem_state != 2 || aNumRows * aNumCols == mMatrix.n_elem,
+                    "Matrix - strict borrowed storage cannot change its number of elements." );
+        }
+
+        // -----------------------------------------------------------------
+
         void
         resize(
                 const size_t& aNumRows,
@@ -246,6 +260,7 @@ namespace moris
             MORIS_CHECK_MEMORY( aNumRows * aNumCols != this->numel() ? mNumResizeCalls++ != MORIS_MATRIX_RESIZE_CALL_LIMIT : true,
                     "Matrix::resize: number of resize calls exceeds limit.\n" );
 
+            this->check_borrowed_size( aNumRows, aNumCols );
             mMatrix.resize( aNumRows, aNumCols );
         }
 
@@ -260,6 +275,7 @@ namespace moris
                     "Matrix::Matrix: Maximum allowable size exceeded: %f MB.\n",
                     sizeof( Type ) * aNumRows * aNumCols / 1e6 );
 
+            this->check_borrowed_size( aNumRows, aNumCols );
             mMatrix.set_size( aNumRows, aNumCols );
 
             this->fill_with_NANs();
@@ -277,6 +293,7 @@ namespace moris
                     "Matrix::Matrix: Maximum allowable size exceeded: %f MB.\n",
                     sizeof( Type ) * aNumRows * aNumCols / 1e6 );
 
+            this->check_borrowed_size( aNumRows, aNumCols );
             mMatrix.set_size( aNumRows, aNumCols );
 
             mMatrix.fill( aFillValue );
@@ -289,6 +306,7 @@ namespace moris
                 const size_t& aNumRows,
                 const size_t& aNumCols )
         {
+            this->check_borrowed_size( aNumRows, aNumCols );
             mMatrix.reshape( aNumRows, aNumCols );
         }
 

@@ -47,7 +47,10 @@ if(MORIS_USE_ARMA)
     list(APPEND MORIS_DEFINITIONS "-DMORIS_USE_ARMA")
 
     if(NOT MORIS_HAVE_DEBUG)
-        list(APPEND MORIS_DEFINITIONS "-DARMA_NO_DEBUG")
+        # Older Armadillo versions disable bounds and size checks with
+        # ARMA_NO_DEBUG. Newer versions, including 14.4, keep them enabled unless
+        # ARMA_DONT_CHECK_CONFORMANCE is defined.
+        list(APPEND MORIS_DEFINITIONS "-DARMA_NO_DEBUG" "-DARMA_DONT_CHECK_CONFORMANCE")
     endif()
 
 endif()

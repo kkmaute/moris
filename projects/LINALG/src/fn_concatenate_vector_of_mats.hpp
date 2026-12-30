@@ -70,7 +70,8 @@ namespace moris
 
             for ( moris::uint i = 0; i < aMat.size(); i++ )
             {
-                if ( aMat( i ).n_rows() == 0 )
+                // skip any empty block, including one that has only its fixed extent
+                if ( aMat( i ).numel() == 0 )
                 {
                     continue;
                 }
@@ -86,7 +87,8 @@ namespace moris
             tConcatenatedMat.resize( tTotalSize / tFixedDimSize, tFixedDimSize );
             for ( moris::uint i = 0; i < aMat.size(); i++ )
             {
-                if ( aMat( i ).n_cols() == 0 )
+                // skip any empty block, including one that has only its fixed extent
+                if ( aMat( i ).numel() == 0 )
                 {
                     continue;
                 }

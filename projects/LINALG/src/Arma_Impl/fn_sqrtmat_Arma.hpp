@@ -11,6 +11,9 @@
 #ifndef PROJECTS_LINALG_SRC_ARMA_IMPL_FN_SQRTMAT_ARMA_HPP_
 #define PROJECTS_LINALG_SRC_ARMA_IMPL_FN_SQRTMAT_ARMA_HPP_
 
+#include <algorithm>
+#include <complex>
+
 #include "cl_Matrix.hpp"
 
 namespace moris
@@ -28,12 +31,24 @@ namespace moris
     ET
     sqrtmat( ET const & aA )
     {
-        // check that sqrt of matrix is real
-        MORIS_ASSERT( arma::norm( arma::imag( arma::sqrtmat( aA ) ) ) < 1e-12 * arma::norm( aA ),
-                "square root of matrix is not real because it has negative eigen values; this case is not implemented\n" );
+        using Real = typename ET::pod_type;
 
-        return (ET)arma::real( arma::sqrtmat( aA ) );
+        // compute the root once; it is complex if A has negative eigenvalues
+        const arma::Mat< std::complex< Real > > tSqrt = arma::sqrtmat( aA );
+
+        // Reject complex roots in all build types. Use the larger norm of A and
+        // its root as scale, and include equality such that a zero matrix passes.
+        const arma::Mat< Real > tImag  = arma::imag( tSqrt );
+        const Real              tScale = std::max( arma::norm( aA, "fro" ), arma::norm( tSqrt, "fro" ) );
+
+        MORIS_ERROR( arma::norm( tImag, "fro" ) <= 1e-12 * tScale,
+                "sqrtmat: square root is not real because the matrix has negative eigenvalues; this case is not implemented." );
+
+        return arma::real( tSqrt );
     }
+
+    //------------------------------------------------------------------------------
+
     /**
      * @brief Computes the square root of a matrix such that A = X*X.
      *
@@ -49,11 +64,7 @@ namespace moris
             ET const & aA,
             ET&        aX )
     {
-        // check that sqrt of matrix is real
-        MORIS_ASSERT( arma::norm( arma::imag( arma::sqrtmat( aA ) ) ) < 1e-12 * arma::norm( aA ),
-                "square root of matrix is not real because it has negative eigen values; this case is not implemented\n" );
-
-        aX = arma::real( arma::sqrtmat( aA ) );
+        aX = moris::sqrtmat( aA );
     }
 
     //------------------------------------------------------------------------------
