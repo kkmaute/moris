@@ -927,11 +927,11 @@ namespace moris::fem
                 const Vector< Vector< gen::PDV_Type > > &tDvTypes =
                         mPhaseInfo( tPhaseIndex ).get_dv_type_list();
 
-                // set leader dof dependencies
-                mIQIs( iIQI )->set_dof_type_list( tDofTypes );
+                // set dof dependencies for the current side
+                mIQIs( iIQI )->set_dof_type_list( tDofTypes, tIsLeader );
 
-                // set leader dv dependencies
-                mIQIs( iIQI )->set_dv_type_list( tDvTypes );
+                // set dv dependencies for the current side
+                mIQIs( iIQI )->set_dv_type_list( tDvTypes, tIsLeader );
 
                 // set leader properties
                 Vector< Vector< std::string > > tPropertyNamesPair;
