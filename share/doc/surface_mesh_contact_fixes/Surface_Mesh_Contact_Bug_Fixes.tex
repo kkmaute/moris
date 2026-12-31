@@ -964,12 +964,12 @@ and without link-time optimization.
 \item \textbf{Release build, without GEOMPACK:} the full test suite, \textbf{190 of 190 tests passed}.
 \item \textbf{Debug build, with GEOMPACK:} the XTK and GEN unit tests on 1, 2 and 4 ranks, and the shape
   sensitivity example on 1 rank, with 21 configurations in 2D and 17 in 3D. All passed.
+  The example now has a load, so it checks the sensitivities of the strain energy as well as those of the volume.
 \end{itemize}
 
 \textbf{Not tested:} the Eigen backend, a release build with GEOMPACK, contact sensitivities in parallel (not
 supported), 3D Seitz or Mlika contact in a complete example, contact on more than 4 ranks, and the gradient of
-image fields (\bugref{G11}). The shape sensitivity example has no load, so it checks the sensitivities of the
-volume, but not those of the strain energy.
+image fields (\bugref{G11}).
 
 \section{Earlier questions}
 
