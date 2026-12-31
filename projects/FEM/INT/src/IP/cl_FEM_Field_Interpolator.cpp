@@ -27,6 +27,7 @@
 #include "cl_MTK_Enums.hpp"                 //MTK/src
 
 #include <iostream>
+#include <type_traits>
 
 namespace moris::fem
 {
@@ -476,20 +477,48 @@ namespace moris::fem
         // evaluate the space Jacobian from the geometry interpolator
         const Matrix< DDRMat >& tInvJGeot = mGeometryInterpolator->inverse_space_jacobian();
 
-        // compute first derivative of the space shape function wrt x
-        auto tdNSpacedX = tInvJGeot * tdNSpacedXi;
+        MORIS_ASSERT( tInvJGeot.n_rows() == mNSpaceDim && tInvJGeot.n_cols() == mNSpaceDim && tdNSpacedXi.n_rows() == mNSpaceDim,
+                "Field_Interpolator::eval_d1Ndx1 - space and parametric dimensions differ." );
 
         // evaluate NTime for the time interpolation
         Matrix< DDRMat > tNTime;
         mTimeInterpolation->eval_N( mTau, tNTime );
 
-        // build the space time dNFielddXi row by row
-        for ( moris::uint Ik = 0; Ik < mNTimeBases; Ik++ )
+        // Compute dN/dx = J^-1 * dN/dxi * NTime. The number of dimensions is a compile-time constant, such
+        // that the compiler can unroll the inner loops; this is faster than a general matrix product.
+        auto tEvaluate = [ & ]( auto aNumDims ) {
+            constexpr uint tNumDims = decltype( aNumDims )::value;
+
+            for ( uint iTime = 0; iTime < mNTimeBases; iTime++ )
+            {
+                for ( uint iSpace = 0; iSpace < mNSpaceBases; iSpace++ )
+                {
+                    for ( uint iDim = 0; iDim < tNumDims; iDim++ )
+                    {
+                        real tValue = 0.0;
+                        for ( uint iParam = 0; iParam < tNumDims; iParam++ )
+                        {
+                            tValue += tInvJGeot( iDim, iParam ) * tdNSpacedXi( iParam, iSpace );
+                        }
+                        mdNdx( iDim, iTime * mNSpaceBases + iSpace ) = tValue * tNTime( iTime );
+                    }
+                }
+            }
+        };
+
+        switch ( mNSpaceDim )
         {
-            mdNdx(
-                    { 0, mNSpaceDim - 1 },
-                    { Ik * mNSpaceBases, ( Ik + 1 ) * mNSpaceBases - 1 } ) =
-                    tdNSpacedX * tNTime( Ik );
+            case 1:
+                tEvaluate( std::integral_constant< uint, 1 >() );
+                break;
+            case 2:
+                tEvaluate( std::integral_constant< uint, 2 >() );
+                break;
+            case 3:
+                tEvaluate( std::integral_constant< uint, 3 >() );
+                break;
+            default:
+                MORIS_ERROR( false, "Field_Interpolator::eval_d1Ndx1 - only implemented for 1, 2, and 3 dimensions." );
         }
     }
 

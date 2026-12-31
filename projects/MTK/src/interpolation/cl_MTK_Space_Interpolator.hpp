@@ -67,6 +67,9 @@ namespace moris::mtk
         // boolean true if side interpolation
         bool mSpaceSideset = false;
 
+        // true if the space Jacobian is the same at all points of the cell
+        bool mConstantSpaceJacobian = false;
+
         // flag for evaluation
         bool mValxEval = true;
 
@@ -212,6 +215,13 @@ namespace moris::mtk
          * local xi, tau coordinates are changed
          */
         void reset_eval_flags_coordinates();
+
+        //------------------------------------------------------------------------------
+        /**
+         * reset evaluation flags when only the evaluation point is changed; keeps the
+         * space Jacobian, its inverse, and its determinant if they are constant
+         */
+        void reset_eval_flags_evaluation_point();
 
         //------------------------------------------------------------------------------
         /**
@@ -687,6 +697,12 @@ namespace moris::mtk
          * sets the function pointers for 2D and 3D. Called during construction.
          */
         void set_function_pointers();
+
+        //------------------------------------------------------------------------------
+        /**
+         * check whether the space Jacobian is the same at all points of the cell
+         */
+        bool has_constant_space_jacobian() const;
 
         //------------------------------------------------------------------------------
         /**

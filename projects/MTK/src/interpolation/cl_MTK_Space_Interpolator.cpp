@@ -59,6 +59,9 @@ namespace moris::mtk
 
         // set pointers for second derivative depending on space and time dimensions
         this->set_function_pointers();
+
+        // check whether the space Jacobian depends on the evaluation point
+        mConstantSpaceJacobian = this->has_constant_space_jacobian();
     }
 
     //------------------------------------------------------------------------------
@@ -95,6 +98,9 @@ namespace moris::mtk
 
         // set pointers for second derivative depending on space and time dimensions
         this->set_function_pointers();
+
+        // check whether the space Jacobian depends on the evaluation point
+        mConstantSpaceJacobian = this->has_constant_space_jacobian();
     }
 
     //------------------------------------------------------------------------------
@@ -111,6 +117,7 @@ namespace moris::mtk
             , mIPMappingGeometryType( aOther.mIPMappingGeometryType )
             , mIPMappingNumSpaceParamDim( aOther.mIPMappingNumSpaceParamDim )
             , mSpaceSideset( aOther.mSpaceSideset )
+            , mConstantSpaceJacobian( aOther.mConstantSpaceJacobian )
             , mValxEval( aOther.mValxEval )
             , mNXiEval( aOther.mNXiEval )
             , mdNdXiEval( aOther.mdNdXiEval )
@@ -205,6 +212,59 @@ namespace moris::mtk
     //------------------------------------------------------------------------------
 
     void
+    Space_Interpolator::reset_eval_flags_evaluation_point()
+    {
+        // store the flags of the quantities that may not depend on the evaluation point
+        const bool tSpaceDetJEval   = mSpaceDetJEval;
+        const bool tSpaceJacEval    = mSpaceJacEval;
+        const bool tInvSpaceJacEval = mInvSpaceJacEval;
+
+        this->reset_eval_flags();
+
+        // values that have been computed for this cell remain valid
+        if ( mConstantSpaceJacobian )
+        {
+            mSpaceDetJEval   = tSpaceDetJEval;
+            mSpaceJacEval    = tSpaceJacEval;
+            mInvSpaceJacEval = tInvSpaceJacEval;
+        }
+    }
+
+    //------------------------------------------------------------------------------
+
+    bool
+    Space_Interpolator::has_constant_space_jacobian() const
+    {
+        // side sets map between different numbers of dimensions; always evaluate them
+        if ( mSpaceSideset )
+        {
+            return false;
+        }
+
+        switch ( mGeometryType )
+        {
+            // linear simplices are affine
+            case Geometry_Type::LINE:
+                return mNumSpaceBases == 2;
+            case Geometry_Type::TRI:
+                return mNumSpaceBases == 3;
+            case Geometry_Type::TET:
+                return mNumSpaceBases == 4;
+
+            // linear quadrilaterals and hexahedra are affine if they are rectangular
+            case Geometry_Type::QUAD:
+                return mNumSpaceBases == 4 && mInterpolationShape == CellShape::RECTANGULAR;
+            case Geometry_Type::HEX:
+                return mNumSpaceBases == 8 && mInterpolationShape == CellShape::RECTANGULAR;
+
+            default:
+                return false;
+        }
+    }
+
+    //------------------------------------------------------------------------------
+
+    void
     Space_Interpolator::reset_eval_flags_deriv()
     {
         mSpaceJacDerivEval  = true;
@@ -278,8 +338,7 @@ namespace moris::mtk
         }
 
         // reset bool for evaluation
-        this->reset_eval_flags();
-        this->reset_eval_flags_coordinates();
+        this->reset_eval_flags_evaluation_point();
     }
 
     //------------------------------------------------------------------------------
@@ -312,8 +371,7 @@ namespace moris::mtk
         }
 
         // reset bool for evaluation
-        this->reset_eval_flags();
-        this->reset_eval_flags_coordinates();
+        this->reset_eval_flags_evaluation_point();
     }
 
     //------------------------------------------------------------------------------
