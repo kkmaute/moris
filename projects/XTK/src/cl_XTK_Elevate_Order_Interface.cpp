@@ -75,7 +75,7 @@ namespace moris::xtk
     Vector< moris_index >
     Elevate_Order_Interface::get_decomposed_cell_indices()
     {
-        return mMeshGenerationData->mAllIntersectedBgCellInds;
+        return mMeshGenerationData->mAllDecomposedBgCellInds;
     }
 
     // ----------------------------------------------------------------------------------

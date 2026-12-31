@@ -201,23 +201,25 @@ namespace moris::xtk
             std::shared_ptr< Decomposition_Algorithm > tRegSubAlg =
                     create_decomposition_algorithm( this->determine_reg_subdivision_template(), mXTKModel->get_parameter_list() );
 
-            // The subdivision templates read separate lists. Select only the non-intersected
-            // cells for regular subdivision, so that no cell is decomposed twice.
-            const Vector< moris_index > tAllIntersectedBgCells = tGenerationData.mAllIntersectedBgCellInds;
-            const Vector< moris_index > tRegularBgCells        = tGenerationData.mRegularSubdivisionBgCellInds;
-            const Vector< moris_index > tDelaunayBgCells       = tGenerationData.mDelaunayBgCellInds;
-            tGenerationData.mAllIntersectedBgCellInds          = tGenerationData.mAllNonIntersectedBgCellInds;
-            tGenerationData.mRegularSubdivisionBgCellInds      = tGenerationData.mAllNonIntersectedBgCellInds;
+            // Select only the non-intersected cells for regular subdivision, so that no cell is decomposed
+            // twice. Delaunay cells must not request their face nodes again.
+            const Vector< moris_index > tRegularBgCells   = tGenerationData.mRegularSubdivisionBgCellInds;
+            const Vector< moris_index > tDelaunayBgCells  = tGenerationData.mDelaunayBgCellInds;
+            tGenerationData.mRegularSubdivisionBgCellInds = tGenerationData.mAllNonIntersectedBgCellInds;
             tGenerationData.mDelaunayBgCellInds.clear();
 
             // perform the regular subdivision on the non-intersected cells
             Decomposition_Data tDecompositionData;
             tRegSubAlg->perform( &tGenerationData, &tDecompositionData, tCutIntegrationMesh.get(), tBackgroundMesh, this );
 
-            // assign the original cell lists back to Mesh Generation Data
-            tGenerationData.mAllIntersectedBgCellInds     = tAllIntersectedBgCells;
-            tGenerationData.mRegularSubdivisionBgCellInds = tRegularBgCells;
-            tGenerationData.mDelaunayBgCellInds           = tDelaunayBgCells;
+            // the non-intersected cells now belong to the regular and decomposed cells; the order elevation needs them
+            tGenerationData.mRegularSubdivisionBgCellInds.append( tRegularBgCells );
+            tGenerationData.mDelaunayBgCellInds = tDelaunayBgCells;
+            tGenerationData.mAllDecomposedBgCellInds.append( tGenerationData.mAllNonIntersectedBgCellInds );
+
+            // restore the ascending order
+            unique( tGenerationData.mRegularSubdivisionBgCellInds );
+            unique( tGenerationData.mAllDecomposedBgCellInds );
 
             // re-finalize mesh
             tCutIntegrationMesh->finalize_cut_mesh_construction();
@@ -423,14 +425,14 @@ namespace moris::xtk
         bool tFlag = true;
 
         moris_index tReferenceLevel = 0;
-        if ( aMeshGenerationData.mAllIntersectedBgCellInds.size() > 0 )
+        if ( aMeshGenerationData.mAllDecomposedBgCellInds.size() > 0 )
         {
-            tReferenceLevel = aBackgroundMesh->get_mtk_cell( aMeshGenerationData.mAllIntersectedBgCellInds( 0 ) ).get_level();
+            tReferenceLevel = aBackgroundMesh->get_mtk_cell( aMeshGenerationData.mAllDecomposedBgCellInds( 0 ) ).get_level();
         }
 
-        for ( size_t iBgCellIndex = 1; iBgCellIndex < aMeshGenerationData.mAllIntersectedBgCellInds.size(); iBgCellIndex++ )
+        for ( size_t iBgCellIndex = 1; iBgCellIndex < aMeshGenerationData.mAllDecomposedBgCellInds.size(); iBgCellIndex++ )
         {
-            moris_index tLevel = aBackgroundMesh->get_mtk_cell( aMeshGenerationData.mAllIntersectedBgCellInds( iBgCellIndex ) ).get_level();
+            moris_index tLevel = aBackgroundMesh->get_mtk_cell( aMeshGenerationData.mAllDecomposedBgCellInds( iBgCellIndex ) ).get_level();
             if ( tReferenceLevel != tLevel )
             {
                 tFlag = false;
@@ -455,7 +457,7 @@ namespace moris::xtk
         uint tNumCells      = aBackgroundMesh->get_num_elems();
 
         aMeshGenerationData.mIntersectedBackgroundCellIndex.resize( tNumGeometries );
-        aMeshGenerationData.mAllIntersectedBgCellInds.reserve( tNumCells );
+        aMeshGenerationData.mAllDecomposedBgCellInds.reserve( tNumCells );
 
         // Allocate memory for all of the information used in the decomposition algorithms
         aMeshGenerationData.mDelaunayPoints.reserve( tNumCells );
@@ -479,8 +481,8 @@ namespace moris::xtk
         // iterate through all cells
         for ( uint iCell = 0; iCell < tNumCells; iCell++ )
         {
-            bool tDelaunay = false;
-            bool tRegular  = false;
+            bool tDelaunay    = false;
+            bool tIntersected = false;
 
             // Initialize a list of all the surface points for every geometry for this cell
             Vector< Matrix< DDRMat > > tSurfacePoints( tNumGeometries );
@@ -511,44 +513,29 @@ namespace moris::xtk
                     // Store the geometry index for all of these surface points
                     tGeomIndices.append( Vector< moris_index >( tSurfacePoints( iGeom ).n_rows(), iGeom ) );
 
-                    // add background cell to the list for delaunay triangulation
-                    aMeshGenerationData.mDelaunayBgCellInds.push_back( iCell );
-
-                    // add to the number of child meshes for the octree decomposition to use
-                    aMeshGenerationData.mNumChildMeshes++;
-
-                    // add background cell to the list of intersected cells
-                    aMeshGenerationData.mAllIntersectedBgCellInds.push_back( iCell );
-
                     // add background cell to the list for node hierarchy decomposition
                     aMeshGenerationData.mIntersectedBackgroundCellIndex( iGeom ).push_back( iCell );
                 }
                 else if ( mXTKModel->get_geom_engine()->is_intersected( iGeom, tGeometricQuery.get_query_entity_to_vertex_connectivity() ) )
                 {
-                    tRegular = true;
+                    tIntersected = true;
 
                     // add background cell to the list for iGEOM
                     aMeshGenerationData.mIntersectedBackgroundCellIndex( iGeom ).push_back( iCell );
-
-                    // add to the number of child meshes for the octree decomposition to use (?)
-                    aMeshGenerationData.mNumChildMeshes++;
-
-                    // add background cell to the list of intersected cells
-                    aMeshGenerationData.mAllIntersectedBgCellInds.push_back( iCell );
-                }
-                // add to the global list of intersected cells
-                else if ( mXTKModel->triangulate_all() )
-                {
-                    // uncut cells use the regular subdivision template
-                    tRegular = true;
-
-                    aMeshGenerationData.mAllIntersectedBgCellInds.push_back( iCell );
                 }
             }
 
-            if ( tRegular && !tDelaunay )
+            // Select one template for this cell: surface points from any geometry require the Delaunay
+            // triangulation; all other cells use the regular subdivision if they are cut or if requested.
+            if ( tDelaunay )
+            {
+                aMeshGenerationData.mDelaunayBgCellInds.push_back( iCell );
+                aMeshGenerationData.mAllDecomposedBgCellInds.push_back( iCell );
+            }
+            else if ( tIntersected || mXTKModel->triangulate_all() )
             {
                 aMeshGenerationData.mRegularSubdivisionBgCellInds.push_back( iCell );
+                aMeshGenerationData.mAllDecomposedBgCellInds.push_back( iCell );
             }
 
             // add surface points to the list of all surface points
@@ -558,10 +545,7 @@ namespace moris::xtk
 
         // remove the excess space
         shrink_to_fit_all( aMeshGenerationData.mIntersectedBackgroundCellIndex );
-
-        unique( aMeshGenerationData.mAllIntersectedBgCellInds );
-        unique( aMeshGenerationData.mDelaunayBgCellInds );
-        unique( aMeshGenerationData.mRegularSubdivisionBgCellInds );
+        shrink_to_fit_all( aMeshGenerationData.mAllDecomposedBgCellInds );
 
         return true;
     }
@@ -574,52 +558,28 @@ namespace moris::xtk
             Cut_Integration_Mesh*             aCutIntegrationMesh,
             mtk::Mesh*                        aBackgroundMesh )
     {
-        Tracer tTracer( "XTK", "Integration_Mesh_Generator", "Determine intersected background cells", mXTKModel->mVerboseLevel, 1 );
-        uint   tNumGeometries = this->get_geom_engine()->get_number_of_geometries();
+        Tracer tTracer( "XTK", "Integration_Mesh_Generator", "Determine non-intersected background cells", mXTKModel->mVerboseLevel, 1 );
 
         // get number of Lagrange elements
-        uint tNumCells = aBackgroundMesh->get_num_elems();
+        const uint tNumCells = aBackgroundMesh->get_num_elems();
 
-        // initialize memory for the list of non-intersected cells
-        aMeshGenerationData.mAllNonIntersectedBgCellInds.reserve( tNumCells );
+        // mark the cells that have been decomposed, no matter why or by which template
+        Vector< bool > tIsDecomposed( tNumCells, false );
+        for ( const moris_index iCell : aMeshGenerationData.mAllDecomposedBgCellInds )
+        {
+            tIsDecomposed( iCell ) = true;
+        }
 
-        // Initialize geometric query
-        Geometric_Query tGeometricQuery;
-
-        // large coord matrix that I want to keep in scope for a long time avoid copying coordinate all the time.
-        tGeometricQuery.set_coordinates_matrix( &aCutIntegrationMesh->mVertexCoordinates );
-
-        tGeometricQuery.set_query_entity_rank( mtk::EntityRank::ELEMENT );
-
-        // iterate through all cells
+        // all other cells remain
+        aMeshGenerationData.mAllNonIntersectedBgCellInds.clear();
+        aMeshGenerationData.mAllNonIntersectedBgCellInds.reserve( tNumCells - aMeshGenerationData.mAllDecomposedBgCellInds.size() );
         for ( uint iCell = 0; iCell < tNumCells; iCell++ )
         {
-            // assume the cell is non-cut
-            bool tCellIsCut = false;
-
-            // setup geometric query with this current cell information
-            tGeometricQuery.set_parent_cell( &aBackgroundMesh->get_mtk_cell( (moris_index)iCell ) );
-            tGeometricQuery.set_query_cell( &aBackgroundMesh->get_mtk_cell( (moris_index)iCell ) );
-
-            // iterate through all geometries for current cell and check if it gets cut by any of the geometries
-            for ( moris::size_t iGeom = 0; iGeom < tNumGeometries; iGeom++ )
-            {
-                // set to true if cell is cut by current or any previous geometry
-                // cells with surface points are decomposed by the Delaunay triangulation, even if no edge is intersected
-                tCellIsCut = tCellIsCut
-                          || mXTKModel->get_geom_engine()->has_surface_points( iGeom, &aBackgroundMesh->get_mtk_cell( (moris_index)iCell ) )
-                          || mXTKModel->get_geom_engine()->is_intersected( iGeom, tGeometricQuery.get_query_entity_to_vertex_connectivity() );
-            }
-
-            // if the cell is not cut by any geometry, store the cell's index
-            if ( !tCellIsCut )
+            if ( not tIsDecomposed( iCell ) )
             {
                 aMeshGenerationData.mAllNonIntersectedBgCellInds.push_back( iCell );
             }
         }
-
-        // remove the excess space
-        shrink_to_fit_all( aMeshGenerationData.mAllIntersectedBgCellInds );
 
         // return success
         return true;
@@ -1111,7 +1071,7 @@ namespace moris::xtk
         tSubphaseIndices.reserve( 10 );
 
         // iterate over cut IP cells and perform local flood-fill
-        for ( auto& iCell : aMeshGenerationData->mAllIntersectedBgCellInds )
+        for ( auto& iCell : aMeshGenerationData->mAllDecomposedBgCellInds )
         {
             // get pointer to IG-Cell-Group to currently treated child mesh
             std::shared_ptr< IG_Cell_Group > tIgCellGroup = aCutIntegrationMesh->get_ig_cell_group( iCell );

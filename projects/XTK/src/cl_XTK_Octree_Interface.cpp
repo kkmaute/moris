@@ -344,7 +344,7 @@ namespace moris::xtk
     Vector< moris_index >
     Octree_Interface::get_decomposed_cell_indices()
     {
-        return mIgMeshGenData->mAllIntersectedBgCellInds;
+        return mIgMeshGenData->mAllDecomposedBgCellInds;
     }
 
     // ----------------------------------------------------------------------------------
@@ -373,7 +373,7 @@ namespace moris::xtk
         mDifference.reserve( tNumChildMeshes );
 
         // iterate through cells
-        for ( auto &iCell : aMeshGenerationData->mAllIntersectedBgCellInds )
+        for ( auto &iCell : aMeshGenerationData->mAllDecomposedBgCellInds )
         {
             // background cell
             moris::mtk::Cell &tCell = aBackgroundMesh->get_mtk_cell( iCell );
@@ -510,7 +510,7 @@ namespace moris::xtk
 
         // populate new cell data
         moris::moris_index tCurrentCellIndex = 0;
-        for ( moris::moris_index iCM = 0; iCM < aMeshGenerationData->mNumChildMeshes; iCM++ )
+        for ( const moris_index iCM : aMeshGenerationData->mAllDecomposedBgCellInds )
         {
             std::shared_ptr< Child_Mesh_Experimental > tChildMesh = aCutIntegrationMesh->get_child_mesh( iCM );
 

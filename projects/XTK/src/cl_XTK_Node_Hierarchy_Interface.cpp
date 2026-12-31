@@ -53,7 +53,7 @@ namespace moris::xtk
     Vector< moris_index >
     Node_Hierarchy_Interface::get_decomposed_cell_indices()
     {
-        return mMeshGenerationData->mAllIntersectedBgCellInds;
+        return mMeshGenerationData->mAllDecomposedBgCellInds;
     }
 
     // ----------------------------------------------------------------------------------

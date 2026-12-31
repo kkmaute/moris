@@ -9,6 +9,7 @@ set(TEST_SOURCES
     main.cpp
     #xtk/UT_fn_flood_fill.cpp
     xtk/UT_MTK_Cell_Cluster_XTK_Impl.cpp
+    xtk/UT_XTK_Background_Cell_Lists.cpp
     xtk/UT_Snapping.cpp
     xtk/UT_XTK_Child_Mesh_Conform_2D.cpp
     xtk/UT_XTK_Child_Mesh_NH_Permutations.cpp

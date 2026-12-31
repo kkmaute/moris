@@ -40,23 +40,23 @@ namespace moris::xtk
 
     struct Integration_Mesh_Generation_Data
     {
-        // number of child meshes
-        moris_index mNumChildMeshes = 0;
-
         // outer vector: geometry index (if the geometry is inactive the cell is empty)
         // inner vector: active child mesh index by cut mesh index
         Vector< Vector< moris_index > > mIntersectedBackgroundCellIndex;
 
-        // All background cell indices that will be delaunay triangulated (have surface points as defined by GEN geometries)
+        // The regular and the Delaunay list do not overlap, and together they form the list of decomposed cells.
+        // Each list contains the background cell indices in ascending order and without duplicates.
+
+        // background cells that are Delaunay triangulated (have surface points as defined by GEN geometries)
         Vector< moris_index > mDelaunayBgCellInds;
 
-        // All background cells that will use regular subdivision
+        // background cells that use the regular subdivision template (cut cells, or all other cells if all are triangulated)
         Vector< moris_index > mRegularSubdivisionBgCellInds;
 
-        // All intersected background cells (uniques removed from the concatenated version of mIntersectedBackgroundCellIndex)
-        Vector< moris_index > mAllIntersectedBgCellInds;
+        // all background cells that have been decomposed so far, by either template
+        Vector< moris_index > mAllDecomposedBgCellInds;
 
-        // all non-intersected background cells needed to triangulate all BG-cells in post
+        // all background cells that the main decomposition leaves as they are; needed to triangulate them in post
         Vector< moris_index > mAllNonIntersectedBgCellInds;
 
         // // this maps from the background cell index to the child mesh index

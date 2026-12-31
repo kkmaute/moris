@@ -42,7 +42,12 @@ namespace moris::xtk
     Vector< moris_index >
     Regular_Subdivision_Interface::get_decomposed_cell_indices()
     {
-        return mMeshGenerationData->mAllIntersectedBgCellInds;
+        // Regular cells are fully subdivided here. Delaunay cells only get their face nodes, in the same pass, so
+        // that both kinds of cells share the nodes on common faces.
+        Vector< moris_index > tCellIndices = mMeshGenerationData->mRegularSubdivisionBgCellInds;
+        tCellIndices.append( mMeshGenerationData->mDelaunayBgCellInds );
+
+        return tCellIndices;
     }
 
     //--------------------------------------------------------------------------------------------------
