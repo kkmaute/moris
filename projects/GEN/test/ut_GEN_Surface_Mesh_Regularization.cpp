@@ -73,10 +73,16 @@ namespace moris::gen
             CHECK_EQUAL( tNewCoords, tVertexCoordinatesExpected, );
         }
     }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    // Taubin smoothing is an isotropic Laplacian with one pass for each of its two factors
     TEST_CASE( "Surface Mesh Regularization - Taubin", "[gen], [pdv], [regularization], [taubin]," )
     {
         if ( par_size() == 1 )
         {
+            const Regularization_Type tType = GENERATE( Regularization_Type::TAUBIN, Regularization_Type::ISOTROPIC_LAPLACIAN );
+
             // get root from environment
             std::string tMorisRoot = moris::get_base_moris_dir();
 
@@ -85,7 +91,7 @@ namespace moris::gen
             tFieldParameterLists.add_parameter_list( prm::create_surface_mesh_geometry_parameter_list() );
             tFieldParameterLists.set( "file_path", tMorisRoot + "projects/GEN/test/data/triangle_sensitivity_oblique.obj" );
             tFieldParameterLists.set( "intersection_tolerance", 1e-9 );
-            tFieldParameterLists.set( "regularization_type", gen::Regularization_Type::TAUBIN );
+            tFieldParameterLists.set( "regularization_type", tType );
             tFieldParameterLists.set( "regularization_factors", 0.1, -.2 );
             tFieldParameterLists.set( "regularization_iterations", 2 );
 
@@ -115,46 +121,6 @@ namespace moris::gen
             CHECK_EQUAL( tNewCoords, tVertexCoordinatesExpected, );
         }
     }
-    // TEST_CASE( "Surface Mesh Regularization - Isotropic Laplacian Sensitivity", "[gen], [pdv], [regularization], [isotropic laplacian sensitivity]," )
-    // {
-    //     if ( par_size() == 1 )
-    //     {
-    //         // get root from environment
-    //         std::string tMorisRoot = moris::get_base_moris_dir();
-
-    //         // Create parameter list for surface mesh geometry
-    //         Submodule_Parameter_Lists tFieldParameterLists( "GEOMETRIES" );
-    //         tFieldParameterLists.add_parameter_list( prm::create_surface_mesh_geometry_parameter_list() );
-    //         tFieldParameterLists.set( "file_path", tMorisRoot + "projects/GEN/test/data/triangle_sensitivity_oblique.obj" );
-    //         tFieldParameterLists.set( "intersection_tolerance", 1e-9 );
-    //         tFieldParameterLists.set( "regularization_type", gen::Regularization_Type::ISOTROPIC_LAPLACIAN );
-
-    //         // Create surface mesh parameters struct from parameter list
-    //         Surface_Mesh_Parameters tParameters( tFieldParameterLists( 0 ) );
-
-    //         // Dummy mesh
-    //         mtk::Mesh* tMesh = nullptr;
-
-    //         // Other parameters needed to create surface mesh, all dummy
-    //         Vector< ADV >                 tADVs;
-    //         ADV_Manager                   tADVManager;
-    //         Node_Manager                  tNodeManager( tMesh );
-    //         std::shared_ptr< Library_IO > tLibrary = nullptr;
-
-    //         // Create surface mesh geometry
-    //         Surface_Mesh_Geometry tGeom( tParameters, tNodeManager, tADVs, tADVManager, tLibrary );
-
-    //         Matrix< DDRMat > tVertexCoordinatesExpected = { { 0.75, 1.625, 0.75, 1.625 }, { 0.5, 0.5, 0.5, 0.5 } };
-
-    //         // Regularize the surface mesh
-    //         tGeom.regularize();
-
-    //         // Get the regularized vertex coordinates
-    //         Matrix< DDRMat > tNewCoords = tGeom.get_all_vertex_coordinates();
-
-    //         CHECK_EQUAL( tNewCoords, tVertexCoordinatesExpected, );
-    //     }
-    // }
 
     //--------------------------------------------------------------------------------------------------------------
 
@@ -191,23 +157,21 @@ namespace moris::gen
             return tSum / aNeighbors.size();
         }
 
-        // Smoothing that is quadratic in the current coordinates and applies the scaling itself
+        // User-defined smoothing that is quadratic in the current coordinates and needs two factors in the same pass
         Matrix< DDRMat > smooth_quadratic(
                 const Matrix< DDRMat >&                aCoordinates,
                 const Matrix< DDRMat >&                aOriginalCoordinates,
                 const Vector< Vector< moris_index > >& aFacetConnectivity,
                 const Vector< Vector< moris_index > >& aVertexConnectivity,
-                const Vector< real >&                  aFactors,
-                const Discretization_Factor_Function&  aScaling )
+                const Vector< real >&                  aFactors )
         {
             Matrix< DDRMat > tDisplacements( aCoordinates.n_rows(), aCoordinates.n_cols() );
             for ( uint iV = 0; iV < aCoordinates.n_cols(); iV++ )
             {
-                const Vector< real > tScale = aScaling( aOriginalCoordinates.get_column( iV ) );
                 for ( uint iDim = 0; iDim < aCoordinates.n_rows(); iDim++ )
                 {
                     const real tCoordinate     = aCoordinates( iDim, iV );
-                    tDisplacements( iDim, iV ) = aFactors( 0 ) * tScale( iDim ) * tCoordinate * ( average_neighbors( aCoordinates, aVertexConnectivity( iV ), iDim ) - tCoordinate );
+                    tDisplacements( iDim, iV ) = ( aFactors( 0 ) + aFactors( 1 ) * tCoordinate ) * ( average_neighbors( aCoordinates, aVertexConnectivity( iV ), iDim ) - tCoordinate );
                 }
             }
 
@@ -221,23 +185,21 @@ namespace moris::gen
                 const Vector< Vector< moris_index > >& aVertexConnectivity,
                 const Vector< real >&                  aFactors,
                 const uint                             aVertex,
-                const uint                             aDependency,
-                const Discretization_Factor_Function&  aScaling )
+                const uint                             aDependency )
         {
-            const uint           tDims  = aCoordinates.n_rows();
-            const Vector< real > tScale = aScaling( aOriginalCoordinates.get_column( aVertex ) );
-            Matrix< DDRMat >     tSensitivity( tDims, tDims, 0.0 );
+            const uint       tDims = aCoordinates.n_rows();
+            Matrix< DDRMat > tSensitivity( tDims, tDims, 0.0 );
             for ( uint iDim = 0; iDim < tDims; iDim++ )
             {
                 const real tCoordinate = aCoordinates( iDim, aVertex );
-                const real tFactor     = aFactors( 0 ) * tScale( iDim );
+                const real tFactor     = aFactors( 0 ) + aFactors( 1 ) * tCoordinate;
                 if ( aVertex == aDependency )
                 {
-                    tSensitivity( iDim, iDim ) = 1.0 + tFactor * ( average_neighbors( aCoordinates, aVertexConnectivity( aVertex ), iDim ) - 2.0 * tCoordinate );
+                    tSensitivity( iDim, iDim ) = aFactors( 1 ) * ( average_neighbors( aCoordinates, aVertexConnectivity( aVertex ), iDim ) - tCoordinate ) - tFactor;
                 }
                 else
                 {
-                    tSensitivity( iDim, iDim ) = tFactor * tCoordinate / aVertexConnectivity( aVertex ).size();
+                    tSensitivity( iDim, iDim ) = tFactor / aVertexConnectivity( aVertex ).size();
                 }
             }
 
@@ -270,7 +232,8 @@ namespace moris::gen
     {
         if ( par_size() == 1 )
         {
-            const uint tMethod     = GENERATE( 0u, 1u, 2u );
+            // Isotropic with one factor, Taubin, isotropic with three factors, and user-defined
+            const uint tMethod     = GENERATE( 0u, 1u, 2u, 3u );
             const sint tIterations = GENERATE( 1, 2, 4 );
             CAPTURE( tMethod, tIterations );
 
@@ -281,9 +244,11 @@ namespace moris::gen
             Node_Manager                               tNodeManager( tMesh.get() );
             ADV_Manager                                tADVManager;
 
+            const Vector< Vector< real > > tFactors = { { 0.2 }, { 0.2, -0.3 }, { 0.2, -0.1, 0.3 }, { 0.1, 0.2 } };
+
             auto tGeometry = create_smoothed_geometry(
                     tMethod == 1 ? Regularization_Type::TAUBIN : Regularization_Type::ISOTROPIC_LAPLACIAN,
-                    tMethod == 1 ? Vector< real >{ 0.2, -0.3 } : Vector< real >{ 0.2 },
+                    tFactors( tMethod ),
                     tIterations,
                     tADVs,
                     tNodeManager,
@@ -291,10 +256,12 @@ namespace moris::gen
             tGeometry->get_discretization_scaling_user_defined = &scale_vertex;
             tGeometry->get_vertex_adv_dependency_user_defined  = &move_vertex;
             tGeometry->get_dvertex_dadv_user_defined           = &differentiate_vertex;
-            if ( tMethod == 2 )
+            if ( tMethod == 3 )
             {
-                tGeometry->regularize_mesh            = &smooth_quadratic;
-                tGeometry->regularization_sensitivity = &differentiate_quadratic;
+                // Set directly, as there is no library to load the functions from
+                tGeometry->mParameters.mRegularizationType = Regularization_Type::USER_DEFINED;
+                tGeometry->regularize_mesh                 = &smooth_quadratic;
+                tGeometry->regularization_sensitivity      = &differentiate_quadratic;
             }
             tGeometry->reset_nodal_data( tMesh.get() );
 
@@ -346,28 +313,55 @@ namespace moris::gen
 
     //--------------------------------------------------------------------------------------------------------------
 
-    // One smoothing step moves a vertex by scaling * factor * ( average of neighbors - vertex ).
+    // Each pass moves a vertex by scaling * factor * ( average of neighbors - vertex ).
     TEST_CASE( "Surface Mesh Regularization - Scaling is applied once", "[gen], [regularization], [regularization scaling]" )
+    {
+        if ( par_size() == 1 )
+        {
+            const bool           tIsTaubin = GENERATE( false, true );
+            const Vector< real > tFactors  = tIsTaubin ? Vector< real >{ 0.1, -0.2 } : Vector< real >{ 0.1 };
+            CAPTURE( tIsTaubin );
+
+            Node_Manager tNodeManager( nullptr );
+            ADV_Manager  tADVManager;
+            auto         tGeometry = create_smoothed_geometry(
+                    tIsTaubin ? Regularization_Type::TAUBIN : Regularization_Type::ISOTROPIC_LAPLACIAN, tFactors, 1, {}, tNodeManager, tADVManager );
+            tGeometry->get_discretization_scaling_user_defined = &scale_vertex;
+
+            // The scaling depends on the original coordinates, also in the second pass
+            const Matrix< DDRMat > tOriginal = tGeometry->get_all_original_vertex_coordinates();
+            Matrix< DDRMat >       tExpected = tOriginal;
+            for ( const real tFactor : tFactors )
+            {
+                const Matrix< DDRMat > tBefore = tExpected;
+                for ( uint iV = 0; iV < tGeometry->get_number_of_vertices(); iV++ )
+                {
+                    const Vector< real > tScale = scale_vertex( tOriginal.get_column( iV ) );
+                    for ( uint iDim = 0; iDim < 2; iDim++ )
+                    {
+                        tExpected( iDim, iV ) += tFactor * tScale( iDim ) * ( average_neighbors( tBefore, tGeometry->get_vertex_connectivity( iV ), iDim ) - tBefore( iDim, iV ) );
+                    }
+                }
+            }
+
+            tGeometry->regularize();
+            CHECK( norm( tGeometry->get_all_vertex_coordinates() - tExpected ) < 1e-12 );
+        }
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    TEST_CASE( "Surface Mesh Regularization - Invalid Taubin factors", "[gen], [regularization], [taubin]" )
     {
         if ( par_size() == 1 )
         {
             Node_Manager tNodeManager( nullptr );
             ADV_Manager  tADVManager;
-            auto         tGeometry                             = create_smoothed_geometry( Regularization_Type::ISOTROPIC_LAPLACIAN, { 0.1 }, 1, {}, tNodeManager, tADVManager );
-            tGeometry->get_discretization_scaling_user_defined = &scale_vertex;
 
-            const Matrix< DDRMat > tOriginal = tGeometry->get_all_original_vertex_coordinates();
-            tGeometry->regularize();
-            const Matrix< DDRMat > tSmoothed = tGeometry->get_all_vertex_coordinates();
-
-            for ( uint iV = 0; iV < tGeometry->get_number_of_vertices(); iV++ )
+            const Vector< Vector< real > > tInvalidFactors = { { 0.1 }, { 0.1, -0.2, 0.1 }, { -0.1, 0.2 }, { 0.2, -0.1 } };
+            for ( const Vector< real >& iFactors : tInvalidFactors )
             {
-                const Vector< real > tScale = scale_vertex( tOriginal.get_column( iV ) );
-                for ( uint iDim = 0; iDim < 2; iDim++ )
-                {
-                    const real tExpected = tOriginal( iDim, iV ) + 0.1 * tScale( iDim ) * ( average_neighbors( tOriginal, tGeometry->get_vertex_connectivity( iV ), iDim ) - tOriginal( iDim, iV ) );
-                    CHECK( tSmoothed( iDim, iV ) == Approx( tExpected ) );
-                }
+                CHECK_THROWS( create_smoothed_geometry( Regularization_Type::TAUBIN, iFactors, 1, {}, tNodeManager, tADVManager ) );
             }
         }
     }

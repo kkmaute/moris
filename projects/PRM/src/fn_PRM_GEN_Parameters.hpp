@@ -290,12 +290,12 @@ namespace moris::prm
         tSurfaceMeshParameterList.set( "geometry_type", "surface_mesh" );                                           // set the geometry type to surface mesh
         tSurfaceMeshParameterList.insert( "output_file_name", "" );                                                 // Output file name for the surface mesh, to be output every optimization iteration
         tSurfaceMeshParameterList.insert( "name", "" );                                                             // geometry name
-        tSurfaceMeshParameterList.insert_enum( "regularization_type", gen::Regularization_Type_String::values );    // Regularization type (if any) for shape updates. Options are NONE, ISOTROPIC_LAPLACIAN, ANISOTROPIC_LAPLACIAN, TAUBIN, or USER_DEFINED
-        tSurfaceMeshParameterList.insert( "regularization_function_name", "" );                                     // User defined function name for regularization of surface mesh vertices; the function applies the discretization scaling itself
-        tSurfaceMeshParameterList.insert( "regularization_sensitivity_function_name", "" );                         // User defined function name for evaluating the sensitivity of the regularization
+        tSurfaceMeshParameterList.insert_enum( "regularization_type", gen::Regularization_Type_String::values );    // Regularization type (if any) for shape updates. Options are NONE, ISOTROPIC_LAPLACIAN, TAUBIN (isotropic Laplacian with one positive and one larger negative factor), or USER_DEFINED
+        tSurfaceMeshParameterList.insert( "regularization_function_name", "" );                                     // User defined function name for regularization of surface mesh vertices; returns displacements without the discretization scaling, which is applied afterwards
+        tSurfaceMeshParameterList.insert( "regularization_sensitivity_function_name", "" );                         // User defined function name for evaluating the derivative of the displacement (not the new position) with respect to a vertex position, without scaling
         tSurfaceMeshParameterList.insert( "regularization_vertex_inds_function_name", "" );                         // User defined function name that returns which ADV IDs a given surface mesh vertex depends on
-        tSurfaceMeshParameterList.insert( "regularization_factors", Vector< real >( 1, 1.0 ) );                     // Factors for scaling regularization functions, applied in order
-        tSurfaceMeshParameterList.insert( "regularization_iterations", 0, 0, 100 );                                 // Number of times the regularization function is applied to the surface mesh vertices per optimization iteration
+        tSurfaceMeshParameterList.insert( "regularization_factors", Vector< real >( 1, 1.0 ) );                     // Regularization factors. Built-in types apply one pass per factor, in order; user defined functions receive all factors at once
+        tSurfaceMeshParameterList.insert( "regularization_iterations", 0, 0, 100 );                                 // Number of times the full sequence of factors is applied per optimization iteration
 
         return tSurfaceMeshParameterList;
     }

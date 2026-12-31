@@ -36,15 +36,16 @@ namespace moris::gen
             const Vector< real >&   aParameters,
             Matrix< DDRMat >&       aSensitivities );
 
-    // Regularization functions return displacements which already include the scaling by the last argument
+    // Regularization functions return the displacement R of all vertices. The surface mesh geometry applies the
+    // discretization scaling afterwards, so these functions must not include it.
     using Regularization_Function = Matrix< DDRMat > ( * )(
             const Matrix< DDRMat >&                aVertexCoordinates,
             const Matrix< DDRMat >&                aOriginalVertexCoordinates,
             const Vector< Vector< moris_index > >& aFacetConnectivity,
             const Vector< Vector< moris_index > >& aVertexConnectivity,
-            const Vector< real >&                  aFactor,
-            const Discretization_Factor_Function&  get_discretization_scaling_user_defined );
+            const Vector< real >&                  aFactor );
 
+    // Returns the derivative dR_i/dx_k of the displacement, not of the new position, without the discretization scaling
     using Regularization_Sensitivity_Function = Matrix< DDRMat > ( * )(
             const Matrix< DDRMat >&                aVertexCoordinates,
             const Matrix< DDRMat >&                aOriginalVertexCoordinates,
@@ -52,8 +53,7 @@ namespace moris::gen
             const Vector< Vector< moris_index > >& aVertexConnectivity,
             const Vector< real >&                  aFactor,
             const uint                             aQueryVertexIndex,
-            const uint                             aDependencyVertexIndex,
-            const Discretization_Factor_Function&  get_discretization_scaling_user_defined );
+            const uint                             aDependencyVertexIndex );
 
     using Regularization_Vertex_Inds_Function = Vector< moris_index > ( * )(
             const Matrix< DDRMat >&                aVertexCoordinates,
@@ -167,17 +167,15 @@ namespace moris::gen
                         const Matrix< DDRMat >&                aCurrentVertexCoordinates,
                         const Vector< Vector< moris_index > >& aVertexDependencies,
                         const Vector< Vector< moris_index > >& aDependencyVertices,
-                        const Vector< real >&                  aRegularizationFactors,
-                        const Discretization_Factor_Function&  aDiscretizationFactorFunction ) { return Matrix< DDRMat >{ {} }; };
-        Regularization_Sensitivity_Function regularization_sensitivity =    // Function that gives dx_i/dx_k for any given vertex i and dependency vertex k
+                        const Vector< real >&                  aRegularizationFactors ) { return Matrix< DDRMat >{ {} }; };
+        Regularization_Sensitivity_Function regularization_sensitivity =    // Function that gives dR_i/dx_k for any given vertex i and dependency vertex k
                 []( const Matrix< DDRMat >&                    aOriginalVertexCoordinates,
                         const Matrix< DDRMat >&                aCurrentVertexCoordinates,
                         const Vector< Vector< moris_index > >& aVertexDependencies,
                         const Vector< Vector< moris_index > >& aDependencyVertices,
                         const Vector< real >&                  aRegularizationFactors,
                         const uint                             aVertexIndex,
-                        const uint                             aDependencyVertexIndex,
-                        const Discretization_Factor_Function&  aDiscretizationFactorFunction ) { return Matrix< DDRMat >{ {} }; };
+                        const uint                             aDependencyVertexIndex ) { return Matrix< DDRMat >{ {} }; };
         Regularization_Vertex_Inds_Function regularization_vertex_inds =    // Function that gets the determining ADV IDs for a given vertex as a result of regularization
                 []( const Matrix< DDRMat >&,
                         const Vector< Vector< moris_index > >&,
@@ -193,6 +191,7 @@ namespace moris::gen
 
         // Forward analysis variables
         const mtk::Mesh*                                       mMesh = nullptr;
+        const mtk::Mesh*                                       mDiscretizationMesh = nullptr;       // Mesh of the B-spline perturbation fields, set by the first discretization
         std::unordered_map< uint, mtk::Mesh_Region >           mNodeMeshRegions;                    // contains information about the nodes in the interpolation mesh from a flood fill. The nodes that are undefined will be raycast to determine their region.
         Matrix< DDRMat >                                       mCurrentVertexBases;                 // Basis function values for each vertex <number of fields> x <number of vertices>
         Vector< const mtk::Cell* >                             mCurrentVertexBackgroundElements;    // Index of the background element the facet vertex is in currently
@@ -359,18 +358,25 @@ namespace moris::gen
 
         /**
          * Regularizes the surface mesh with any default or user-defined regularization functions.
-         * Called every time the surface mesh shape is updated. The discretization scaling is applied by the
-         * regularization functions only; user-defined functions receive it as an argument and must do the same.
+         * Called every time the surface mesh shape is updated. Built-in functions are applied once per factor,
+         * user-defined functions once with all factors. This function applies the discretization scaling to the
+         * displacements and their sensitivities.
          */
         void regularize();
 
         /**
-         * Updates the vertex sensitivities with respect to the ADVs for one regularization iteration. Must be called
-         * before the displacements of this iteration are applied.
-         *
-         * @param aFirstIteration If the vertices only depend on the ADVs explicitly so far
+         * Sets the stored vertex sensitivities to the explicit ones, i.e. those before any regularization.
          */
-        void update_regularization_sensitivities( bool aFirstIteration );
+        void initialize_regularization_sensitivities();
+
+        /**
+         * Updates the stored vertex sensitivities with respect to the ADVs for one regularization pass. With the scaling
+         * F_i of vertex i, this is S_i + F_i * sum_k( dR_i/dx_k * S_k ). Must be called before the displacements of this
+         * pass are applied.
+         *
+         * @param aFactors Regularization factors of this pass
+         */
+        void update_regularization_sensitivities( const Vector< real >& aFactors );
 
         /**
          * If intended for this field, maps the field to B-spline coefficients or stores the nodal field values in a stored field object.
@@ -549,6 +555,14 @@ namespace moris::gen
         bool do_regularization() const;
 
         /**
+         * Gets the user-defined scaling of a vertex's movement in each direction, or ones if there is none.
+         *
+         * @param aVertexIndex Index of the surface mesh vertex
+         * @return Scaling factor for each spatial dimension
+         */
+        Vector< real > get_discretization_scaling( uint aVertexIndex ) const;
+
+        /**
          * Gets if vertex sensitivities are stored by the regularization. Otherwise, only explicit ones exist.
          *
          * @return If this surface mesh is regularized and depends on ADVs
@@ -716,7 +730,9 @@ namespace moris::gen
         Vector< sint > get_vertex_adv_ids_regularization( uint aFacetVertexIndex ) const;
 
         /**
-         * Regularizes the entire surface mesh using an isotropic Laplacian regularization.
+         * Computes one pass of an isotropic Laplacian regularization for the entire surface mesh. Two passes with a
+         * positive and a larger negative factor give Taubin smoothing, which limits the change in volume.
+         * Ref: https://graphics.stanford.edu/courses/cs468-01-fall/Papers/taubin-smoothing.pdf
          *
          * @param aVertexCoordinates Vertex coordinates of the entire surface mesh
          * @param aFacetConnectivity Connectivity of the facets in the surface mesh
@@ -727,15 +743,15 @@ namespace moris::gen
                 const Matrix< DDRMat >&                aOriginalVertexCoordinates,
                 const Vector< Vector< moris_index > >& aFacetConnectivity,
                 const Vector< Vector< moris_index > >& aVertexConnectivity,
-                const Vector< real >&                  aFactor,
-                const Discretization_Factor_Function&  get_discretization_scaling_user_defined );
+                const Vector< real >&                  aFactor );
 
         /**
-         * Computes dvertex_dadv for a given vertex as a result of isotropic Laplacian regularization.
+         * Computes the derivative of a vertex's displacement in one isotropic Laplacian pass with respect to the
+         * position of a vertex that determines it.
          *
-         * @param aSurfaceMesh Surface mesh geometry containing the vertex
-         * @param aVertexIndex Vertex index from the surface mesh for which the sensitivities are computed
-         * @return Output matrix containing the sensitivities of the vertex with respect to the ADVs. Size <dims> x <num determining ADVs>
+         * @param aQueryVertexIndex Vertex whose displacement is differentiated
+         * @param aDependencyVertexIndex The vertex itself, or a vertex connected to it
+         * @return Derivative dR_i/dx_k. Size <dims> x <dims>
          */
         static Matrix< DDRMat > isotropic_laplacian_regularization_sensitivity(
                 const Matrix< DDRMat >&                aVertexCoordinates,
@@ -744,8 +760,7 @@ namespace moris::gen
                 const Vector< Vector< moris_index > >& aVertexConnectivity,
                 const Vector< real >&                  aFactor,
                 const uint                             aQueryVertexIndex,
-                const uint                             aDependencyVertexIndex,
-                const Discretization_Factor_Function&  get_discretization_scaling_user_defined );
+                const uint                             aDependencyVertexIndex );
 
         /**
          * Gets which ADVs affect the given vertex index of the surface mesh as a result of isotropic Laplacian regularization.
@@ -755,102 +770,6 @@ namespace moris::gen
          * @return Vector< moris_index > ADV IDs that affect the vertex. Size matches the n_cols() from isotropic_laplacian_regularization_sensitivity()
          */
         static Vector< moris_index > get_determining_vertex_inds_isotropic_laplacian(
-                const Matrix< DDRMat >&                aVertexCoordinates,
-                const Vector< Vector< moris_index > >& aFacetConnectivity,
-                const Vector< Vector< moris_index > >& aVertexConnectivity,
-                const Vector< real >&                  aFactor,
-                const uint                             aVertexIndex );
-
-        /**
-         * Regularizes the entire surface mesh using an anisotropic Laplacian regularization.
-         * Provides sharper edges than isotropic Laplacian regularization, but may not be as smooth. Does not preserve volume.
-         *
-         * @param aVertexCoordinates Vertex coordinates of the entire surface mesh
-         * @param aFacetConnectivity Connectivity of the facets in the surface mesh
-         * @return Matrix< DDRMat > Displacement for all surface mesh vertices as a result of the regularization
-         */
-        static Matrix< DDRMat >
-        anisotropic_laplacian_regularization(
-                const Matrix< DDRMat >&                aVertexCoordinates,
-                const Matrix< DDRMat >&                aOriginalVertexCoordinates,
-                const Vector< Vector< moris_index > >& aFacetConnectivity,
-                const Vector< Vector< moris_index > >& aVertexConnectivity,
-                const Vector< real >&                  aFactor,
-                const Discretization_Factor_Function&  get_discretization_scaling_user_defined );
-
-        /**
-         * Computes dvertex_dadv for a given vertex as a result of anisotropic Laplacian regularization.
-         *
-         * @param aSurfaceMesh Surface mesh geometry containing the vertex
-         * @param aVertexIndex Vertex index from the surface mesh for which the sensitivities are computed
-         * @return Output matrix containing the sensitivities of the vertex with respect to the ADVs. Size <dims> x <num determining ADVs>
-         */
-        static Matrix< DDRMat > anisotropic_laplacian_regularization_sensitivity(
-                const Matrix< DDRMat >&                aVertexCoordinates,
-                const Matrix< DDRMat >&                aOriginalVertexCoordinates,
-                const Vector< Vector< moris_index > >& aFacetConnectivity,
-                const Vector< Vector< moris_index > >& aVertexConnectivity,
-                const Vector< real >&                  aFactor,
-                const uint                             aQueryVertexIndex,
-                const uint                             aDependencyVertexIndex,
-                const Discretization_Factor_Function&  get_discretization_scaling_user_defined );
-
-        /**
-         * Gets which ADVs affect the given vertex index of the surface mesh as a result of anisotropic Laplacian regularization.
-         *
-         * @param aSurfaceMesh Surface mesh geometry containing the vertex
-         * @param aVertexIndex Vertex index from the surface mesh for which the ADVs are computed
-         * @return Vector< moris_index > ADV IDs that affect the vertex. Size matches the n_cols() from anisotropic_laplacian_regularization_sensitivity()
-         */
-        static Vector< moris_index > get_determining_vertex_inds_anisotropic_laplacian(
-                const Matrix< DDRMat >&                aVertexCoordinates,
-                const Vector< Vector< moris_index > >& aFacetConnectivity,
-                const Vector< Vector< moris_index > >& aVertexConnectivity,
-                const Vector< real >&                  aFactor,
-                const uint                             aVertexIndex );
-
-        /**
-         * Regularizes the entire surface mesh using a Taubin regularization.
-         * Provides sharper edges than isotropic Laplacian regularization, but may not be as smooth. Does preserve volume
-         * Ref: https://graphics.stanford.edu/courses/cs468-01-fall/Papers/taubin-smoothing.pdf
-         *
-         * @param aVertexCoordinates Vertex coordinates of the entire surface mesh
-         * @param aFacetConnectivity Connectivity of the facets in the surface mesh
-         * @return Matrix< DDRMat > Displacement for all surface mesh vertices as a result of the regularization
-         */
-        static Matrix< DDRMat > taubin_regularization(
-                const Matrix< DDRMat >&                aVertexCoordinates,
-                const Matrix< DDRMat >&                aOriginalVertexCoordinates,
-                const Vector< Vector< moris_index > >& aFacetConnectivity,
-                const Vector< Vector< moris_index > >& aVertexConnectivity,
-                const Vector< real >&                  aFactor,
-                const Discretization_Factor_Function&  get_discretization_scaling_user_defined );
-
-        /**
-         * Computes dvertex_dadv for a given vertex as a result of Taubin regularization.
-         *
-         * @param aSurfaceMesh Surface mesh geometry containing the vertex
-         * @param aVertexIndex Vertex index from the surface mesh for which the sensitivities are computed
-         * @return Output matrix containing the sensitivities of the vertex with respect to the ADVs. Size <dims> x <num determining ADVs>
-         */
-        static Matrix< DDRMat > taubin_regularization_sensitivity(
-                const Matrix< DDRMat >&                aVertexCoordinates,
-                const Matrix< DDRMat >&                aOriginalVertexCoordinates,
-                const Vector< Vector< moris_index > >& aFacetConnectivity,
-                const Vector< Vector< moris_index > >& aVertexConnectivity,
-                const Vector< real >&                  aFactor,
-                const uint                             aQueryVertexIndex,
-                const uint                             aDependencyVertexIndex,
-                const Discretization_Factor_Function&  get_discretization_scaling_user_defined );
-
-        /**
-         * Gets which ADVs affect the given vertex index of the surface mesh as a result of Taubin regularization.
-         *
-         * @param aSurfaceMesh Surface mesh geometry containing the vertex
-         * @param aVertexIndex Vertex index from the surface mesh for which the ADVs are computed
-         * @return Vector< moris_index > ADV IDs that affect the vertex. ize matches the n_cols() from taubin_regularization_sensitivity()
-         */
-        static Vector< moris_index > get_determining_vertex_inds_taubin(
                 const Matrix< DDRMat >&                aVertexCoordinates,
                 const Vector< Vector< moris_index > >& aFacetConnectivity,
                 const Vector< Vector< moris_index > >& aVertexConnectivity,

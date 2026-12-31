@@ -64,7 +64,6 @@ namespace moris::gen
     ENUM_MACRO( Regularization_Type,
             NONE,
             ISOTROPIC_LAPLACIAN,
-            ANSIOTROPIC_LAPLACIAN,
             TAUBIN,
             USER_DEFINED )
 

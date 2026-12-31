@@ -12,6 +12,7 @@
 #include <memory>
 
 #include "catch.hpp"
+#include "paths.hpp"
 #include "fn_trans.hpp"
 #include "cl_GEN_User_Defined_Field.hpp"
 #include "cl_GEN_Circle.hpp"
@@ -1307,6 +1308,48 @@ namespace moris::gen
         for ( uint iADV = 0; iADV < tADVs.size(); iADV++ )
         {
             CHECK( tADVs( iADV ) == Approx( tReferenceADVs( iADV ) ).margin( 1e-10 ) );
+        }
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    // B-spline surface meshes cannot move their design to a new mesh. This must be reported, as the
+    // coefficients would otherwise be evaluated on the wrong mesh. The same mesh may be used repeatedly.
+    TEST_CASE( "Discretized surface meshes cannot be remeshed", "[gen], [field], [distributed advs], [remeshed surface mesh]" )
+    {
+        if ( par_size() == 1 )
+        {
+            const bool tIsDiscretized = GENERATE( false, true );
+            CAPTURE( tIsDiscretized );
+
+            Module_Parameter_Lists tParameters( Module_Type::GEN );
+            tParameters( GEN::GEOMETRIES ).add_parameter_list( prm::create_surface_mesh_geometry_parameter_list() );
+            tParameters( GEN::GEOMETRIES ).set( "file_path", moris::get_base_moris_dir() + "projects/GEN/test/data/triangle_sensitivity_oblique.obj" );
+            tParameters( GEN::GEOMETRIES ).set( "intersection_tolerance", 1e-9 );
+            tParameters( GEN::GEOMETRIES ).set( "discretization_mesh_index", tIsDiscretized ? 0 : -2 );
+            tParameters( GEN::GEOMETRIES ).set( "discretization_lower_bound", -1.0 );
+            tParameters( GEN::GEOMETRIES ).set( "discretization_upper_bound", 1.0 );
+
+            auto tCreateMeshPair = []( uint aNumElements ) {
+                mtk::Interpolation_Mesh* tMesh = create_simple_mesh( aNumElements, aNumElements );
+                return std::make_unique< mtk::Mesh_Pair >(
+                        tMesh, mtk::create_integration_mesh_from_interpolation_mesh( tMesh->get_mesh_type(), tMesh ), true );
+            };
+            const auto tMeshPair    = tCreateMeshPair( 4 );
+            const auto tNewMeshPair = tCreateMeshPair( 6 );
+
+            Geometry_Engine tEngine( tParameters );
+            tEngine.distribute_advs( *tMeshPair );
+            CHECK_NOTHROW( tEngine.distribute_advs( *tMeshPair ) );
+
+            if ( tIsDiscretized )
+            {
+                CHECK_THROWS( tEngine.distribute_advs( *tNewMeshPair ) );
+            }
+            else
+            {
+                CHECK_NOTHROW( tEngine.distribute_advs( *tNewMeshPair ) );
+            }
         }
     }
 

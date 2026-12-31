@@ -471,18 +471,23 @@ namespace moris::gen
                 regularization_vertex_inds = this->get_determining_vertex_inds_isotropic_laplacian;
                 break;
             }
-            case Regularization_Type::ANSIOTROPIC_LAPLACIAN:
-            {
-                regularize_mesh            = this->anisotropic_laplacian_regularization;
-                regularization_sensitivity = this->anisotropic_laplacian_regularization_sensitivity;
-                regularization_vertex_inds = this->get_determining_vertex_inds_anisotropic_laplacian;
-                break;
-            }
             case Regularization_Type::TAUBIN:
             {
-                regularize_mesh            = this->taubin_regularization;
-                regularization_sensitivity = this->taubin_regularization_sensitivity;
-                regularization_vertex_inds = this->get_determining_vertex_inds_taubin;
+                // Taubin smoothing is an isotropic Laplacian with two passes, one for each factor. See regularize()
+                const Vector< real >& tFactors = mParameters.mRegularizationFactors;
+                MORIS_ERROR( tFactors.size() == 2,
+                        "Taubin regularization of surface mesh %s requires exactly two factors, got %lu.",
+                        mParameters.mName.c_str(),
+                        tFactors.size() );
+                MORIS_ERROR( tFactors( 0 ) > 0.0 and -tFactors( 1 ) > tFactors( 0 ),
+                        "Taubin regularization of surface mesh %s requires a positive first factor and a negative second factor with a larger magnitude, got %f and %f.",
+                        mParameters.mName.c_str(),
+                        tFactors( 0 ),
+                        tFactors( 1 ) );
+
+                regularize_mesh            = this->isotropic_laplacian_regularization;
+                regularization_sensitivity = this->isotropic_laplacian_regularization_sensitivity;
+                regularization_vertex_inds = this->get_determining_vertex_inds_isotropic_laplacian;
                 break;
             }
             case Regularization_Type::USER_DEFINED:
@@ -723,6 +728,9 @@ namespace moris::gen
         // since the shape is updating, clear any region information that was stored from the previous shape
         mNodeMeshRegions.clear();
 
+        // Start from the original shape, so that regularization does not accumulate over design iterations
+        this->reset_coordinates();
+
         const uint tDims        = Surface_Mesh::get_spatial_dimension();
         uint       tNumVertices = Surface_Mesh::get_number_of_vertices();
 
@@ -742,7 +750,7 @@ namespace moris::gen
             for ( uint iVertexIndex = 0; iVertexIndex < tNumVertices; iVertexIndex++ )
             {
                 // Get the factor that scales this vertex's movement
-                Vector< real > tFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDims, 1.0 ) : get_discretization_scaling_user_defined( Surface_Mesh::get_original_vertex_coordinates( iVertexIndex ) );
+                const Vector< real > tFactor = this->get_discretization_scaling( iVertexIndex );
 
                 for ( uint iFieldIndex = 0; iFieldIndex < mPerturbationFields.size(); iFieldIndex++ )
                 {
@@ -774,7 +782,7 @@ namespace moris::gen
                 Vector< real > tInterpolatedPerturbation = get_vertex_adv_dependency_user_defined( Surface_Mesh::get_original_vertex_coordinates( iVertexIndex ), mADVHandler.get_values() );
 
                 // Get the factor that scales this vertex's movement
-                Vector< real > tFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDims, 1.0 ) : get_discretization_scaling_user_defined( Surface_Mesh::get_original_vertex_coordinates( iVertexIndex ) );
+                const Vector< real > tFactor = this->get_discretization_scaling( iVertexIndex );
 
                 // build the matrix for new coordinates
                 for ( uint iFieldIndex = 0; iFieldIndex < tDims; iFieldIndex++ )
@@ -820,11 +828,6 @@ namespace moris::gen
             {
                 Surface_Mesh::set_vertex_displacement( iVertexIndex, tCombinedVertexCoordinates( { 0, tDims - 1 }, { iVertexIndex, iVertexIndex } ) );
             }
-            else if ( this->do_regularization() )
-            {
-                // This vertex only moves by regularization, which must start from the original position
-                Surface_Mesh::set_vertex_displacement( iVertexIndex, Matrix< DDRMat >( tDims, 1, 0.0 ) );
-            }
         }
 
         // Apply any surface mesh regularization if needed
@@ -867,110 +870,170 @@ namespace moris::gen
             return;
         }
 
+        const uint tDims        = this->get_spatial_dimension();
+        const uint tNumVertices = this->get_number_of_vertices();
+
+        // Built-in regularizations use one factor per pass. User-defined functions get all factors in a single
+        // pass, as only the user knows what they mean.
+        const bool tIsUserDefined = mParameters.mRegularizationType == Regularization_Type::USER_DEFINED;
+        const uint tNumPasses     = tIsUserDefined ? 1 : mParameters.mRegularizationFactors.size();
+
         // Regularization is applied at least once
         const moris_index tNumIterations = std::max< moris_index >( 1, mParameters.mRegularizationIterations );
 
+        // Before the first pass, vertices only depend on ADVs explicitly
+        if ( this->has_regularization_sensitivities() )
+        {
+            this->initialize_regularization_sensitivities();
+        }
+
         for ( moris_index iRegIter = 0; iRegIter < tNumIterations; iRegIter++ )
         {
-            // Get the regularization from whatever function was loaded, which includes any user-defined scaling
-            const Matrix< DDRMat > tRegularizationDisp = regularize_mesh(
-                    this->get_all_vertex_coordinates(),
-                    this->get_all_original_vertex_coordinates(),
-                    this->get_facet_connectivity(),
-                    mVertexConnectivity,
-                    mParameters.mRegularizationFactors,
-                    get_discretization_scaling_user_defined );
-
-            MORIS_ASSERT( tRegularizationDisp.n_rows() == this->get_spatial_dimension(), "Regularization function for surface mesh %s does not return the correct number of rows. Expected %d, got %lu", mParameters.mName.c_str(), this->get_spatial_dimension(), tRegularizationDisp.n_rows() );
-            MORIS_ASSERT( tRegularizationDisp.n_cols() == this->get_number_of_vertices(), "Regularization function for surface mesh %s does not return the correct number of cols. Expected %d, got %lu", mParameters.mName.c_str(), this->get_number_of_vertices(), tRegularizationDisp.n_cols() );
-
-            // The sensitivities must be evaluated at the same coordinates as the regularization
-            if ( this->depends_on_advs() )
+            for ( uint iPass = 0; iPass < tNumPasses; iPass++ )
             {
-                this->update_regularization_sensitivities( iRegIter == 0 );
-            }
+                const Vector< real > tFactors = tIsUserDefined ? mParameters.mRegularizationFactors
+                                                               : Vector< real >( 1, mParameters.mRegularizationFactors( iPass ) );
 
-            // Apply the regularization to the vertex displacements
-            this->set_all_displacements( this->get_vertex_displacements() + tRegularizationDisp );
+                // Get the displacements without scaling from whatever function was loaded
+                Matrix< DDRMat > tRegularizationDisp = regularize_mesh(
+                        this->get_all_vertex_coordinates(),
+                        this->get_all_original_vertex_coordinates(),
+                        this->get_facet_connectivity(),
+                        mVertexConnectivity,
+                        tFactors );
+
+                MORIS_ASSERT( tRegularizationDisp.n_rows() == tDims, "Regularization function for surface mesh %s does not return the correct number of rows. Expected %d, got %lu", mParameters.mName.c_str(), tDims, tRegularizationDisp.n_rows() );
+                MORIS_ASSERT( tRegularizationDisp.n_cols() == tNumVertices, "Regularization function for surface mesh %s does not return the correct number of cols. Expected %d, got %lu", mParameters.mName.c_str(), tNumVertices, tRegularizationDisp.n_cols() );
+
+                // Scale the displacements of all vertices
+                for ( uint iV = 0; iV < tNumVertices; iV++ )
+                {
+                    const Vector< real > tScaling = this->get_discretization_scaling( iV );
+                    for ( uint iDim = 0; iDim < tDims; iDim++ )
+                    {
+                        tRegularizationDisp( iDim, iV ) *= tScaling( iDim );
+                    }
+                }
+
+                // The sensitivities must be evaluated at the same coordinates as the regularization
+                if ( this->has_regularization_sensitivities() )
+                {
+                    this->update_regularization_sensitivities( tFactors );
+                }
+
+                // Apply the regularization to the vertex displacements
+                this->set_all_displacements( this->get_vertex_displacements() + tRegularizationDisp );
+            }
         }
     }
 
     //--------------------------------------------------------------------------------------------------------------
 
-    void Surface_Mesh_Geometry::update_regularization_sensitivities( const bool aFirstIteration )
+    void Surface_Mesh_Geometry::initialize_regularization_sensitivities()
     {
-        const uint tDims = this->get_spatial_dimension();
-        const uint tNumV = this->get_number_of_vertices();
+        const uint tDims        = this->get_spatial_dimension();
+        const uint tNumVertices = this->get_number_of_vertices();
 
-        // Every vertex needs its neighbors' sensitivities before this iteration, so keep the new ones separate
-        Vector< std::pair< Vector< moris_index >, Matrix< DDRMat > > > tNewSensitivities( tNumV );
+        mRegularizationSensitivities.resize( tNumVertices );
+        for ( uint iV = 0; iV < tNumVertices; iV++ )
+        {
+            if ( this->facet_vertex_explicitly_depends_on_advs( iV ) )
+            {
+                mRegularizationSensitivities( iV ) = std::make_pair( this->get_vertex_adv_ids_explicit( iV ), this->get_dvertex_dadv_explicit( iV ) );
+            }
+            else
+            {
+                mRegularizationSensitivities( iV ) = std::make_pair( Vector< moris_index >(), Matrix< DDRMat >( tDims, 0 ) );
+            }
+        }
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    void Surface_Mesh_Geometry::update_regularization_sensitivities( const Vector< real >& aFactors )
+    {
+        const uint tDims        = this->get_spatial_dimension();
+        const uint tNumVertices = this->get_number_of_vertices();
+
+        // Every vertex needs its neighbors' sensitivities before this pass, so keep the new ones separate
+        Vector< std::pair< Vector< moris_index >, Matrix< DDRMat > > > tNewSensitivities( tNumVertices );
 
         // Map from ADV ID to the column in the sensitivity matrix, cleared for each vertex
         std::map< moris_index, uint > tADVIdMap;
 
-        for ( uint iV = 0; iV < tNumV; iV++ )
+        for ( uint iV = 0; iV < tNumVertices; iV++ )
         {
             tADVIdMap.clear();
             Matrix< DDRMat > tVertexSensitivity( tDims, 0 );
 
-            // Get surface mesh vertex dependencies
-            const Vector< moris_index > tVertexDependencies = regularization_vertex_inds(
-                    this->get_all_vertex_coordinates(),
-                    this->get_facet_connectivity(),
-                    mVertexConnectivity,
-                    mParameters.mRegularizationFactors,
-                    iV );
-
-            // Loop over all vertex dependencies and compute dv_i/dADV
-            for ( auto iDependency : tVertexDependencies )
-            {
-                // Before the first iteration, vertices only depend on ADVs explicitly
-                const bool tDependsOnADVs = aFirstIteration ? this->facet_vertex_explicitly_depends_on_advs( iDependency )
-                                                            : this->facet_vertex_depends_on_advs( iDependency );
-                if ( not tDependsOnADVs )
-                {
-                    continue;
-                }
-
-                // Get dx_i/dx_k for this vertex
-                const Matrix< DDRMat > tDviDvk = regularization_sensitivity(
-                        this->get_all_vertex_coordinates(),
-                        this->get_all_original_vertex_coordinates(),
-                        this->get_facet_connectivity(),
-                        mVertexConnectivity,
-                        mParameters.mRegularizationFactors,
-                        iV,
-                        iDependency,
-                        get_discretization_scaling_user_defined );
-
-                // Get the sensitivity and ADV IDs for this vertex
-                const Vector< moris_index > tDependencyADVIds      = aFirstIteration ? this->get_vertex_adv_ids_explicit( iDependency ) : this->get_vertex_adv_ids( iDependency );
-                const Matrix< DDRMat >      tDependencySensitivity = tDviDvk * ( aFirstIteration ? this->get_dvertex_dadv_explicit( iDependency ) : this->get_dvertex_dadv( iDependency ) );
-
-                MORIS_ASSERT( tDependencyADVIds.size() == tDependencySensitivity.n_cols(),
-                        "Surface mesh %s has %lu ADV IDs for vertex %d, but regularization sensitivities have %lu columns.",
+            // Adds a contribution to the columns of its ADVs
+            auto tAddSensitivity = [ & ]( const Vector< moris_index >& aADVIds, const Matrix< DDRMat >& aSensitivity ) {
+                MORIS_ASSERT( aADVIds.size() == aSensitivity.n_cols(),
+                        "Surface mesh %s has %lu ADV IDs for a dependency of vertex %d, but its sensitivities have %lu columns.",
                         mParameters.mName.c_str(),
-                        tDependencyADVIds.size(),
-                        iDependency,
-                        tDependencySensitivity.n_cols() );
+                        aADVIds.size(),
+                        iV,
+                        aSensitivity.n_cols() );
 
-                // Add the contribution of every ADV to its column
-                for ( uint iADV = 0; iADV < tDependencyADVIds.size(); iADV++ )
+                for ( uint iADV = 0; iADV < aADVIds.size(); iADV++ )
                 {
-                    const auto [ tEntry, tIsNew ] = tADVIdMap.emplace( tDependencyADVIds( iADV ), tADVIdMap.size() );
+                    const auto [ tEntry, tIsNew ] = tADVIdMap.emplace( aADVIds( iADV ), tADVIdMap.size() );
                     const uint tColumn            = tEntry->second;
 
                     if ( tIsNew )
                     {
                         // Resize the sensitivity matrix to accommodate the new column
                         tVertexSensitivity.resize( tDims, tColumn + 1 );
-                        tVertexSensitivity.set_column( tColumn, tDependencySensitivity.get_column( iADV ) );
+                        tVertexSensitivity.set_column( tColumn, aSensitivity.get_column( iADV ) );
                     }
                     else
                     {
-                        tVertexSensitivity.set_column( tColumn, tVertexSensitivity.get_column( tColumn ) + tDependencySensitivity.get_column( iADV ) );
+                        tVertexSensitivity.set_column( tColumn, tVertexSensitivity.get_column( tColumn ) + aSensitivity.get_column( iADV ) );
                     }
                 }
+            };
+
+            // Contribution of the vertex position before this pass
+            tAddSensitivity( mRegularizationSensitivities( iV ).first, mRegularizationSensitivities( iV ).second );
+
+            // Get the vertices that determine the displacement of this vertex
+            const Vector< moris_index > tVertexDependencies = regularization_vertex_inds(
+                    this->get_all_vertex_coordinates(),
+                    this->get_facet_connectivity(),
+                    mVertexConnectivity,
+                    aFactors,
+                    iV );
+
+            // Contribution of the scaled displacement
+            const Vector< real > tScaling = this->get_discretization_scaling( iV );
+            for ( const moris_index iDependency : tVertexDependencies )
+            {
+                if ( not this->facet_vertex_depends_on_advs( iDependency ) )
+                {
+                    continue;
+                }
+
+                // Get dR_i/dx_k without scaling
+                Matrix< DDRMat > tdRidxk = regularization_sensitivity(
+                        this->get_all_vertex_coordinates(),
+                        this->get_all_original_vertex_coordinates(),
+                        this->get_facet_connectivity(),
+                        mVertexConnectivity,
+                        aFactors,
+                        iV,
+                        iDependency );
+
+                // Each row belongs to one direction of the displacement
+                for ( uint iRow = 0; iRow < tDims; iRow++ )
+                {
+                    for ( uint iCol = 0; iCol < tDims; iCol++ )
+                    {
+                        tdRidxk( iRow, iCol ) *= tScaling( iRow );
+                    }
+                }
+
+                const Matrix< DDRMat > tDependencySensitivity = tdRidxk * mRegularizationSensitivities( iDependency ).second;
+                tAddSensitivity( mRegularizationSensitivities( iDependency ).first, tDependencySensitivity );
             }
 
             // Convert ADV ID map to vector
@@ -1051,6 +1114,13 @@ namespace moris::gen
 
         if ( mParameters.mDiscretizationIndex >= 0 )
         {
+            // The perturbation fields are not remapped, so their current design cannot be moved to another mesh
+            const mtk::Mesh* tNewMesh = aMeshPair.get_interpolation_mesh();
+            MORIS_ERROR( mDiscretizationMesh == nullptr or mDiscretizationMesh == tNewMesh,
+                    "Surface mesh %s is discretized with B-splines and cannot be remeshed for now.",
+                    mParameters.mName.c_str() );
+            mDiscretizationMesh = tNewMesh;
+
             for ( uint iFieldIndex = 0; iFieldIndex < mPerturbationFields.size(); iFieldIndex++ )
             {
                 // Create a B-spline field
@@ -1143,8 +1213,7 @@ namespace moris::gen
     bool Surface_Mesh_Geometry::facet_vertex_explicitly_depends_on_advs( const uint aFacetVertexIndex ) const
     {
         // Get the factor that scales this vertex's movement
-        Vector< real > tFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( Surface_Mesh::get_spatial_dimension(), 1.0 )
-                                                                                    : get_discretization_scaling_user_defined( this->get_original_vertex_coordinates( aFacetVertexIndex ) );
+        const Vector< real > tFactor = this->get_discretization_scaling( aFacetVertexIndex );
 
         // Return true if this surface mesh can move, its movement was either defined by the user or is discretized
         // and not fixed in all directions by the user, and it lies in the Lagrange mesh domain
@@ -1199,8 +1268,7 @@ namespace moris::gen
         if ( this->intended_discretization() and this->facet_vertex_explicitly_depends_on_advs( aFacetVertexIndex ) )
         {
             // Determine which directions the vertex can move in by quering the scaling function
-            Vector< real > tFactor              = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDims, 1.0 )
-                                                                                                     : get_discretization_scaling_user_defined( this->get_original_vertex_coordinates( aFacetVertexIndex ) );
+            const Vector< real > tFactor              = this->get_discretization_scaling( aFacetVertexIndex );
             uint           tNumDimsDependOnADVs = std::count_if( tFactor.cbegin(), tFactor.cend(), []( const real aFactor ) { return aFactor != 0.0; } );
 
             // Get the vertex indices and coordinates of the background element
@@ -1277,8 +1345,7 @@ namespace moris::gen
         if ( this->intended_discretization() )
         {
             // Determine which directions the vertex can move in by quering the scaling function
-            Vector< real > tFactor              = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDims, 1.0 )
-                                                                                                     : get_discretization_scaling_user_defined( this->get_original_vertex_coordinates( aFacetVertexIndex ) );
+            const Vector< real > tFactor              = this->get_discretization_scaling( aFacetVertexIndex );
             uint           tNumDimsDependOnADVs = std::count_if( tFactor.cbegin(), tFactor.cend(), []( const real aFactor ) { return aFactor != 0.0; } );
 
             // Get the vertex indices and coordinates of the background element
@@ -1528,14 +1595,8 @@ namespace moris::gen
             const Matrix< DDRMat >&                aOriginalVertexCoordinates,
             const Vector< Vector< moris_index > >& aFacetConnectivity,
             const Vector< Vector< moris_index > >& aVertexConnectivity,
-            const Vector< real >&                  aFactor,
-            const Discretization_Factor_Function&  get_discretization_scaling_user_defined )
+            const Vector< real >&                  aFactor )
     {
-        if ( aFactor.size() > 1 )
-        {
-            MORIS_LOG_WARNING( "Isotropic laplacian regularization only supports a single factor, using the first value." );
-        }
-
         uint tNumVertices = aVertexCoordinates.n_cols();
         uint tDims        = aVertexCoordinates.n_rows();
 
@@ -1546,21 +1607,17 @@ namespace moris::gen
         {
             Matrix< DDRMat > tVertexRegularization( tDims, 1, 0.0 );
 
-            Vector< real > tVertexFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDims, 1.0 )
-                                                                                              : get_discretization_scaling_user_defined( aOriginalVertexCoordinates.get_column( iV ) );
-
             // Loop over all edges associated with this vertex
             for ( uint iE = 0; iE < aVertexConnectivity( iV ).size(); iE++ )
             {
                 // Get the vertex index of the edge
                 moris_index tDependencyIndex = aVertexConnectivity( iV )( iE );
 
-                // Compute the edge vector scaled by the factor
+                // Compute the edge vector
                 Matrix< DDRMat > tEdge( tDims, 1, 0.0 );
                 for ( uint iDimension = 0; iDimension < tDims; iDimension++ )
                 {
-                    // Scale the edge vector by the factor
-                    tEdge( iDimension ) = tVertexFactor( iDimension ) * ( aVertexCoordinates( iDimension, tDependencyIndex ) - aVertexCoordinates( iDimension, iV ) );
+                    tEdge( iDimension ) = aVertexCoordinates( iDimension, tDependencyIndex ) - aVertexCoordinates( iDimension, iV );
                 }
 
                 // Add the edge vector to the regularization for this vertex
@@ -1583,43 +1640,21 @@ namespace moris::gen
             const Vector< Vector< moris_index > >& aVertexConnectivity,
             const Vector< real >&                  aFactor,
             const uint                             aQueryVertexIndex,
-            const uint                             aDependencyVertexIndex,
-            const Discretization_Factor_Function&  get_discretization_scaling_user_defined )
+            const uint                             aDependencyVertexIndex )
     {
-        uint tDim = aVertexCoordinates.n_rows();
+        const uint             tDim = aVertexCoordinates.n_rows();
+        const Matrix< DDRMat > tI   = eye( tDim, tDim );
 
-        // Get the factor that scales this vertex's movement
-        Vector< real > tVertexFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDim, 1.0 ) : get_discretization_scaling_user_defined( aOriginalVertexCoordinates.get_column( aQueryVertexIndex ) );
-
-        // Regularization sensitivity for the vertex itself
+        // Displacement sensitivity with respect to the vertex itself
         if ( aQueryVertexIndex == aDependencyVertexIndex )
         {
-            Matrix< DDRMat > tI = eye( tDim, tDim );
-
-            // Multiply by the factor
-            for ( uint iDim = 0; iDim < tDim; iDim++ )
-            {
-                tI( iDim, iDim ) *= ( 1.0 - aFactor( 0 ) * tVertexFactor( iDim ) );
-            }
-
-            return tI;
+            return -aFactor( 0 ) * tI;
         }
-        // Regularization sensitivity for all other vertices in the dependencies
-        else
-        {
-            Matrix< DDRMat > tI = eye( tDim, tDim );
 
-            // Multiply by the factor
-            for ( uint iDim = 0; iDim < tDim; iDim++ )
-            {
-                tI( iDim, iDim ) *= tVertexFactor( iDim );
-            }
+        // Displacement sensitivity with respect to a connected vertex
+        const real tNumConnectedVertices = static_cast< real >( aVertexConnectivity( aQueryVertexIndex ).size() );
 
-            // Get the connectivity for this vertex
-            real tNumConnectedVertices = static_cast< real >( aVertexConnectivity( aQueryVertexIndex ).size() );
-
-            return ( aFactor( 0 ) / tNumConnectedVertices ) * tI;
-        }
+        return ( aFactor( 0 ) / tNumConnectedVertices ) * tI;
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -1635,265 +1670,6 @@ namespace moris::gen
 
         // Add the requested vertex index to the dependencies
         tDependencies.push_back( aVertexIndex );
-
-        return tDependencies;
-    }
-
-    //--------------------------------------------------------------------------------------------------------------
-
-    Matrix< DDRMat > Surface_Mesh_Geometry::anisotropic_laplacian_regularization(
-            const Matrix< DDRMat >&                aVertexCoordinates,
-            const Matrix< DDRMat >&                aOriginalVertexCoordinates,
-            const Vector< Vector< moris_index > >& aFacetConnectivity,
-            const Vector< Vector< moris_index > >& aVertexConnectivity,
-            const Vector< real >&                  aFactor,
-            const Discretization_Factor_Function&  get_discretization_scaling_user_defined )
-    {
-        MORIS_ERROR( false, "Surface_Mesh_Geometry::anisotropic_laplacian_regularization: implement me" );
-        return { {} };
-    }
-
-    //--------------------------------------------------------------------------------------------------------------
-
-    Matrix< DDRMat > Surface_Mesh_Geometry::anisotropic_laplacian_regularization_sensitivity(
-            const Matrix< DDRMat >&                aVertexCoordinates,
-            const Matrix< DDRMat >&                aOriginalVertexCoordinates,
-            const Vector< Vector< moris_index > >& aFacetConnectivity,
-            const Vector< Vector< moris_index > >& aVertexConnectivity,
-            const Vector< real >&                  aFactor,
-            const uint                             aQueryVertexIndex,
-            const uint                             aDependencyVertexIndex,
-            const Discretization_Factor_Function&  get_discretization_scaling_user_defined )
-    {
-        MORIS_ERROR( false, "Surface_Mesh_Geometry::isotropic_laplacian_regularization_sensitivity: implement me" );
-
-        return { { {} } };
-    }
-
-    //--------------------------------------------------------------------------------------------------------------
-
-    Vector< moris_index > Surface_Mesh_Geometry::get_determining_vertex_inds_anisotropic_laplacian(
-            const Matrix< DDRMat >&                aVertexCoordinates,
-            const Vector< Vector< moris_index > >& aFacetConnectivity,
-            const Vector< Vector< moris_index > >& aVertexConnectivity,
-            const Vector< real >&                  aFactor,
-            const uint                             aVertexIndex )
-    {
-        Vector< moris_index > tDependencies = aVertexConnectivity( aVertexIndex );
-
-        // Add the requested vertex index to the dependencies
-        tDependencies.push_back( aVertexIndex );
-
-        return tDependencies;
-    }
-
-    //--------------------------------------------------------------------------------------------------------------
-
-    Matrix< DDRMat > Surface_Mesh_Geometry::taubin_regularization(
-            const Matrix< DDRMat >&                aVertexCoordinates,
-            const Matrix< DDRMat >&                aOriginalVertexCoordinates,
-            const Vector< Vector< moris_index > >& aFacetConnectivity,
-            const Vector< Vector< moris_index > >& aVertexConnectivity,
-            const Vector< real >&                  aFactor,
-            const Discretization_Factor_Function&  get_discretization_scaling_user_defined )
-    {
-        if ( aFactor.size() > 2 )
-        {
-            MORIS_LOG_WARNING( "Taubin regularization only supports using two factors, using the first two." );
-        }
-        MORIS_ASSERT( aFactor( 0 ) > 0.0 and aFactor( 1 ) < 0.0, "Taubin regularization uses two factors, the first must be positive and the second negative." );
-        MORIS_ASSERT( std::abs( aFactor( 1 ) ) > aFactor( 0 ), "Taubin regularization uses a negative factor that is larger than the positive factor." );
-
-        uint tNumVertices = aVertexCoordinates.n_cols();
-        uint tDims        = aVertexCoordinates.n_rows();
-
-        Matrix< DDRMat > tRegularizationDisp( tDims, tNumVertices, 0.0 );
-
-        // Loop over all vertices - shrink
-        for ( uint iV = 0; iV < tNumVertices; iV++ )
-        {
-            Matrix< DDRMat > tVertexRegularization( tDims, 1, 0.0 );
-
-            // Get the user defined scaling factor for this vertex
-            Vector< real > tVertexFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDims, 1.0 )
-                                                                                              : get_discretization_scaling_user_defined( aOriginalVertexCoordinates.get_column( iV ) );
-
-            // Loop over all edges associated with this vertex
-            for ( uint iE = 0; iE < aVertexConnectivity( iV ).size(); iE++ )
-            {
-                uint tDependencyIndex = aVertexConnectivity( iV )( iE );
-
-                // Compute the edge vector scaled by the factor
-                Matrix< DDRMat > tEdge( tDims, 1, 0.0 );
-                for ( uint iDimension = 0; iDimension < tDims; iDimension++ )
-                {
-                    // Scale the edge vector by the factor
-                    tEdge( iDimension ) = tVertexFactor( iDimension ) * ( aVertexCoordinates( iDimension, tDependencyIndex ) - aVertexCoordinates( iDimension, iV ) );
-                }
-
-                // Add the edge vector to the regularization for this vertex
-                tVertexRegularization += tEdge;
-            }
-
-            // Divide by the number of edges to get the average, set into output matrix
-            tRegularizationDisp.set_column( iV, aFactor( 0 ) / static_cast< real >( aVertexConnectivity( iV ).size() ) * tVertexRegularization );
-        }
-
-        // Store the first iteration displacements
-        Matrix< DDRMat > tFirstIterationDisplacements = tRegularizationDisp;
-
-        // Loop over all vertices
-        for ( uint iV = 0; iV < tNumVertices; iV++ )
-        {
-            Matrix< DDRMat > tVertexRegularization( tDims, 1, 0.0 );
-
-            // Get the user defined scaling factor for this vertex
-            Vector< real > tVertexFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDims, 1.0 )
-                                                                                              : get_discretization_scaling_user_defined( aOriginalVertexCoordinates.get_column( iV ) );
-
-            // Loop over all edges associated with this vertex
-            for ( uint iE = 0; iE < aVertexConnectivity( iV ).size(); iE++ )
-            {
-                uint tDependencyIndex = aVertexConnectivity( iV )( iE );
-
-                // Compute the edge vector scaled by the factor
-                Matrix< DDRMat > tEdge( tDims, 1, 0.0 );
-                for ( uint iDimension = 0; iDimension < tDims; iDimension++ )
-                {
-                    // Scale the edge vector by the factor
-                    tEdge( iDimension ) = tVertexFactor( iDimension ) * ( aVertexCoordinates( iDimension, tDependencyIndex ) + tFirstIterationDisplacements( iDimension, tDependencyIndex ) - aVertexCoordinates( iDimension, iV ) - tFirstIterationDisplacements( iDimension, iV ) );
-                }
-
-                // Add the edge vector to the regularization for this vertex
-                tVertexRegularization += tEdge;
-            }
-
-            // Divide by the number of edges to get the average, set into output matrix
-            tRegularizationDisp.set_column( iV, aFactor( 1 ) / static_cast< real >( aVertexConnectivity( iV ).size() ) * tVertexRegularization );
-        }
-
-        return tRegularizationDisp + tFirstIterationDisplacements;
-    }
-
-    //--------------------------------------------------------------------------------------------------------------
-
-    Matrix< DDRMat > Surface_Mesh_Geometry::taubin_regularization_sensitivity(
-            const Matrix< DDRMat >&                aVertexCoordinates,
-            const Matrix< DDRMat >&                aOriginalVertexCoordinates,
-            const Vector< Vector< moris_index > >& aFacetConnectivity,
-            const Vector< Vector< moris_index > >& aVertexConnectivity,
-            const Vector< real >&                  aFactor,
-            const uint                             aQueryVertexIndex,
-            const uint                             aDependencyVertexIndex,
-            const Discretization_Factor_Function&  get_discretization_scaling_user_defined )
-    {
-        uint tDim = aVertexCoordinates.n_rows();
-
-        // Get the user defined scaling factor for this vertex
-        Vector< real > tVertexFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDim, 1.0 ) : get_discretization_scaling_user_defined( aOriginalVertexCoordinates.get_column( aQueryVertexIndex ) );
-
-        // Get connectivity for this vertex
-        const Vector< moris_index >& tVertexConnectivity = aVertexConnectivity( aQueryVertexIndex );
-
-        Matrix< DDRMat > tSens( tDim, tDim );
-
-        // Sensitivity for the vertex itself
-        if ( aQueryVertexIndex == aDependencyVertexIndex )
-        {
-            // Loop over dimensions
-            for ( uint iDim = 0; iDim < tDim; iDim++ )
-            {
-                tSens( iDim, iDim ) = ( 1.0 - tVertexFactor( iDim ) * aFactor( 0 ) ) * ( 1.0 - tVertexFactor( iDim ) * aFactor( 1 ) );
-            }
-        }
-        // Vertex is a direct dependency of the query vertex
-        else if ( std::any_of( tVertexConnectivity.cbegin(), tVertexConnectivity.cend(), [ aDependencyVertexIndex ]( moris_index aIndex ) { return (uint)aIndex == aDependencyVertexIndex; } ) )
-        {
-            // Get the connectivity for this vertex
-            real tNumConnectedVertices = static_cast< real >( tVertexConnectivity.size() );
-
-            // Get the user defined scaling factor for this vertex
-            Vector< real > tDependencyFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDim, 1.0 )
-                                                                                                  : get_discretization_scaling_user_defined( aOriginalVertexCoordinates.get_column( aDependencyVertexIndex ) );
-
-            // Loop over dimensions
-            for ( uint iDim = 0; iDim < tDim; iDim++ )
-            {
-                tSens( iDim, iDim ) = ( 1.0 - tVertexFactor( iDim ) * aFactor( 1 ) ) * tVertexFactor( iDim ) * aFactor( 0 ) / tNumConnectedVertices
-                                    + ( 1.0 - tDependencyFactor( iDim ) * aFactor( 0 ) ) * tVertexFactor( iDim ) * aFactor( 1 ) / tNumConnectedVertices;
-            }
-        }
-
-        // Loop over the connected vertices and check if the dependency vertex is in the connectivity of the connected vertex (check for second order dependencies)
-        for ( auto iDependency : tVertexConnectivity )
-        {
-            if ( std::find( aVertexConnectivity( iDependency ).cbegin(), aVertexConnectivity( iDependency ).cend(), aDependencyVertexIndex ) != aVertexConnectivity( iDependency ).cend() )
-            {
-                // Get the user defined scaling factor for this vertex
-                Vector< real > tDependencyFactor = get_discretization_scaling_user_defined == nullptr ? Vector< real >( tDim, 1.0 )
-                                                                                                      : get_discretization_scaling_user_defined( aOriginalVertexCoordinates.get_column( iDependency ) );
-
-                // Get the connectivity for this vertex
-                real tNumDependencyConnectedVertices = static_cast< real >( aVertexConnectivity( iDependency ).size() );
-                real tNumConnectedVertices           = static_cast< real >( tVertexConnectivity.size() );
-
-                // Loop over dimensions
-                for ( uint iDim = 0; iDim < tDim; iDim++ )
-                {
-                    tSens( iDim, iDim ) += tVertexFactor( iDim ) * tDependencyFactor( iDim ) * aFactor( 0 ) * aFactor( 1 ) / tNumConnectedVertices / tNumDependencyConnectedVertices;
-                }
-            }
-        }
-
-        return tSens;
-    }
-
-    //--------------------------------------------------------------------------------------------------------------
-
-    Vector< moris_index > Surface_Mesh_Geometry::get_determining_vertex_inds_taubin(
-            const Matrix< DDRMat >&                aVertexCoordinates,
-            const Vector< Vector< moris_index > >& aFacetConnectivity,
-            const Vector< Vector< moris_index > >& aVertexConnectivity,
-            const Vector< real >&                  aFactor,
-            const uint                             aVertexIndex )
-    {
-        // Output size: number of connected vertices + number of connections for each connected vertex + 1 for the vertex itself
-        uint tNumFirstConnections = aVertexConnectivity( aVertexIndex ).size();
-
-        // Loop through each connection and determine the number of connected vertices to determine total output size
-        uint tNumSecondConnections = 0;
-        for ( auto iV : aVertexConnectivity( aVertexIndex ) )
-        {
-            tNumSecondConnections += aVertexConnectivity( iV ).size();
-        }
-        uint tNumSensitivities = tNumFirstConnections + tNumSecondConnections + 1;    // + 1 for the vertex itself
-
-        // Initialize output vector
-        Vector< moris_index > tDependencies( tNumSensitivities );
-
-        // Loop through each connection and get that vertex's connection indices
-        uint iDependency = 0;
-        for ( uint iV = 0; iV < aVertexConnectivity( aVertexIndex ).size(); iV++ )
-        {
-            // Set this vertex index as a dependency
-            tDependencies( iDependency++ ) = aVertexConnectivity( aVertexIndex )( iV );
-
-            // Loop through connections to this other vertex
-            for ( uint iSecondV = 0; iSecondV < aVertexConnectivity( aVertexConnectivity( aVertexIndex )( iV ) ).size(); iSecondV++ )
-            {
-                // Get the vertex index of this connection
-                tDependencies( iDependency++ ) = aVertexConnectivity( aVertexConnectivity( aVertexIndex )( iV ) )( iSecondV );
-            }
-        }
-
-        // Add the vertex index itself to the dependencies
-        tDependencies( iDependency++ ) = aVertexIndex;
-
-        // Make unique
-        unique( tDependencies );
-
-        MORIS_ASSERT( std::find( tDependencies.cbegin(), tDependencies.cend(), aVertexIndex ) != tDependencies.cend(),
-                "Surface_Mesh_Geometry::get_determining_vertex_inds_taubin: The vertex index should be in the dependencies." );
 
         return tDependencies;
     }
@@ -1965,6 +1741,14 @@ namespace moris::gen
     bool Surface_Mesh_Geometry::do_regularization() const
     {
         return mParameters.mRegularizationType != Regularization_Type::NONE;
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    Vector< real > Surface_Mesh_Geometry::get_discretization_scaling( const uint aVertexIndex ) const
+    {
+        return get_discretization_scaling_user_defined == nullptr ? Vector< real >( Surface_Mesh::get_spatial_dimension(), 1.0 )
+                                                                  : get_discretization_scaling_user_defined( Surface_Mesh::get_original_vertex_coordinates( aVertexIndex ) );
     }
 
     //--------------------------------------------------------------------------------------------------------------
