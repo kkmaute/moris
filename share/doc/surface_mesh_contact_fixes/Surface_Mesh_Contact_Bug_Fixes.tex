@@ -39,11 +39,12 @@
   \renewcommand{\makelabel}[1]{\small\textbf{##1}\hfill}}\small\raggedright}{\end{list}}
 \newcommand{\problem}{\textbf{Problem.}\ }
 \newcommand{\fix}{\textbf{Fix.}\ }
+\newcommand{\update}{\textbf{Update after the developers' feedback.}\ }
 
 \title{Bug Fixes after Merging \texttt{surface\_mesh-contact}\\
 \large What was wrong, why it happened, and how it was fixed}
 \author{Prepared for the \texttt{surface\_mesh-contact} developers}
-\date{December 28, 2026; commit references updated December 30, 2026}
+\date{December 28, 2026; updated December 31, 2026, after the developers' feedback}
 
 \begin{document}
 \maketitle
@@ -64,8 +65,15 @@ Section~\ref{sec:lessons} collects the patterns that are worth remembering.
 \item \textbf{Merge}: fixed while resolving the merge, part of \texttt{4bf0643b2}.
 \item \textbf{Committed}: a separate commit after the merge; the hash is given.
 \end{itemize}
-Each entry names its test, if there is one; the fix \bugref{X6} has never been run. None of this had been
-pushed when this was written, so the fixes may not be in your copy of \texttt{cmake-refactor} yet.
+\textbf{These are not proposals: all 35 fixes are already in the code.} None of this had been pushed when
+this was written, so they may not be in your copy of \texttt{cmake-refactor} yet. Each entry names its test,
+if there is one.
+
+\textbf{Your feedback.} We adopted your redesigns for \bugref{X2} to \bugref{X4} and \bugref{G2} to
+\bugref{G4}, the looser tolerance in \bugref{C5}, and the simpler \bugref{G6}. We changed \bugref{G8} in a
+different way, and kept \bugref{C3}, \bugref{C6} and \bugref{C8}. The entries say why, in a paragraph
+``Update after the developers' feedback''. These changes are in the commits \texttt{6325d9931} (XTK),
+\texttt{c502863f6} (GEN) and \texttt{7b162accf} (FEM).
 
 \textbf{Evidence.} ``Fails before, passes after'' means that the new test was run on the code before
 the fix, where it failed, and on the fixed code, where it passes. If this was not done, the entry
@@ -207,6 +215,10 @@ looked at the third coordinate. Release builds skip these checks and were not af
 +else                                                               // box check
 \end{lstlisting}
 
+\update You suggested to always use the box check, because background cells are always
+quadrilaterals or hexahedra. For those cells the two versions are the same. We kept ours, because it also
+stays correct for other cells.
+
 \bug{C4}{Tangential projection and slip missing in 3D}
 \begin{facts}
 \item[Files] \code{FEM/INT/src/IWG/cl_FEM_Contact_Geometry.cpp} and \code{.hpp},
@@ -264,6 +276,12 @@ and scale the singularity check with the lengths of the tangents $\vt_i$:
 |\det\bm J|\le\varepsilon\,\|\vt_1\|\,\|\vt_2\|\;\Rightarrow\;\text{singular}.
 \end{equation*}
 
+\update As you suggested, the singularity check now uses $10^{-12}$ instead of the machine
+precision $\varepsilon$, which is as small as the roundoff in the determinant. The 2D solve still compared
+the determinant to an absolute number. It now uses the same relative check, so only the angle between ray
+and facet matters and not the size of the facet. Test: ``Contact ray compares nearly parallel faces by
+angle''. Fails before, passes after.
+
 \bug{C6}{Second derivatives of the normal dropped for small facets}
 \begin{facts}
 \item[File] \code{FEM/INT/src/IWG/cl_FEM_Contact_Gap_Data.cpp}
@@ -285,6 +303,12 @@ function.
 -if ( tGamma > tGammaMin )
 +if ( aEvaluateSecondDerivatives )
 \end{lstlisting}
+
+\update You suggested to keep the cut-off for stability. We did not, because it does not remove
+the large sensitivities of small facets: the \emph{first} derivatives were always kept. The cut-off only makes
+the Jacobian inconsistent with the residual, which affects Newton convergence and the adjoint
+sensitivities. It also depends on the length unit, so the same model behaves differently in mm and m. If you
+have an example where the cut-off helps, please send it to us.
 
 \bug{C7}{Second derivatives always computed in 3D}
 \begin{facts}
@@ -320,6 +344,10 @@ base class had the same problem: \code{clean_extraneous_vertices} read \code{mFa
 +    mFieldSpaceInterpolator.emplace( get_ip_field_interpolation_rule( aData ) );
 +}
 \end{lstlisting}
+
+\update You suggested an error for contact in parallel. This is no longer needed: rays now also
+find facets on other processes (branch \texttt{parallel-contact}, commits \texttt{4045ed87e} and
+\texttt{1cfb630bd}). Contact sensitivities still stop with an error in parallel.
 
 % ======================================================================
 \section{Surface mesh and ray casting}
@@ -519,9 +547,20 @@ $f^2$, while the sensitivities used $f$. Factors of 0 and 1 hide this, because t
 \fix The factor is applied in one place, inside the smoothing functions, because their sensitivities
 already include it there.
 
-\textbf{Note:} user-defined smoothing functions receive the scaling function as an argument and must now
-apply it themselves. No input file in the repository uses such a function, but other input files that do
-must be updated.
+\update We adopted your design. Smoothing functions no longer know the scaling. They return the plain
+displacement $\bm R_i$ and its derivative, and \code{regularize()} applies the diagonal scaling matrix
+$\bm F_i$ to both:
+\begin{equation*}
+\vx_i^{k+1}=\vx_i^k+\bm F_i\,\bm R_i(\vx^k),\qquad
+\bm S_i^{k+1}=\bm S_i^k+\bm F_i\sum_j\frac{\partial\bm R_i}{\partial\vx_j^k}\,\bm S_j^k,\qquad
+\bm S_i=\frac{\partial\vx_i}{\partial\text{ADV}}.
+\end{equation*}
+Built-in smoothing now runs one pass per factor. Taubin smoothing is therefore the isotropic Laplacian with two
+factors, and its separate functions were removed, as was the anisotropic type, which was never implemented.
+
+\textbf{Update your input files:} user-defined smoothing functions lose their last argument. The sensitivity
+function must return $\partial\bm R_i/\partial\vx_j$, \emph{without} the identity matrix for $i=j$. Functions
+are loaded by name only, so an old function still loads, and can give wrong results without any message.
 
 \bug{G3}{Smoothing: sensitivities overwritten while still needed}
 \begin{facts}
@@ -590,6 +629,8 @@ on the design.
 
 \fix With smoothing active, these vertices are reset to their original position before smoothing.
 
+\update As you suggested, \code{import_advs()} now simply resets all vertices at the start.
+
 \bug{G7}{Loosened intersection tolerance}
 \begin{facts}
 \item[Status] Committed, \texttt{7d4b985d7}
@@ -630,6 +671,13 @@ field of a geometry.
 +    }
  }
 \end{lstlisting}
+
+\update You are right that the fields of a surface mesh are called \code{..._PERT_0} and so on, and
+never match the name of the geometry. Comparing field names would not help, however:
+\code{get_mtk_fields()} returns an empty list for surface meshes, so there is never a remapped field to
+compare to. The error for remeshing was thus never reached. In our test with a finer mesh, the run
+instead stopped later with an HMR error about a node that does not exist. A surface mesh with B-spline fields now remembers its mesh, and stops with an error if it is
+discretized on a different one. Test: ``Discretized surface meshes cannot be remeshed''.
 
 \bug{G9}{Level set dependency update reads invalid entries}
 \begin{facts}
@@ -685,7 +733,7 @@ original list was updated.
 \problem With \code{triangulate_all}, uncut cells were added to the list of all intersected cells, but
 not to the new list that the regular subdivision reads. They were never triangulated.
 
-\fix Mark these cells for regular subdivision by setting \code{tRegular = true}.
+\fix Mark these cells for regular subdivision. The lists were later redefined, see \bugref{X2}.
 
 \bug{X2}{Post-triangulation decomposes the wrong cells}
 \begin{facts}
@@ -700,38 +748,56 @@ list, which still held the cut cells, so those were subdivided a second time and
 not.
 
 \fix Replace all three lists for this step (the Delaunay list is emptied), and restore all three
-afterwards. Post-triangulation together with Delaunay cells is untested, because it needs GEOMPACK.
+afterwards.
+
+\update We adopted your definition of the lists, which also corrects \bugref{X3} and \bugref{X4}:
+\begin{itemize}
+\item \code{mRegularSubdivisionBgCellInds} and \code{mDelaunayBgCellInds} do not overlap;
+\item \code{mAllDecomposedBgCellInds} (before: \code{mAllIntersectedBgCellInds}) contains both, and after
+  post-triangulation also the uncut cells;
+\item \code{mAllNonIntersectedBgCellInds} contains all other cells.
+\end{itemize}
+This fixed three more bugs. Each has a test that fails before and passes after:
+\begin{itemize}
+\item With second-order elements, the midside nodes of cells triangulated in post were missing from the
+  vertex groups of these cells.
+\item \code{triangulate_all} together with \code{triangulate_all_in_post} stopped with an error.
+\item The octree refinement used a counter as the cell index, and stopped with an error if the cut cells were not the first ones.
+\end{itemize}
+Post-triangulation together with Delaunay cells is now tested in 3D with GEOMPACK. The tests are in
+\code{UT_XTK_Background_Cell_Lists.cpp}.
 
 \bug{X3}{Cells with surface points treated as uncut}
 \begin{facts}
 \item[File] \code{XTK/src/cl_XTK_Integration_Mesh_Generator.cpp}
 \item[Status] Committed, \texttt{f80152236}
-\item[Test] ``XTK cells with surface points''. Fails before, passes after.
+\item[Test] ``XTK background cell lists''. Fails before, passes after.
 \end{facts}
 
 \problem A surface mesh vertex can lie inside a cell whose edges are not cut. The search for intersected
 cells recognized this, but the search for uncut cells only looked at the edges. Such a cell was in both
 lists and would be decomposed twice.
 
-\fix The search for uncut cells now also checks \code{has_surface_points}.
+\fix The search for uncut cells also checked \code{has_surface_points}. It now takes all cells that were not
+decomposed, so the two searches cannot disagree (see \bugref{X2}).
 
 \bug{X4}{Delaunay cells missing from the list of decomposed cells}
 \begin{facts}
 \item[Files] \code{XTK/src/cl_XTK_Elevate_Order_Interface.cpp}, \code{cl_XTK_Octree_Interface.cpp}
 \item[Status] Committed, \texttt{f80152236}
-\item[Test] ``XTK decomposition algorithms return all intersected cells''. Fails before, passes after.
+\item[Test] ``XTK decomposition algorithms return all decomposed cells''. Fails before, passes after.
 \end{facts}
 
 \problem Raising the element order and the octree refinement work on every decomposed cell, but
 \code{get_decomposed_cell_indices} returned only those from regular subdivision.
 
-\fix Return \code{mAllIntersectedBgCellInds}.
+\fix Return the list of all decomposed cells, \code{mAllDecomposedBgCellInds} (see \bugref{X2}).
 
 \bug{X5}{Delaunay request silently ignored without GEOMPACK}
 \begin{facts}
 \item[File] \code{XTK/src/cl_XTK_Integration_Mesh_Generator.cpp}
 \item[Status] Committed, \texttt{f80152236}
-\item[Test] ``XTK cells with surface points''. Fails before, passes after.
+\item[Test] ``XTK background cell lists'', in a build without GEOMPACK. Fails before, passes after.
 \end{facts}
 
 \problem The Delaunay triangulation needs the GEOMPACK library. In a build without it, cells that
@@ -743,8 +809,9 @@ requested it were taken off the regular list and then not decomposed at all, wit
 \bug{X6}{Large work arrays on the stack}
 \begin{facts}
 \item[File] \code{XTK/src/cl_XTK_Delaunay_Subdivision_Interface.cpp}
-\item[Status] Committed, \texttt{f80152236}. \textbf{Not tested}: only the syntax was checked, because no available build has
-  GEOMPACK. Please run this with a GEOMPACK build.
+\item[Status] Committed, \texttt{f80152236}
+\item[Test] No automated test. Run by hand with GEOMPACK: 200,000 cubes with one interior point each and a
+  stack of 8\,MB. The old code crashes, the new code creates all 2.4 million tetrahedra.
 \end{facts}
 
 \problem Work arrays were allocated with \code{alloca}. This memory is on the stack and is only released
@@ -846,20 +913,27 @@ Results may differ from earlier runs in these cases:
 \item points whose ray passes through a vertex of a 2D surface mesh (\bugref{R3});
 \item \code{triangulate_all} and post-triangulation (\bugref{X1}, \bugref{X2}).
 \end{itemize}
-User-defined smoothing functions now have to apply the scaling themselves (see \bugref{G2}).
+User-defined smoothing functions have a new interface and must be updated (see \bugref{G2}). The isotropic
+Laplacian now uses all given factors, one pass each; before, it only used the first one.
 
 \section{Testing}
 
-The full test suite was run on the final code with all fixes: \textbf{137 of 137 tests passed}. This was a debug
-build with Armadillo and ArborX, without GEOMPACK. The GEN, MTK, XTK and SDF unit tests ran on 1, 2 and 4
-ranks.
+Everything below was run on the final code, including the changes after your feedback, with Armadillo, ArborX
+and without link-time optimization.
+\begin{itemize}
+\item \textbf{Debug build, without GEOMPACK:} the full test suite, \textbf{200 of 200 tests passed}. It runs
+  the GEN, MTK, XTK and SDF unit tests on 1, 2 and 4 ranks.
+\item \textbf{Release build, without GEOMPACK:} the full test suite, \textbf{190 of 190 tests passed}.
+\item \textbf{Debug build, with GEOMPACK:} the XTK and GEN unit tests on 1, 2 and 4 ranks, and the shape
+  sensitivity example in 2D and for all 12 geometries in 3D on 1 rank. All passed.
+\end{itemize}
 
-\textbf{Not tested:} release builds, the Eigen backend, anything that needs GEOMPACK, contact examples in
-parallel, and 3D Seitz or Mlika contact in a complete example.
+\textbf{Not tested:} the Eigen backend, a release build with GEOMPACK, contact sensitivities in parallel (not
+supported), 3D Seitz or Mlika contact in a complete example, and contact on more than 4 ranks.
 
 \section{Questions for the developers}
 
-Two changes on the branch had no explanation. Please check them and let us know:
+These questions are still open. Please check them and let us know:
 \begin{enumerate}
 \item \textbf{Shape sensitivity tolerance.} In \code{Shape_Sensitivity_Bspline/example_test_case.cpp}, the
   margin was raised by a factor of $10^8$, to \code{1.0e8 * MORIS_REAL_EPS} (about $2\times10^{-8}$). Was
@@ -867,6 +941,7 @@ Two changes on the branch had no explanation. Please check them and let us know:
   needed?
 \item \textbf{Parabolic Indenter reference.} Commit \texttt{77a0d9a96} changed the reference values, by about
   0.1\% for case~0. Which change in the code caused this, and how was the new value verified?
+\item \textbf{Small facets.} Do you have an example where ignoring the second derivatives helps (\bugref{C6})?
 \end{enumerate}
 
 A comment in the same shape sensitivity test says that the smoothing sensitivities are correct and that
