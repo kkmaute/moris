@@ -49,6 +49,9 @@ namespace moris
 
     std::string tMeshSets = "HMR_dummy_n_p0,HMR_dummy_c_p0";
 
+    // Sides with traction; sides that the body does not touch are ignored
+    std::string tTractionSets = "SideSet_1_n_p0,SideSet_1_c_p0,SideSet_3_n_p0,SideSet_3_c_p0";
+
     // Analytic function for surface mesh
     Vector< real > SM_Perturbation( const Matrix< DDRMat >& aFacetVertexCoordinates,
             const Vector< real >&                           aADVs )
@@ -171,24 +174,32 @@ namespace moris
         return tDConstraintDCriteria;
     }
 
+    //--------------------------------------------------------------------------------------------------------------
+
+    // Traction in y direction
     void
     Func_Traction_U(
             moris::Matrix< moris::DDRMat >&           aPropMatrix,
             Vector< moris::Matrix< moris::DDRMat > >& aParameters,
             moris::fem::Field_Interpolator_Manager*   aFIManager )
     {
-        if ( aFIManager->get_IG_geometry_interpolator()->valx()( 1 ) < 0.2 )
-        {
-            aPropMatrix = { { 0.0 },
-                { aParameters( 0 )( 0 ) },
-                { 0.0 } };
-        }
-        else
-        {
-            aPropMatrix = { { 0.0 },
-                { 0.0 },
-                { 0.0 } };
-        }
+        aPropMatrix = { { 0.0 }, { aParameters( 0 )( 0 ) }, { 0.0 } };
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    // Body load, varies in space such that it also strains bodies that are only held by the bedding
+    void
+    Func_Body_Load(
+            moris::Matrix< moris::DDRMat >&           aPropMatrix,
+            Vector< moris::Matrix< moris::DDRMat > >& aParameters,
+            moris::fem::Field_Interpolator_Manager*   aFIManager )
+    {
+        const Matrix< DDRMat > tCoordinates = aFIManager->get_IG_geometry_interpolator()->valx();
+
+        aPropMatrix = { { tCoordinates( 0 ) + 0.5 * tCoordinates( 1 ) },
+            { 1.0 - tCoordinates( 0 ) * tCoordinates( 2 ) },
+            { tCoordinates( 1 ) - 0.5 * tCoordinates( 2 ) } };
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -430,6 +441,17 @@ namespace moris
         aParameterLists.set( "function_parameters", "1.0" );
         aParameterLists.set( "value_function", "Func_Traction_U" );
 
+        // create parameter list for body load
+        aParameterLists( FEM::PROPERTIES ).add_parameter_list();
+        aParameterLists.set( "property_name", "PropBodyLoad" );
+        aParameterLists.set( "value_function", "Func_Body_Load" );
+
+        // create parameter list for bedding, which holds bodies that do not touch the boundary
+        aParameterLists( FEM::PROPERTIES ).add_parameter_list();
+        aParameterLists.set( "property_name", "PropBedding" );
+        aParameterLists.set( "function_parameters", "1.0" );
+        aParameterLists.set( "value_function", "Func_Const" );
+
         // create parameter list for property 7
         aParameterLists( FEM::PROPERTIES ).add_parameter_list();
         aParameterLists.set( "property_name", "PropPoisson" );
@@ -459,6 +481,7 @@ namespace moris
         aParameterLists( FEM::IWG ).add_parameter_list();
         aParameterLists.set( "IWG_name", "IWGBulkU_1" );
         aParameterLists.set( "IWG_type", fem::IWG_Type::STRUC_LINEAR_BULK );
+        aParameterLists.set( "leader_properties", "PropBodyLoad,Load;PropBedding,Bedding" );
         aParameterLists.set( "dof_residual", "UX,UY,UZ" );
         aParameterLists.set( "leader_dof_dependencies", "UX,UY,UZ" );
         aParameterLists.set( "leader_constitutive_models", "CMStrucLinIso1,ElastLinIso" );
@@ -482,7 +505,7 @@ namespace moris
         aParameterLists.set( "dof_residual", "UX,UY,UZ" );
         aParameterLists.set( "leader_dof_dependencies", "UX,UY,UZ" );
         aParameterLists.set( "leader_properties", "PropTraction,Traction" );
-        aParameterLists.set( "mesh_set_names", "" );
+        aParameterLists.set( "mesh_set_names", tTractionSets );
 
         //------------------------------------------------------------------------------
         // create parameter list for IQI 4
@@ -528,7 +551,7 @@ namespace moris
         //------------------------------------------------------------------------------
         // fill the computation part of the parameter list
         aParameterLists( FEM::COMPUTATION );
-        // aParameterLists.set("finite_difference_scheme",  fem::FDScheme_Type::POINT_3_CENTRAL ) ;
+        aParameterLists.set( "finite_difference_scheme", fem::FDScheme_Type::POINT_3_CENTRAL );
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -591,7 +614,7 @@ namespace moris
         aParameterLists.set( "library", MORIS_EXAMPLE_INPUT_LIBRARY );
 
         aParameterLists( OPT::ALGORITHMS ).add_parameter_list( opt::Optimization_Algorithm_Type::SWEEP );
-        aParameterLists.set( "finite_difference_epsilons", "1E-6" );
+        aParameterLists.set( "finite_difference_epsilons", "3E-7" );
         aParameterLists.set( "hdf5_path", "shape_opt_test_3D.hdf5" );
         aParameterLists.set( "evaluate_objective_gradients", true );
         aParameterLists.set( "evaluate_constraint_gradients", true );
