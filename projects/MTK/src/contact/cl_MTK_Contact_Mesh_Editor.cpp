@@ -12,6 +12,10 @@
 #include "cl_MTK_MappingResult.hpp"
 #include "cl_MTK_PointPairs.hpp"
 #include "cl_MTK_Nonconformal_Side_Cluster.hpp"
+#include "cl_MTK_Nonconformal_Side_Set.hpp"
+#include "cl_MTK_Mesh_DataBase_IP.hpp"
+#include "cl_MTK_Set_Communicator.hpp"
+#include "cl_Communication_Tools.hpp"
 #include "cl_Matrix.hpp"
 #include "cl_Vector.hpp"
 #include "fn_assert.hpp"
@@ -38,30 +42,23 @@ namespace moris::mtk
         // Map from every cluster on the leader side to every cluster on which a mapping was successful on the follower side.
         // The second map stores all indices in the aMappingResult that belong to this cluster pair.
         // This stage does not yet group the indices by the cell pairs.
-        // Note: Even if a cluster has not been successfully mapped, we need to store an empty map for this cluster!
-        // This is necessary to add "no-op" nonconformal side sets to the IGMesh to get the displacement values at those nodes as well.
+        // Clusters without any successfully mapped point are not part of the map.
         uint const tNumClusters = mSideSets( aMappingResult.mSourceMeshIndex )->get_num_clusters_on_set();
 
         std::unordered_map< moris_index, std::map< std::pair< moris_index, moris_index >, Vector< moris_index > > > tClusterPairs( tNumClusters );
         for ( moris_index i = 0; i < static_cast< moris_index >( aMappingResult.mSourceClusterIndex.size() ); ++i )
         {
             moris_index const &tSourceClusterIndex = aMappingResult.mSourceClusterIndex( i );
-            if ( aMappingResult.mTargetClusterIndex( i ) == -1 )    // the mapping on this cluster (in this result index) was not successful
+            moris_index const &tTargetClusterIndex = aMappingResult.mTargetClusterIndex( i );
+            if ( tTargetClusterIndex == gNoIndex )    // the point was not mapped
             {
-                if ( tClusterPairs.find( tSourceClusterIndex ) == tClusterPairs.end() )    // the cluster has not been mapped yet (prevents overwriting of the map)
-                {
-                    tClusterPairs[ tSourceClusterIndex ] = {};    // empty map for clusters that have not been mapped
-                }
+                continue;
             }
-            else
-            {
-                moris_index const &tTargetClusterIndex = aMappingResult.mTargetClusterIndex( i );
-                moris_index const &tTargetSideSetIndex = aMappingResult.mTargetSideSetIndices( i );
 
-                // to locate the correct cluster pair, we need to provide the cluster index as well as the side set on which the cluster is located
-                std::pair< moris_index, moris_index > const tTargetLocator = std::make_pair( tTargetClusterIndex, tTargetSideSetIndex );
-                tClusterPairs[ tSourceClusterIndex ][ tTargetLocator ].push_back( i );
-            }
+            // to locate the correct cluster pair, we need to provide the cluster index as well as the side set on which the cluster is located
+            moris_index const                          &tTargetSideSetIndex = aMappingResult.mTargetSideSetIndices( i );
+            std::pair< moris_index, moris_index > const tTargetLocator      = std::make_pair( tTargetClusterIndex, tTargetSideSetIndex );
+            tClusterPairs[ tSourceClusterIndex ][ tTargetLocator ].push_back( i );
         }
         return tClusterPairs;
     }
@@ -95,34 +92,6 @@ namespace moris::mtk
         // loop over every cluster of the source side and create a nonconformal side cluster for each mapped target cluster
         for ( const auto &[ tSourceClusterIndex, tTargetClusterToResultMap ] : tClusterPairs )
         {
-            // every cluster contains the list of points that got mapped from one cell to another. The first integration point pairs object corresponds to the first
-            // cell in the cluster and so on. If the did not get mapped, the lists will be empty. However, we still need to create at least one empty cluster object
-            // for each cluster to be able to request displacement values at the nodes of those clusters during the remapping.
-            if ( tTargetClusterToResultMap.empty() )
-            {
-                // Simply use an arbitrary cluster from another set... since this cluster will never be actually evaluated, it does not matter which one we use.
-                Cluster const *tLeaderCluster = mSideSets( tSourceMeshIndex )->get_clusters_by_index( tSourceClusterIndex );
-
-                // To get a dummy set index, we take the first that would be valid based on the candidate pairings.
-                int tDummySetIndex = -1;
-                for ( auto const &[ tCandidateSource, tCandidateTarget ] : mCandidatePairs )
-                {
-                    if ( tCandidateSource == tSourceMeshIndex )
-                    {
-                        tDummySetIndex = tCandidateTarget;
-                        break;
-                    }
-                }
-                MORIS_ASSERT( tDummySetIndex != -1, "Could not find a valid dummy set index for the nonconformal side cluster!" );
-
-                Cluster const *tDummyCluster = mSideSets( tDummySetIndex )->get_clusters_on_set()( 0 );
-                SetPair const  tSetPair      = std::make_pair( tSourceMeshIndex, tDummySetIndex );
-                tNonconformalSideClusters[ tSetPair ].emplace_back(
-                        tLeaderCluster,
-                        tDummyCluster,
-                        Vector< IntegrationPointPairs >{} );
-                continue;    // skip the rest of the loop
-            }
             for ( const auto &[ tTargetClusterLocator, tResultIndices ] : tTargetClusterToResultMap )
             {
                 Vector< IntegrationPointPairs > tIntegrationPointPairs;    // bundles of integration points that were mapped from the leader side to the follower side cells
@@ -136,7 +105,7 @@ namespace moris::mtk
                 auto const &[ tTargetClusterIndex, tTargetMeshIndex ] = tTargetClusterLocator;
                 SetPair const  tSetPair                               = std::make_pair( tSourceMeshIndex, tTargetMeshIndex );
                 Cluster const *tLeaderCluster                         = mSideSets( tSourceMeshIndex )->get_clusters_by_index( tSourceClusterIndex );
-                Cluster const *tFollowerCluster                       = mSideSets( tTargetMeshIndex )->get_clusters_by_index( tTargetClusterIndex );
+                Cluster const *tFollowerCluster                       = mPointMapper.get_cluster( tTargetMeshIndex, tTargetClusterIndex );
 
                 // append a new nonconformal side cluster
                 tNonconformalSideClusters[ tSetPair ].emplace_back(
@@ -259,6 +228,36 @@ namespace moris::mtk
         return tMappingResults;
     }
 
+    //----------------------------------------------------------------------------------------------------
+
+    void Contact_Mesh_Editor::import_contact_vertices( Interpolation_Mesh_DataBase_IP &aIPMesh )
+    {
+        for ( uint iSideSet = 0; iSideSet < mSideSets.size(); ++iSideSet )
+        {
+            // vertices of the interpolation cells on this rank
+            std::set< moris_id > tVertexIds;
+            for ( Cluster const *tCluster : mSideSets( iSideSet )->get_clusters_on_set() )
+            {
+                for ( Vertex const *tVertex : tCluster->get_interpolation_cell().get_vertex_pointers() )
+                {
+                    tVertexIds.insert( tVertex->get_id() );
+                }
+            }
+
+            Vector< moris_id > tIds;
+            tIds.reserve( tVertexIds.size() );
+            for ( const moris_id tId : tVertexIds )
+            {
+                tIds.push_back( tId );
+            }
+            mContactVertices( iSideSet ) = aIPMesh.import_contact_vertices( tIds );
+        }
+
+        mPointMapper.set_interpolation_mesh( &aIPMesh );
+    }
+
+    //----------------------------------------------------------------------------------------------------
+
     void Contact_Mesh_Editor::update_nonconformal_side_sets() const
     {
         Tracer tTracer( "Contact Mesh Editor", "Update", "Updating Nonconformal Side Sets" );
@@ -268,11 +267,37 @@ namespace moris::mtk
         // each MappingResult will contain the mapping results for one source (leader) side set to many target (follower) side sets
         Vector< MappingResult > const tMappingResults = perform_mapping( this->get_points_to_map() );
 
-        // we convert each mapping result to a list of nonconformal side clusters, grouped by the source- and target side sets
+        // Every candidate pair gets a set, even if it has no clusters. The sets are created in the same order on all ranks.
         std::map< SetPair, Vector< Nonconformal_Side_Cluster > > tConvertedResults;
-        for ( const MappingResult &tMappingResult : tMappingResults )
+        for ( SetPair const &tPair : mCandidatePairs )
         {
-            tConvertedResults.merge( convert_mapping_result_to_nonconformal_side_clusters( tMappingResult ) );
+            tConvertedResults[ tPair ];
+        }
+
+        // we convert each mapping result to a list of nonconformal side clusters, grouped by the source- and target side sets
+        uint tNumRemotePoints = 0;
+        for ( MappingResult const &tMappingResult : tMappingResults )
+        {
+            for ( auto &[ tSetPair, tClusters ] : convert_mapping_result_to_nonconformal_side_clusters( tMappingResult ) )
+            {
+                tConvertedResults.at( tSetPair ) = std::move( tClusters );
+            }
+
+            // count the points that are mapped onto facets of other ranks
+            for ( uint iPoint = 0; iPoint < tMappingResult.mTargetClusterIndex.size(); ++iPoint )
+            {
+                const moris_index tClusterIndex = tMappingResult.mTargetClusterIndex( iPoint );
+                if ( tClusterIndex != gNoIndex && mPointMapper.is_remote_cluster( tMappingResult.mTargetSideSetIndices( iPoint ), tClusterIndex ) )
+                {
+                    ++tNumRemotePoints;
+                }
+            }
+        }
+        if ( par_size() > 1 )
+        {
+            tNumRemotePoints = sum_all( tNumRemotePoints );
+            mHasRemotePoints = mHasRemotePoints || tNumRemotePoints > 0;
+            MORIS_LOG_SPEC( "Contact points mapped onto other processors", tNumRemotePoints );
         }
 
         // get the total number of nonconformal side clusters to reserve the correct amount of memory
@@ -282,42 +307,36 @@ namespace moris::mtk
                 0,
                 []( size_t aSum, auto const &aPair ) { return aSum + aPair.second.size(); } );
 
-        // std::cout << "Number of nonconformal side clusters: " << tNumNonconformalSideClusters << std::endl;
-
-        // every possible nonconformal set has to be (at least) created (even if it does not contain any clusters)
-        // We therefore take all candidate pairs and remove the ones that will be created based on the mapping.
-        // the remaining set pairs will be used to create empty nonconformal side sets.
-        std::set< SetPair > tAllPossibleSetPairs;
-        for ( const std::pair< moris_index, moris_index > &tPair : mCandidatePairs )
-        {
-            tAllPossibleSetPairs.insert( tPair );
-        }
-
         // the number of nonconformal side clusters that get stored in the IGMesh has to be reserved beforehand.
         // If a reallocation of memory would be necessary, the pointers to the nonconformal side clusters would be invalidated, which would
         // lead to wrong references being stored in the nonconformal side sets.
         mIGMesh->reserve_nonconformal_side_clusters( tNumNonconformalSideClusters );
+
         // each group of unique source- and target side set-pairs will be stored in a nonconformal side set
+        Vector< Set * > tSets;
         for ( auto const &[ tSetPair, tNonconformalSideClusters ] : tConvertedResults )
         {
-            tAllPossibleSetPairs.erase( tSetPair );
+            std::string const tName = this->get_nonconformal_side_set_name( tSetPair );
             mIGMesh->add_nonconformal_side_set(
-                    this->get_nonconformal_side_set_name( tSetPair ),
+                    tName,
                     tNonconformalSideClusters,
                     mSideSets( tSetPair.first )->get_set_colors()    // TODO: Is this correct? Just using the color of the first set...
             );
+
+            // sets without clusters take over the cell types of the source side set
+            auto *tSet = dynamic_cast< Nonconformal_Side_Set * >( mIGMesh->get_set_by_name( tName ) );
+            tSet->set_interpolation_info_from_source( *mSideSets( tSetPair.first ) );
+            tSets.push_back( tSet );
         }
 
-        // create empty nonconformal side sets for the remaining candidate pairs
-        for ( const SetPair &tSetPair : tAllPossibleSetPairs )
+        // ranks without a part of the source side set get the cell types from the others
+        if ( par_size() > 1 )
         {
-            mIGMesh->add_nonconformal_side_set(
-                    this->get_nonconformal_side_set_name( tSetPair ),
-                    Vector< Nonconformal_Side_Cluster >{},
-                    mSideSets( tSetPair.first )->get_set_colors()    // TODO: Is this correct? Just using the color of the first set...
-            );
+            Set_Communicator tSetCommunicator( tSets );
         }
     }
+
+    //----------------------------------------------------------------------------------------------------
 
     std::string Contact_Mesh_Editor::get_nonconformal_side_set_name( Contact_Mesh_Editor::SetPair const &tSetPair ) const
     {

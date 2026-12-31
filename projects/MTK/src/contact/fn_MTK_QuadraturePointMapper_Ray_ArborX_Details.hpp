@@ -20,6 +20,7 @@
 #include <Kokkos_View.hpp>
 #include <decl/Kokkos_Declare_SERIAL.hpp>
 #include <sys/types.h>
+#include <map>
 #include <unordered_map>
 
 using moris::moris_index;
@@ -35,6 +36,11 @@ namespace moris::mtk::arborx
      * The values are the indices of the rays that intersect with the respective cell.
      */
     using cell_locator_map = index_map< index_map< moris::Vector< moris_index > > >;
+
+    /**
+     * @brief Mapping of rays onto cells of all ranks. The key is the rank that owns the cells; the mesh and cell indices are those of the owner.
+     */
+    using distributed_cell_locator_map = std::map< moris_index, cell_locator_map >;
 
     /**
      * @brief Lightweight container holding the arrays produced by gather_surface_mesh_arrays
@@ -130,6 +136,29 @@ namespace moris::mtk::arborx
         QueryRays< MemorySpace > mQueryRays;
     };
 
+    /// Result of the distributed search. The requesting rank cannot access the boxes of the owner, so the result identifies the cell completely.
+    struct DistributedQueryResult
+    {
+        moris_index mRayIndex;
+        moris_index mMeshIndex;
+        moris_index mCellIndex;
+        moris_index mOwnerRank;
+    };
+
+    /// Called on the rank that owns the box.
+    template< typename MemorySpace >
+    struct DistributedRayIntersectionCallback
+    {
+        template< typename Predicate, typename OutputFunctor >
+        KOKKOS_FUNCTION void operator()( Predicate const &aPredicate, int const aBoxIndex, OutputFunctor const &aOut ) const
+        {
+            aOut( DistributedQueryResult{ static_cast< moris_index >( ArborX::getData( aPredicate ) ), mQueryBoxes.mMeshIndices( aBoxIndex ), mQueryBoxes.mCellIndices( aBoxIndex ), mOwnerRank } );
+        }
+
+        QueryBoxes< MemorySpace > mQueryBoxes;
+        moris_index               mOwnerRank;
+    };
+
     template< typename MemorySpace, typename ExecutionSpace >
     QueryBoxes< MemorySpace > construct_query_boxes( ExecutionSpace const &aExecutionSpace, Vector< std::pair< moris_index, Surface_Mesh > > const &aTargetSurfaceMeshes );
 
@@ -156,6 +185,15 @@ namespace moris::mtk::arborx
     //    std::unordered_map< cell_locator_tuple, Vector< moris_index >, cell_locator_hash >
     cell_locator_map
     map_rays_to_boxes(
+            MappingResult const                                                &aMappingResult,
+            Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes );
+
+    /**
+     * @brief Find the cells of all ranks whose bounding boxes are hit by the rays of this rank.
+     * Collective: every rank has to call this function, possibly without rays or target cells.
+     */
+    distributed_cell_locator_map
+    map_rays_to_distributed_boxes(
             MappingResult const                                                &aMappingResult,
             Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes );
 

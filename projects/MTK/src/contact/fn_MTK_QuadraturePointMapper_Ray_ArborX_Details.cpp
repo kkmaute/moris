@@ -11,7 +11,9 @@
 #include "cl_MTK_Surface_Mesh.hpp"
 #include "fn_MTK_QuadraturePointMapper_Ray_ArborX_Details.hpp"
 #include "cl_MTK_MappingResult.hpp"
+#include "cl_Communication_Tools.hpp"
 #include "cl_Tracer.hpp"
+#include <ArborX_DistributedTree.hpp>
 #include <unordered_map>
 
 namespace moris::mtk::arborx
@@ -212,6 +214,48 @@ namespace moris::mtk::arborx
             moris_index const tMeshIndex  = tQueryBoxes.mMeshIndices( tBoxIndex );
             moris_index const tCellIndex  = tQueryBoxes.mCellIndices( tBoxIndex );    // TODO @ff: This is trivial at the moment since box and cell indices are the same.
             tBoxRayMap[ tMeshIndex ][ tCellIndex ].push_back( tPointIndex );
+        }
+
+        return tBoxRayMap;
+    }
+
+    //----------------------------------------------------------------------------------------------------
+
+    distributed_cell_locator_map
+    map_rays_to_distributed_boxes(
+            moris::mtk::MappingResult const                                           &aMappingResult,
+            moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes )
+    {
+        Tracer tTracer( "Quadrature Point Mapper", "Map", "Perform distributed raytracing with ArborX" );
+
+        MORIS_ASSERT( Kokkos::is_initialized(), "Kokkos has not been initialized - needed by ArborX." );
+
+        using ExecutionSpace = Kokkos::DefaultExecutionSpace;
+        using MemorySpace    = ExecutionSpace::memory_space;
+        ExecutionSpace tExecutionSpace{};
+
+        // boxes and rays of this rank
+        QueryBoxes< MemorySpace > tQueryBoxes = construct_query_boxes< MemorySpace >( tExecutionSpace, aTargetSurfaceMeshes );
+        QueryRays< MemorySpace >  tQueryRays  = construct_query_rays< MemorySpace >( tExecutionSpace, aMappingResult );
+
+        // search the boxes of all ranks
+        ArborX::DistributedTree< MemorySpace > tTree( get_comm(), tExecutionSpace, tQueryBoxes );
+
+        Kokkos::View< DistributedQueryResult *, MemorySpace > tResults( "values", 0 );
+        Kokkos::View< int *, MemorySpace >                    tOffsets( "offsets", 0 );
+        tTree.query(
+                tExecutionSpace,
+                tQueryRays,
+                DistributedRayIntersectionCallback< MemorySpace >{ tQueryBoxes, static_cast< moris_index >( par_rank() ) },
+                tResults,
+                tOffsets );
+
+        // group the rays by cell; two consecutive rays belong to one point, see map_rays_to_boxes()
+        distributed_cell_locator_map tBoxRayMap;
+        for ( size_t iResult = 0; iResult < tResults.extent( 0 ); ++iResult )
+        {
+            DistributedQueryResult const &tResult = tResults( iResult );
+            tBoxRayMap[ tResult.mOwnerRank ][ tResult.mMeshIndex ][ tResult.mCellIndex ].push_back( tResult.mRayIndex / 2 );
         }
 
         return tBoxRayMap;

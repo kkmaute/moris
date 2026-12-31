@@ -15,6 +15,9 @@
 #include "cl_MTK_Mesh_Core.hpp"
 #include "cl_TOL_Memory_Map.hpp"
 
+#include <map>
+#include <memory>
+
 namespace moris::mtk
 {
     // Forward declratios to
@@ -34,6 +37,12 @@ namespace moris::mtk
 
         // Vertex Information
         Vector< Vertex_DataBase > mVertices;
+
+        // vertices on contact interfaces that were imported from other ranks; their indices follow those of mVertices
+        Vector< std::unique_ptr< Vertex > > mContactVertices;
+
+        // complete copies of vertices in mVertices whose interpolation is not available on this rank
+        std::map< moris_index, std::unique_ptr< Vertex > > mContactVertexOverrides;
 
         // coordinates matrix to store all the coordinates
         Matrix< moris::DDRMat > mVertexCoordinates;
@@ -93,6 +102,19 @@ namespace moris::mtk
          *
          */
         ~Interpolation_Mesh_DataBase_IP() override;
+
+        // ----------------------------------------------------------------------------
+
+        /**
+         * @brief Make vertices of all ranks available on this rank, including their interpolation.
+         *
+         * Collective. The communication table is extended to all ranks, because contact can connect
+         * ranks that are no neighbors in the mesh. Has to be called before the degrees of freedom are created.
+         *
+         * @param aVertexIds Global ids of the vertices that this rank contributes; may be empty.
+         * @return Indices of the vertices contributed by all ranks, sorted by their global ids.
+         */
+        Vector< moris_index > import_contact_vertices( Vector< moris_id > const & aVertexIds );
 
         /**
          * Gets the background mesh of this mesh.

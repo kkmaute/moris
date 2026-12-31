@@ -14,6 +14,9 @@
 #include "cl_MTK_Enums.hpp"
 #include "fn_assert.hpp"
 #include "cl_Vector.hpp"
+#include "cl_Communication_Tools.hpp"
+#include "cl_MTK_Interpolation_Mesh.hpp"
+#include "cl_MTK_Standin_Supply.hpp"
 #include "cl_Matrix.hpp"
 #include "cl_Json_Object.hpp"
 #include "cl_MTK_MappingResult.hpp"
@@ -37,6 +40,7 @@ namespace moris::mtk
             : QuadraturePointMapper( aIGMesh, aSideSets, aCandidatePairs )
             , mSurfaceMeshes( initialize_surface_meshes( aIGMesh, aSideSets ) )
             , mReferenceSurfaceMeshes( mSurfaceMeshes )    // copy the surface meshes to the reference meshes
+            , mIGMesh( aIGMesh )
     {
     }
 
@@ -309,5 +313,73 @@ namespace moris::mtk
 
             tSurfaceMesh.refresh_derived_quantities();
         }
+    }
+
+    //----------------------------------------------------------------------------------------------------
+
+    bool QuadraturePointMapper_Ray::is_remote_cluster( moris_index aMeshIndex, moris_index aClusterIndex ) const
+    {
+        return aClusterIndex >= static_cast< moris_index >( get_side_sets()( aMeshIndex )->get_num_clusters_on_set() );
+    }
+
+    //----------------------------------------------------------------------------------------------------
+
+    Cluster const *QuadraturePointMapper_Ray::get_cluster( moris_index aMeshIndex, moris_index aClusterIndex ) const
+    {
+        Side_Set const *tSideSet = get_side_sets()( aMeshIndex );
+        if ( !this->is_remote_cluster( aMeshIndex, aClusterIndex ) )
+        {
+            return tSideSet->get_clusters_by_index( aClusterIndex );
+        }
+        return mRemoteClusters( aClusterIndex - tSideSet->get_num_clusters_on_set() ).get();
+    }
+
+    //----------------------------------------------------------------------------------------------------
+
+    std::map< QuadraturePointMapper_Ray::Facet_Key, QuadraturePointMapper_Ray::Remote_Facet >
+    QuadraturePointMapper_Ray::acquire_remote_facets( Vector< Facet_Key > const &aFacets ) const
+    {
+        Tracer tTracer( "Quadrature Point Mapper", "Map", "Acquire Facets of Other Ranks" );
+
+        // ask the owners for the current state of the facets
+        Vector< Standin_Bundle > tRequests;
+        tRequests.reserve( aFacets.size() );
+        for ( auto const &[ tOwnerRank, tMeshIndex, tFacetIndex ] : aFacets )
+        {
+            Standin_Bundle tRequest;
+            tRequest.mOwnerRank       = tOwnerRank;
+            tRequest.mRequesterRank   = par_rank();
+            tRequest.mMeshIndex       = tMeshIndex;
+            tRequest.mOwnerFacetIndex = tFacetIndex;
+            tRequests.push_back( tRequest );
+        }
+        Vector< Standin_Bundle > const tBundles = Contact_Standin_Supply::exchange( tRequests, mSurfaceMeshes );
+
+        // create clusters for new facets and update the known ones
+        std::map< Facet_Key, Remote_Facet > tFacets;
+        for ( Standin_Bundle const &tBundle : tBundles )
+        {
+            Facet_Key const tKey{ tBundle.mOwnerRank, tBundle.mMeshIndex, tBundle.mOwnerFacetIndex };
+
+            // indices beyond those of this rank identify the facets of other ranks
+            auto const [ tEntry, tIsNew ] = mRemoteClusterPositions.try_emplace( tKey, mRemoteClusters.size() );
+            moris_index const tPosition   = tEntry->second;
+            moris_index const tCellIndex  = mIGMesh->get_num_elems() + tPosition;
+            if ( tIsNew )
+            {
+                moris_index const tIPCellIndex = ( mIPMesh == nullptr ? 0 : mIPMesh->get_num_elems() ) + tPosition;
+                mRemoteClusters.emplace_back( std::make_unique< Standin_Side_Cluster >( tBundle, tCellIndex, tIPCellIndex, mIPMesh ) );
+            }
+            else
+            {
+                mRemoteClusters( tPosition )->refresh( tBundle );
+            }
+
+            Remote_Facet &tFacet = tFacets[ tKey ];
+            tFacet.mCluster      = mRemoteClusters( tPosition ).get();
+            tFacet.mCellIndex    = tCellIndex;
+            tFacet.mClusterIndex = get_side_sets()( tBundle.mMeshIndex )->get_num_clusters_on_set() + tPosition;
+        }
+        return tFacets;
     }
 }    // namespace moris::mtk

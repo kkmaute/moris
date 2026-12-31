@@ -24,6 +24,8 @@ using PointMapper = moris::mtk::QuadraturePointMapper_Ray_Dummy;
 
 namespace moris::mtk
 {
+    class Interpolation_Mesh_DataBase_IP;
+
     class Contact_Mesh_Editor
     {
       public:    // member functions
@@ -37,9 +39,35 @@ namespace moris::mtk
                 , mSideSets( aCandidateSideSet )
                 , mCandidatePairs( aCandidatePairs )
                 , mPointMapper( PointMapper( aIGMesh, aCandidateSideSet, aCandidatePairs ) )
+                , mContactVertices( aCandidateSideSet.size() )
         {
         }
 
+        /**
+         * @brief Make the interpolation vertices on all contact interfaces available on every rank.
+         *
+         * Collective; has to be called before the first update and before the degrees of freedom are created.
+         * Contact pairs change during the analysis. Since every rank knows all potential contact vertices from
+         * the beginning, the layout of the distributed vectors does not depend on the current pairs.
+         */
+        void import_contact_vertices( Interpolation_Mesh_DataBase_IP &aIPMesh );
+
+        /**
+         * @brief Indices of the interpolation vertices on a side set, including those of all other ranks.
+         * Empty unless import_contact_vertices() was called.
+         */
+        Vector< moris_index > const &get_contact_vertices( moris_index aSideSetIndex ) const { return mContactVertices( aSideSetIndex ); }
+
+        /** @brief Pairs of source and target side sets; the indices refer to get_side_sets(). */
+        Vector< std::pair< moris_index, moris_index > > const &get_candidate_pairs() const { return mCandidatePairs; }
+
+        /** @brief Name of the contact set for a pair of source and target side sets. */
+        std::string get_nonconformal_side_set_name( std::pair< moris_index, moris_index > const &aSetPair ) const;
+
+        /** @brief Whether any rank ever mapped a point onto a facet of another rank. The same on all ranks. */
+        bool has_remote_points() const { return mHasRemotePoints; }
+
+        /** @brief Search the contact pairs for the current deformation. Collective. */
         void update_nonconformal_side_sets() const;
 
         void update_ip_element_displacements( std::vector< std::tuple< moris_index, Matrix< DDRMat > > > const &aIPElementDisplacements );
@@ -101,8 +129,6 @@ namespace moris::mtk
         std::map< SetPair, Vector< Nonconformal_Side_Cluster > >
         convert_mapping_result_to_nonconformal_side_clusters( MappingResult const &aMappingResult ) const;
 
-        std::string get_nonconformal_side_set_name( SetPair const &tSetPair ) const;
-
         static std::pair< std::string, std::string > get_leaderphase_from_set_name( std::string const &aSideSetName );
 
         /**
@@ -150,6 +176,11 @@ namespace moris::mtk
         PointMapper                                     mPointMapper;
         real                                            mMaxNegativeRayLength;
         real                                            mMaxPositiveRayLength;
+
+        // interpolation vertices of all ranks on each side set
+        Vector< Vector< moris_index > > mContactVertices;
+
+        mutable bool mHasRemotePoints = false;
     };
 }    // namespace moris::mtk
 #endif    // MORIS_CL_MTK_CONTACT_MESH_EDITOR_HPP
