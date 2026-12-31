@@ -1387,7 +1387,8 @@ namespace moris::mtk
 
         if ( aAddElemCmap && par_size() > 1 )
         {
-            Exodus_IO_Helper tMTKExoIO( aFileName.c_str() );
+            // the copy of the file needs the global mesh data
+            Exodus_IO_Helper tMTKExoIO( aFileName, 0, true );
             add_element_cmap_to_exodus( aFileName, tMTKExoIO );
         }
 

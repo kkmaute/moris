@@ -64,7 +64,11 @@ namespace moris::mtk
 
     Exodus_IO_Helper::~Exodus_IO_Helper()
     {
-        ex_close( mExoFileId );
+        // the file has already been closed if a copy of it was created
+        if ( mExoFileId >= 0 )
+        {
+            ex_close( mExoFileId );
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -100,6 +104,11 @@ namespace moris::mtk
 
         // Create the file name
         std::string tNewTitle = get_file_name( aFileName.c_str() );
+
+        // Close the existing file, because the new file may have the same name and netCDF cannot create a file
+        // that is open. The constructor has loaded all data that is copied below.
+        ex_close( mExoFileId );
+        mExoFileId = -1;
 
         // Create a new exodus file (clobber if already there)
         int tNewExoFileId = ex_create(
