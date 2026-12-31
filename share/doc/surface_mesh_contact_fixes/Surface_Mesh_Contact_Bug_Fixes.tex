@@ -52,7 +52,7 @@
 \section{Overview}
 
 The branch \texttt{surface\_mesh-contact} was merged into \texttt{cmake-refactor} (merge commit
-\texttt{4bf0643b2}). The merged code was then reviewed, and this document explains the 35 fixes that
+\texttt{4bf0643b2}). The merged code was then reviewed, and this document explains the 36 fixes that
 came out of the merge and the review. For each bug it states what went wrong, the cause in the code,
 the fix, and the test that now guards it.
 
@@ -65,7 +65,7 @@ Section~\ref{sec:lessons} collects the patterns that are worth remembering.
 \item \textbf{Merge}: fixed while resolving the merge, part of \texttt{4bf0643b2}.
 \item \textbf{Committed}: a separate commit after the merge; the hash is given.
 \end{itemize}
-\textbf{These are not proposals: all 35 fixes are already in the code.} They are on GitHub in the branch
+\textbf{These are not proposals: all 36 fixes are already in the code.} They are on GitHub in the branch
 \texttt{parallel-contact}, but not yet in \texttt{cmake-refactor}. To get them, run
 \code{git fetch && git checkout parallel-contact}. Each entry names its test, if there is one.
 
@@ -74,6 +74,9 @@ Section~\ref{sec:lessons} collects the patterns that are worth remembering.
 different way, and kept \bugref{C3}, \bugref{C6} and \bugref{C8}. The entries say why, in a paragraph
 ``Update after the developers' feedback''. These changes are in the commits \texttt{6325d9931} (XTK),
 \texttt{c502863f6} (GEN) and \texttt{7b162accf} (FEM).
+
+\textbf{New since your feedback.} The shape sensitivity tests now include smoothing and more combinations of
+geometries. They revealed one more bug, \bugref{G11}.
 
 \textbf{Evidence.} ``Fails before, passes after'' means that the new test was run on the code before
 the fix, where it failed, and on the fixed code, where it passes. If this was not done, the entry
@@ -122,6 +125,7 @@ starting with \texttt{+} the new code. Some excerpts are shortened.
 \bugref{G8} & Remeshing no longer matches fields by name & \texttt{7d4b985d7}\\
 \bugref{G9} & Level set dependency update reads invalid entries & \texttt{7d4b985d7}\\
 \bugref{G10} & Undecidable element phase guessed & \texttt{7d4b985d7}\\
+\bugref{G11} & Level set derivatives wrong at moving nodes & \texttt{546d82c93}\\
 \midrule
 \multicolumn{3}{@{}l}{\emph{Mesh generation (XTK and MIG)}}\\
 \bugref{X1} & \code{triangulate_all} skips uncut cells & \texttt{f80152236}\\
@@ -138,8 +142,8 @@ starting with \texttt{+} the new code. Some excerpts are shortened.
 \end{longtable}
 \normalsize
 
-\bugref{G9} and part of \bugref{R8} (the six-node triangle) are older than the branch. They were found
-in the same review and are included for completeness.
+\bugref{G9}, \bugref{G11} and part of \bugref{R8} (the six-node triangle) are older than the branch. They are
+included for completeness.
 
 \clearpage
 
@@ -716,6 +720,38 @@ phase.
 \fix Replace \code{else if ( UNDEFINED )} with \code{else}, so that every unresolved case returns
 \code{MORIS_INDEX_MAX} and is reported.
 
+\bug{G11}{Level set derivatives wrong at moving nodes}
+\begin{facts}
+\item[Files] \code{GEN/src/ADV/cl_GEN_Level_Set_Geometry.cpp}, \code{GEN/src/ADV/fields}
+\item[Status] Committed, \texttt{546d82c93}. Older than the branch.
+\item[Tests] Shape sensitivity example with a moving surface mesh that is cut by two level sets, in 2D and 3D.
+  Fails before, passes after. ``Spatial derivatives of analytic fields'' compares the new gradients to finite
+  differences.
+\end{facts}
+
+\problem A surface mesh cuts an edge and creates a node there. A level set can then cut a new edge that ends at
+this node. If the surface mesh moves, so does the node, and the level set value $\phi$ at the node changes.
+The sensitivities therefore need $\partial\phi/\partial\vx$ at the node. The code used the slope between the ends
+$\vx_1$ and $\vx_2$ of the edge on which the node lies:
+\begin{equation*}
+\frac{\partial\phi}{\partial\vx}\approx\frac{\phi_2-\phi_1}{\|\bm e\|^2}\,\bm e,\qquad \bm e=\vx_2-\vx_1 .
+\end{equation*}
+This only accounts for movement \emph{along} the edge. It is enough if the ends are fixed. With a second
+level set, an end of the edge can itself be a moving node, and the node then also moves \emph{across} the edge.
+In the test, the sensitivities were wrong by up to $0.07$. For curved level sets, the slope is
+also only an approximation of the derivative.
+
+\fix The field now provides the derivative:
+\begin{itemize}
+\item \textbf{Analytic fields} use their exact gradient. It was missing for spheres, superellipses,
+  superellipsoids, constant fields and image fields, and was added.
+\item \textbf{Discrete fields} (B-splines) are linear between the fixed nodes from which the moving node was
+  created. The gradient is computed from all of these fixed nodes. For two fixed nodes, this is the old formula.
+\end{itemize}
+Discrete fields need moving nodes that lie on edges. This is not the case for the interior nodes of a Delaunay
+triangulation. A discrete level set that cuts edges at such moving nodes now stops with an error. Before, only
+debug builds stopped, and release builds used a wrong value.
+
 % ======================================================================
 \section{Mesh generation}
 
@@ -885,7 +921,8 @@ because the search tree uses Kokkos memory. The MTK, GEN and SDF test programs d
   than 0 and 1. Symmetric test cases hid \bugref{C1}, \bugref{C2}, \bugref{G1} and \bugref{G2}.
 \item \textbf{Check derivatives against finite differences.} Include more than one iteration and at least
   one nonlinear function. This finds \bugref{G1}, \bugref{G3} and \bugref{G4} immediately. If
-  the two disagree, suspect the analytical derivative first.
+  the two disagree, suspect the analytical derivative first (\bugref{G11}). Also check that the sensitivities are
+  not zero: in some 3D shape sensitivity tests, no vertex of the surface mesh moved.
 \item \textbf{Make tolerances relative.} Ask what units the number has. A tolerance on a length, area or
   determinant must scale with the size of the facet (\bugref{C5}, \bugref{C6}, \bugref{R2}).
 \item \textbf{Test the empty case.} No facets on a rank, no hits in a batch, no design variables
@@ -910,6 +947,7 @@ Results may differ from earlier runs in these cases:
 \item contact on 3D facets with edges shorter than about 0.03, where Newton may converge differently
   (\bugref{C6});
 \item optimization with 3D surface meshes, or with surface mesh smoothing (\bugref{G1} to \bugref{G6});
+\item optimization with level sets that cut edges at nodes created by another moving geometry (\bugref{G11});
 \item points whose ray passes through a vertex of a 2D surface mesh (\bugref{R3});
 \item \code{triangulate_all} and post-triangulation (\bugref{X1}, \bugref{X2}).
 \end{itemize}
@@ -925,27 +963,29 @@ and without link-time optimization.
   the GEN, MTK, XTK and SDF unit tests on 1, 2 and 4 ranks.
 \item \textbf{Release build, without GEOMPACK:} the full test suite, \textbf{190 of 190 tests passed}.
 \item \textbf{Debug build, with GEOMPACK:} the XTK and GEN unit tests on 1, 2 and 4 ranks, and the shape
-  sensitivity example in 2D and for all 12 geometries in 3D on 1 rank. All passed.
+  sensitivity example on 1 rank, with 21 configurations in 2D and 17 in 3D. All passed.
 \end{itemize}
 
 \textbf{Not tested:} the Eigen backend, a release build with GEOMPACK, contact sensitivities in parallel (not
-supported), 3D Seitz or Mlika contact in a complete example, and contact on more than 4 ranks.
+supported), 3D Seitz or Mlika contact in a complete example, contact on more than 4 ranks, and the gradient of
+image fields (\bugref{G11}). The shape sensitivity example has no load, so it checks the sensitivities of the
+volume, but not those of the strain energy.
 
-\section{Questions for the developers}
+\section{Earlier questions}
 
-These questions are still open. Please check them and let us know:
-\begin{enumerate}
-\item \textbf{Shape sensitivity tolerance.} In \code{Shape_Sensitivity_Bspline/example_test_case.cpp}, the
-  margin was raised by a factor of $10^8$, to \code{1.0e8 * MORIS_REAL_EPS} (about $2\times10^{-8}$). Was
-  this needed because of the finite-difference error, or did it cover one of the bugs above? Is it still
-  needed?
-\item \textbf{Parabolic Indenter reference.} Commit \texttt{77a0d9a96} changed the reference values, by about
-  0.1\% for case~0. Which change in the code caused this, and how was the new value verified?
-\item \textbf{Small facets.} Do you have an example where ignoring the second derivatives helps (\bugref{C6})?
-\end{enumerate}
+\textbf{Settled.} You do not need to answer these questions from the previous version of this document:
+\begin{itemize}
+\item \textbf{Shape sensitivity tolerance.} We keep your margin of \code{1.0e8 * MORIS_REAL_EPS} (about
+  $2\times10^{-8}$). The old margin was smaller than the roundoff in the finite differences.
+\item \textbf{Parabolic Indenter reference.} We keep your new reference values from commit \texttt{77a0d9a96}.
+  The tests pass with them.
+\item \textbf{Smoothing in the shape sensitivity test.} The test is switched on again, with isotropic and Taubin
+  smoothing in 2D and 3D. The analytical sensitivities agree with the finite differences.
+\item \textbf{Surface mesh followed by a B-spline level set.} The disabled case \code{{ "SM-D-X", "OL-D-X" }} in
+  2D passes and is switched on again.
+\end{itemize}
 
-A comment in the same shape sensitivity test says that the smoothing sensitivities are correct and that
-the finite differences are discontinuous. \bugref{G2} to \bugref{G4} show that the sensitivities did have
-errors. It would be worth trying to enable that test again.
+\textbf{Still open.} Do you have an example where ignoring the second derivatives of small facets helps
+(\bugref{C6})? If so, please send it to us.
 
 \end{document}
