@@ -66,8 +66,8 @@ Section~\ref{sec:lessons} collects the patterns that are worth remembering.
 \item \textbf{Committed}: a separate commit after the merge; the hash is given.
 \end{itemize}
 \textbf{These are not proposals: all 36 fixes are already in the code.} They are on GitHub in the branch
-\texttt{parallel-contact}, but not yet in \texttt{cmake-refactor}. To get them, run
-\code{git fetch && git checkout parallel-contact}. Each entry names its test, if there is one.
+\texttt{cmake-refactor}. To get them, run \code{git checkout cmake-refactor && git pull}. Each entry names
+its test, if there is one.
 
 \textbf{Your feedback.} We adopted your redesigns for \bugref{X2} to \bugref{X4} and \bugref{G2} to
 \bugref{G4}, the looser tolerance in \bugref{C5}, and the simpler \bugref{G6}. We changed \bugref{G8} in a
@@ -350,7 +350,7 @@ base class had the same problem: \code{clean_extraneous_vertices} read \code{mFa
 \end{lstlisting}
 
 \update You suggested an error for contact in parallel. This is no longer needed: rays now also
-find facets on other processes (branch \texttt{parallel-contact}, commits \texttt{4045ed87e} and
+find facets on other processes (commits \texttt{4045ed87e} and
 \texttt{1cfb630bd}). Contact sensitivities still stop with an error in parallel.
 
 % ======================================================================
