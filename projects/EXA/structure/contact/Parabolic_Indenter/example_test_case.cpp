@@ -9,10 +9,12 @@
  */
 
 #include <catch.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -50,9 +52,6 @@ namespace
     // Run the complete workflow for the given input library.
     void run_input( const std::string &aLibrary )
     {
-        // contact is not implemented for parallel computations
-        REQUIRE( par_size() == 1 );
-
         std::vector< char > tLibrary( aLibrary.begin(), aLibrary.end() );
         tLibrary.push_back( '\0' );
 
@@ -66,6 +65,9 @@ namespace
 
     void check_linear_results()
     {
+        // the reference node is identified by its serial ID
+        REQUIRE( par_size() == 1 );
+
         const std::string tOutput = "Parabolic_Indenter_Linear_Case_0.e-s.0000";
         const uint        tNodeId = 294;
 
@@ -109,17 +111,25 @@ namespace
         gIndenterUseSeitz            = aUseSeitz;
         gIndenterFrictionCoefficient = aFrictionCoefficient;
 
-        // Remove earlier output, so that it cannot satisfy the checks.
-        std::remove( "Parabolic_Indenter_NonLinear.exo" );
+        // Remove earlier output, so that it cannot satisfy the checks. In parallel, every rank writes its own file.
+        std::string tOutput = "Parabolic_Indenter_NonLinear.exo";
+        if ( par_size() > 1 )
+        {
+            tOutput += "." + std::to_string( par_size() ) + "." + std::to_string( par_rank() );
+        }
+        std::remove( tOutput.c_str() );
 
         run_input( MORIS_EXAMPLE_INPUT_Parabolic_Indenter_NonLinear );
     }
 
     //---------------------------------------------------------------
 
-    // Find the ID of the node at the given position.
-    uint find_node( mtk::Exodus_IO_Helper &aExo, real aX, real aY )
+    // Get a nodal value at the given position. Collective; every rank gets the value.
+    real get_value( mtk::Exodus_IO_Helper &aExo, real aX, real aY, uint aFieldIndex, uint aTimeStep )
     {
+        // several ranks can hold the node, but not every rank does
+        real tMinimum = std::numeric_limits< real >::max();
+        real tMaximum = std::numeric_limits< real >::lowest();
         for ( uint iNode = 0; iNode < static_cast< uint >( aExo.get_number_of_nodes() ); iNode++ )
         {
             const uint             tNodeId      = aExo.get_node_id( iNode );
@@ -127,12 +137,18 @@ namespace
 
             if ( std::abs( tCoordinates( 0 ) - aX ) < 1.0e-10 && std::abs( tCoordinates( 1 ) - aY ) < 1.0e-10 )
             {
-                return tNodeId;
+                const real tValue = aExo.get_nodal_field_value( tNodeId, aFieldIndex, aTimeStep );
+                tMinimum          = std::min( tMinimum, tValue );
+                tMaximum          = std::max( tMaximum, tValue );
             }
         }
+        tMinimum = min_all( tMinimum );
+        tMaximum = max_all( tMaximum );
 
-        FAIL( "No node at ( " << aX << ", " << aY << " )" );
-        return 0;
+        INFO( "node at ( " << aX << ", " << aY << " )" );
+        REQUIRE( tMinimum <= tMaximum );
+        CHECK( tMinimum == Approx( tMaximum ) );
+        return tMaximum;
     }
 
     //---------------------------------------------------------------
@@ -145,7 +161,7 @@ namespace
         {
             INFO( aName << " " << iValue );
 
-            if ( gPrintReferenceValues )
+            if ( gPrintReferenceValues && par_rank() == 0 )
             {
                 std::cout << "REFERENCE " << aName << " " << iValue << " "
                           << std::setprecision( 17 ) << aActual[ iValue ] << '\n';
@@ -176,25 +192,24 @@ namespace
 
         // mesh and time
         REQUIRE( tExo.get_number_of_dimensions() == 2 );
-        CHECK( tExo.get_number_of_nodes() == 466 );
-        CHECK( tExo.get_number_of_elements() == 198 );
+        if ( par_size() == 1 )
+        {
+            CHECK( tExo.get_number_of_nodes() == 466 );
+            CHECK( tExo.get_number_of_elements() == 198 );
+        }
         CHECK( tExo.get_time_value() == Approx( 3.0 ).margin( 1.0e-12 ) );
 
         // The weakly imposed boundary motion must match the prescribed one.
-        const uint tBoundaryNode = find_node( tExo, 0.0, 0.5 );
-        CHECK( tExo.get_nodal_field_value( tBoundaryNode, 2, tLastStep ) == Approx( 0.02 ).epsilon( 1.0e-2 ) );
-        CHECK( tExo.get_nodal_field_value( tBoundaryNode, 3, tLastStep ) == Approx( -0.0175 ).epsilon( 1.0e-2 ) );
+        CHECK( get_value( tExo, 0.0, 0.5, 2, tLastStep ) == Approx( 0.02 ).epsilon( 1.0e-2 ) );
+        CHECK( get_value( tExo, 0.0, 0.5, 3, tLastStep ) == Approx( -0.0175 ).epsilon( 1.0e-2 ) );
 
         // Displacements of nodes inside the bodies, away from the contact surfaces.
         // VIS fields 0/1 are node ID/index; the displacements follow.
-        const uint tTopNode    = find_node( tExo, 0.1, 0.1 );
-        const uint tBottomNode = find_node( tExo, 0.1, -0.1 );
-
         check_values( "displacement",
-                { tExo.get_nodal_field_value( tTopNode, 2, tLastStep ),
-                        tExo.get_nodal_field_value( tTopNode, 3, tLastStep ),
-                        tExo.get_nodal_field_value( tBottomNode, 4, tLastStep ),
-                        tExo.get_nodal_field_value( tBottomNode, 5, tLastStep ) },
+                { get_value( tExo, 0.1, 0.1, 2, tLastStep ),
+                        get_value( tExo, 0.1, 0.1, 3, tLastStep ),
+                        get_value( tExo, 0.1, -0.1, 4, tLastStep ),
+                        get_value( tExo, 0.1, -0.1, 5, tLastStep ) },
                 aDisplacements );
 
         // global values

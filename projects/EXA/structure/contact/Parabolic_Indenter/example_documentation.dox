@@ -5,7 +5,8 @@ The example presses a deformable parabolic top body into a flat deformable
 bottom body and checks the forward analysis. The design sensitivities of the
 finite-strain problem are checked by @ref exa_parabolic_indenter_sensitivity.
 Contact is integrated on both nonconformal interface orientations. All cases
-require ArborX and use one MPI rank.
+require ArborX. The finite-strain cases run on 1, 2 and 4 processes and are compared
+with the same serial references; the small-strain case uses one process.
 
 @section indenter_nonlinear Finite-strain cases
 

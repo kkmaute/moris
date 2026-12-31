@@ -78,22 +78,28 @@ endforeach()
 # The input and shared EXA main use driver globals for fixed regression settings.
 target_compile_definitions(Elastic_Half_Ring PRIVATE MORIS_HALF_RING_DRIVER)
 
-# Contact mapping currently supports a single process. The hidden cases that run the
-# full load path are not registered because of their run time.
+# In parallel, contact points are mapped onto facets of other processors. The hidden cases
+# that run the full load path are not registered because of their run time.
 foreach(CASE Mlika-Frictionless Seitz-Frictionless Seitz-Friction)
-    # Give each case its own directory because the output filenames are reused.
-    set(CASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/runs/$<CONFIG>/${CASE}-1")
-
-    # Expand $<CONFIG> when creating the test working directory.
-    file(GENERATE OUTPUT "${CASE_DIRECTORY}/.moris-test-directory" CONTENT "")
-
     # The Catch tags use the case names without dashes.
     string(REPLACE "-" "" CASE_TAG "${CASE}")
 
-    add_test(NAME Elastic_Half_Ring-${CASE}-1-procs WORKING_DIRECTORY "${CASE_DIRECTORY}"
-             COMMAND ${MORIS_EXECUTE_COMMAND} -n 1 $<TARGET_FILE:${EXAMPLE_MAIN}>
-                     "[HalfRing${CASE_TAG}]"
-    )
+    foreach(PROCS 1 2 4)
+        # Give each case its own directory because the output filenames are reused.
+        set(CASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/runs/$<CONFIG>/${CASE}-${PROCS}")
+
+        # Expand $<CONFIG> when creating the test working directory.
+        file(GENERATE OUTPUT "${CASE_DIRECTORY}/.moris-test-directory" CONTENT "")
+
+        add_test(NAME Elastic_Half_Ring-${CASE}-${PROCS}-procs
+                 WORKING_DIRECTORY "${CASE_DIRECTORY}"
+                 COMMAND ${MORIS_EXECUTE_COMMAND} -n ${PROCS} $<TARGET_FILE:${EXAMPLE_MAIN}>
+                         "[HalfRing${CASE_TAG}]"
+        )
+        set_tests_properties(
+            Elastic_Half_Ring-${CASE}-${PROCS}-procs PROPERTIES PROCESSORS ${PROCS}
+        )
+    endforeach()
 endforeach()
 
 # Share target-based paths without changing this example's data/run layout.

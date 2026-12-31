@@ -34,11 +34,15 @@ extern bool        gHalfRingUseSeitz;
 extern moris::real gHalfRingFrictionCoefficient;
 extern moris::uint gHalfRingNumElements;
 extern moris::sint gHalfRingNumLoadSteps;
+extern moris::uint gHalfRingNumProcessorsX;
+extern moris::uint gHalfRingNumProcessorsY;
 #else
 bool        gHalfRingUseSeitz            = false;
 moris::real gHalfRingFrictionCoefficient = -1.0;
 moris::uint gHalfRingNumElements         = 52;
 moris::sint gHalfRingNumLoadSteps        = 70;
+moris::uint gHalfRingNumProcessorsX      = 0;
+moris::uint gHalfRingNumProcessorsY      = 0;
 #endif
 
 //---------------------------------------------------------------
@@ -177,6 +181,13 @@ namespace moris
         aParameterLists.set( "number_of_elements_per_dimension", tNumElemsX, tNumElemsY );
         aParameterLists.set( "domain_dimensions", tDomainWidth, tDomainHeight );
         aParameterLists.set( "domain_offset", -0.5 * tDomainWidth, -tBottomHeight );
+
+        // split the domain as requested; otherwise, HMR chooses the split
+        if ( gHalfRingNumProcessorsX > 0 && gHalfRingNumProcessorsY > 0 )
+        {
+            aParameterLists.set( "processor_decomposition_method", 0 );
+            aParameterLists.set( "processor_dimensions", gHalfRingNumProcessorsX, gHalfRingNumProcessorsY );
+        }
 
         // Lagrange mesh
         aParameterLists.set( "lagrange_pattern", "0" );

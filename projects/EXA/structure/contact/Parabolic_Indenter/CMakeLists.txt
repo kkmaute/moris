@@ -85,22 +85,35 @@ endforeach()
 # The driver globals select the contact formulation without copying the input.
 target_compile_definitions(Parabolic_Indenter_NonLinear PRIVATE MORIS_INDENTER_TEST_DRIVER)
 
-# Contact mapping requires ArborX and currently supports a single process.
+# Contact mapping requires ArborX.
 if(MORIS_HAVE_ARBORX)
     foreach(CASE Linear Mlika-Frictionless Seitz-Frictionless Seitz-Friction)
-        # Give each case its own directory because the output filenames are reused.
-        set(CASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/runs/$<CONFIG>/${CASE}-1")
-
-        # Expand $<CONFIG> when creating the test working directory.
-        file(GENERATE OUTPUT "${CASE_DIRECTORY}/.moris-test-directory" CONTENT "")
+        # The linear case identifies its reference node by the serial node ID.
+        set(CASE_PROCS 1 2 4)
+        if(CASE STREQUAL "Linear")
+            set(CASE_PROCS 1)
+        endif()
 
         # The Catch tags use the case names without dashes.
         string(REPLACE "-" "" CASE_TAG "${CASE}")
 
-        add_test(NAME Parabolic_Indenter-${CASE}-1-procs WORKING_DIRECTORY "${CASE_DIRECTORY}"
-                 COMMAND ${MORIS_EXECUTE_COMMAND} -n 1 ${VALGRIND} ${VALGRIND_OPTIONS_EXA}
+        foreach(PROCS ${CASE_PROCS})
+            # Give each case its own directory because the output filenames are reused.
+            set(CASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/runs/$<CONFIG>/${CASE}-${PROCS}")
+
+            # Expand $<CONFIG> when creating the test working directory.
+            file(GENERATE OUTPUT "${CASE_DIRECTORY}/.moris-test-directory" CONTENT "")
+
+            add_test(NAME Parabolic_Indenter-${CASE}-${PROCS}-procs
+                     WORKING_DIRECTORY "${CASE_DIRECTORY}"
+                     COMMAND
+                         ${MORIS_EXECUTE_COMMAND} -n ${PROCS} ${VALGRIND} ${VALGRIND_OPTIONS_EXA}
                          $<TARGET_FILE:${EXAMPLE_MAIN}> "[Indenter${CASE_TAG}]"
-        )
+            )
+            set_tests_properties(
+                Parabolic_Indenter-${CASE}-${PROCS}-procs PROPERTIES PROCESSORS ${PROCS}
+            )
+        endforeach()
     endforeach()
 endif()
 

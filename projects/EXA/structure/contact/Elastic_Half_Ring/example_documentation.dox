@@ -43,6 +43,11 @@ bin/Main_Elastic_Half_Ring.exe "[.HalfRingFullSeitzFriction]"
 
 Run the cases in separate directories, because they write the same output file.
 
+CTest runs every case on 1, 2 and 4 processes and compares all of them with the same
+serial references. On 4 processes the domain is split into 1 x 4 processors (Mlika),
+4 x 1 (Seitz without friction) and 2 x 2 (Seitz with friction), so that contact points
+are mapped onto facets of other processors.
+
 @section half_ring_solver Contact and solver settings
 
 The contact stabilization is 1, and six quadrature points are used per contact
