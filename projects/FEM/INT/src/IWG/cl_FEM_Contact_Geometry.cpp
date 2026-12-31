@@ -391,6 +391,7 @@ namespace moris::fem
         const real tRayResRefNormTol   = 1e-10;
         const real tRayResAbsTolFactor = 1e-12;
         const real tStagnationNormTol  = 1e-12;
+        const real tSingularityTol     = 1e-12;
         const uint tMaxNewtonSteps     = 100;
         bool       tNewtonConverged    = false;
 
@@ -426,12 +427,12 @@ namespace moris::fem
             // line spans [-1,1], so twice the deformed tangent norm gives a
             // characteristic face length (the exact length for a straight face).
             // Scaling the absolute tolerance by this length preserves units.
-            const real tResRayNorm = norm( tResRay );
+            const real tResRayNorm    = norm( tResRay );
+            const real tTangentLength = norm( tFollowerdYgpdeta + tFollowerdVgpdeta );
             if ( inew == 0 )
             {
-                tRayResRefNorm         = tResRayNorm;
-                const real tFaceLength = 2.0 * norm( tFollowerdYgpdeta + tFollowerdVgpdeta );
-                tRayResAbsNormTol      = tRayResAbsTolFactor * tFaceLength;
+                tRayResRefNorm    = tResRayNorm;
+                tRayResAbsNormTol = tRayResAbsTolFactor * 2.0 * tTangentLength;
             }
 
             // compute jacobian and its inverse
@@ -439,8 +440,9 @@ namespace moris::fem
             tJacRay( { 0, tSpaceDim - 1 }, { 0, 0 } )             = tLeaderNormal.matrix_data();
             tJacRay( { 0, tSpaceDim - 1 }, { 1, tSpaceDim - 1 } ) = -tFollowerdVgpdeta - tFollowerdYgpdeta;
 
-            // check determination of jacobian
-            if ( std::abs( det( tJacRay ) ) < MORIS_REAL_EPS )
+            // The determinant scales with the tangent length. Relative to it, the check only
+            // depends on the angle between ray and face, and must exceed the roundoff.
+            if ( std::abs( det( tJacRay ) ) <= tSingularityTol * tTangentLength )
             {
                 break;
             }
@@ -923,6 +925,7 @@ namespace moris::fem
         const real tRayResRefNormTol   = 1e-10;
         const real tRayResAbsTolFactor = 1e-12;
         const real tStagnationNormTol  = 1e-12;
+        const real tSingularityTol     = 1e-12;
         const uint tMaxNewtonSteps     = 100;
         bool       tNewtonConverged    = false;
 
@@ -990,7 +993,8 @@ namespace moris::fem
             tJacRay( { 0, tSpaceDim - 1 }, { 0, 0 } )             = tLeaderNormal.matrix_data();
             tJacRay( { 0, tSpaceDim - 1 }, { 1, tSpaceDim - 1 } ) = -tFollowerTangents;
 
-            if ( std::abs( det( tJacRay ) ) <= MORIS_REAL_EPS * tTangentProduct )
+            // The determinant scales with the lengths of both tangents; see the 2D version
+            if ( std::abs( det( tJacRay ) ) <= tSingularityTol * tTangentProduct )
             {
                 break;
             }

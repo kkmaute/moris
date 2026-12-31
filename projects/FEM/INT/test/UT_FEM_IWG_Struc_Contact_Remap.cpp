@@ -978,7 +978,8 @@ namespace
             real                                                                                                          aLeaderCoordinate,
             Ray_Face_Type                                                                                                 aFaceType                  = Ray_Face_Type::COINCIDENT,
             bool                                                                                                          aEvaluateSecondDerivatives = true,
-            const std::function< void( Field_Interpolator_Manager&, Field_Interpolator_Manager&, Ray_Mapping_Result& ) >& aCheck                     = {} )
+            const std::function< void( Field_Interpolator_Manager&, Field_Interpolator_Manager&, Ray_Mapping_Result& ) >& aCheck                     = {},
+            real                                                                                                          aFaceTilt                  = 0.0 )
     {
         Set tSet;
         tSet.set_set_type( Element_Type::DOUBLE_SIDESET );
@@ -1011,7 +1012,8 @@ namespace
             // Its tangent is parallel to the ray, making the ray Jacobian
             // singular even though the initial residual is exactly zero.
             tFollowerCoordinates    = { { 0.0, -0.5 }, { 1.0, -0.5 }, { 1.0, 0.5 }, { 0.0, 0.5 } };
-            tFollowerSideParameters = { { 0.0, -1.0 }, { 0.0, 1.0 } };
+            // A tilt rotates the face about this point, and equals its angle to the ray.
+            tFollowerSideParameters = { { -aFaceTilt, -1.0 }, { aFaceTilt, 1.0 } };
         }
         tLeaderCoordinates           = aGeometryScale * tLeaderCoordinates;
         tFollowerCoordinates         = aGeometryScale * tFollowerCoordinates;
@@ -1131,6 +1133,22 @@ TEST_CASE( "Contact ray rejects singular exact intersections", "[fem][ContactRay
             CHECK( tResult.point( 0 ) == -2.0 );
             CHECK( tResult.gap->mEta( 0 ) == -2.0 );
         }
+    }
+}
+
+// Only the angle between ray and face decides if they are parallel, not the size of the face.
+// Angles close to roundoff cannot be told apart from zero.
+TEST_CASE( "Contact ray compares nearly parallel faces by angle", "[fem][ContactRayConvergence]" )
+{
+    for ( real tScale : { 1.0e-6, 1.0, 1.0e6 } )
+    {
+        INFO( "Geometry scale=" << tScale );
+
+        auto tRegular = map_straight_contact_ray( tScale, 1.0, 0.0, Ray_Face_Type::PARALLEL, true, {}, 1.0e-10 );
+        CHECK( tRegular.point( 0 ) == Approx( 0.0 ).margin( 1.0e-5 ) );
+
+        auto tSingular = map_straight_contact_ray( tScale, 1.0, 0.0, Ray_Face_Type::PARALLEL, true, {}, 1.0e-13 );
+        CHECK( tSingular.point( 0 ) == -2.0 );
     }
 }
 
