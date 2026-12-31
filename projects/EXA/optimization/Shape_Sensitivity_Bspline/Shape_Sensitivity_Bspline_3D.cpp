@@ -254,7 +254,11 @@ namespace moris
             std::string tADV    = tGeom.substr( tNamePos + 1, tADVPos - tNamePos - 1 );
 
             // Get the delaunay type
-            std::string tDelaunay = tGeom.substr( tADVPos + 1, tGeom.size() - tADVPos - 1 );
+            size_t      tDelaunayPos = tGeom.find( "-", tADVPos + 1 );
+            std::string tDelaunay    = tGeom.substr( tADVPos + 1, tDelaunayPos - tADVPos - 1 );
+
+            // Get the smoothing type, which is optional
+            std::string tSmoothing = tDelaunayPos == std::string::npos ? "" : tGeom.substr( tDelaunayPos + 1 );
 
             if ( tName == "VL" )    // make vertical line geometry
             {
@@ -296,8 +300,18 @@ namespace moris
             {
                 aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_surface_mesh_geometry_parameter_list() );
                 aParameterLists.set( "file_path", moris::get_base_moris_dir() + "projects/GEN/test/data/tetra.obj" );
-                aParameterLists.set( "offset", -0.8, -0.8, -1.0 );
                 aParameterLists.set( "name", "SM1" );
+
+                // Only vertices inside the background mesh move with the B-splines. All vertices are inside, and none lies on a cell
+                // diagonal, where the cut pattern could change under small perturbations.
+                if ( tADV == "D" )
+                {
+                    aParameterLists.set( "offset", -1.71, -1.77, -0.33 );
+                }
+                else
+                {
+                    aParameterLists.set( "offset", -0.8, -0.8, -1.0 );
+                }
 
                 // Set the ADV dependency
                 if ( tADV == "A" )
@@ -316,8 +330,17 @@ namespace moris
             {
                 aParameterLists( GEN::GEOMETRIES ).add_parameter_list( prm::create_surface_mesh_geometry_parameter_list() );
                 aParameterLists.set( "file_path", moris::get_base_moris_dir() + "projects/GEN/test/data/tetra.obj" );
-                aParameterLists.set( "offset", -.8, -1.1, -0.5 );
                 aParameterLists.set( "name", "SM2" );
+
+                // Only vertices inside the background mesh move with the B-splines. Two vertices are inside.
+                if ( tADV == "D" )
+                {
+                    aParameterLists.set( "offset", -0.55, -1.85, -0.15 );
+                }
+                else
+                {
+                    aParameterLists.set( "offset", -.8, -1.1, -0.5 );
+                }
 
                 // Set the ADV dependency
                 if ( tADV == "A" )
@@ -345,6 +368,24 @@ namespace moris
             else
             {
                 aParameterLists.set( "delaunay", false );
+            }
+
+            // Set the surface mesh smoothing if needed
+            if ( tSmoothing == "I" )
+            {
+                aParameterLists.set( "regularization_type", gen::Regularization_Type::ISOTROPIC_LAPLACIAN );
+                aParameterLists.set( "regularization_factors", 0.1 );
+                aParameterLists.set( "regularization_iterations", 2 );
+            }
+            else if ( tSmoothing == "T" )
+            {
+                aParameterLists.set( "regularization_type", gen::Regularization_Type::TAUBIN );
+                aParameterLists.set( "regularization_factors", 0.1, -0.2 );
+                aParameterLists.set( "regularization_iterations", 2 );
+            }
+            else
+            {
+                MORIS_ERROR( tSmoothing.empty(), "Smoothing type %s not implemented in test case, available keys are I and T", tSmoothing.c_str() );
             }
         }
     }

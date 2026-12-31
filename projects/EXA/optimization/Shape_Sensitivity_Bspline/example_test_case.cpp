@@ -92,6 +92,7 @@ TEST_CASE( "Shape_Sensitivity_Bspline_2D",
     // GEOMETRY OPTIONS:        VL-vertical line        OL-oblique line,                SM-surface mesh
     // DISCRETIZATION OPTIONS:  A -analytic,            D -Bpsline discretization       F -fixed
     // DECOMPOSITION OPTIONS:   X -node hierarchy,      D -Delaunay triangulation
+    // SMOOTHING OPTIONS:       I -isotropic Laplacian, T -Taubin; optional, surface meshes only
     // EXAMPLE: { "VL-A-X" } is a vertical line with analytic discretization and node hierarchy decomposition
 
 #ifdef MORIS_HAVE_GEOMPACK
@@ -109,7 +110,14 @@ TEST_CASE( "Shape_Sensitivity_Bspline_2D",
         { "VL-D-X", "OL-D-X" },
         { "VL-D-X", "OL-D-X", "SM-A-X" },
         { "VL-D-X", "OL-D-X", "SM-D-X" },
-        // { "SM-D-X", "OL-D-X" },
+        { "SM-D-X-I" },
+        { "SM-D-X-T" },
+        { "SM-D-D-I" },
+        { "SM-D-D-T" },
+        { "SM2-D-X-I", "SM-D-X-T" },
+        { "SM-D-X", "OL-D-X" },
+        { "SM-D-X", "VL-A-X", "OL-A-X" },
+        { "SM-D-X", "VL-D-X", "OL-D-X" }
     };
 #else
     Vector< Vector< std::string > > tConfigurations = {
@@ -121,14 +129,18 @@ TEST_CASE( "Shape_Sensitivity_Bspline_2D",
         { "VL-D-X", "OL-D-X" },
         { "VL-D-X", "OL-D-X", "SM-A-X" },
         { "VL-D-X", "OL-D-X", "SM-D-X" },
+        { "SM-D-X-I" },
+        { "SM-D-X-T" },
+        { "SM2-D-X-I", "SM-D-X-T" },
+        { "SM-D-X", "OL-D-X" },
+        { "SM-D-X", "VL-A-X", "OL-A-X" },
+        { "SM-D-X", "VL-D-X", "OL-D-X" }
     };
 #endif
 
     // KNOWN NONWORKING CASES
     // { "VL-D-X", "OL-D-X", "SM-D-D" }              - fails as floating nodes have 4 locator nodes, and LS geometries can only perform multiple intersections
     //                                               with linear interpolation, which uses 2 parent nodes
-    // { "SM-D-X", "OL-D-X" },                       - FIXME @bc: not sure why this fails
-    // ANY SURFACE MESH REGULARIZATION FD TESTS      - Sensitivities are implemented correctly, but the test for this case gives discontinuous sensitivities for the FD
 
     // remove files from previous test runs
     // FIXME: should be made independent of OS; note std::remove does not take wild cards
@@ -148,21 +160,23 @@ TEST_CASE( "Shape_Sensitivity_Bspline_2D",
 
     if ( par_size() == 1 )
     {
-        uint tGeoModel = 0;
         // loop over all test configurations
-        for ( auto& tSetup : tConfigurations )
+        for ( uint iSetup = 0; iSetup < tConfigurations.size(); ++iSetup )
         {
-            // assign global variable for geometry key
-            tGeometrySetup = std::make_shared< Vector< std::string > >( tSetup );
+            DYNAMIC_SECTION( "2D geometry configuration " << iSetup )
+            {
+                // assign global variable for geometry key
+                tGeometrySetup = std::make_shared< Vector< std::string > >( tConfigurations( iSetup ) );
 
-            // call to performance manager main interface
-            int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
+                // call to performance manager main interface
+                int tRet = fn_WRK_Workflow_Main_Interface( argc, argv );
 
-            // catch test statements should follow
-            REQUIRE( tRet == 0 );
+                // catch test statements should follow
+                REQUIRE( tRet == 0 );
 
-            // check results
-            check_results( tGeoModel++, "shape_opt_test_2D.hdf5" );
+                // check results
+                check_results( iSetup, "shape_opt_test_2D.hdf5" );
+            }
         }
     }
 }
@@ -174,6 +188,7 @@ TEST_CASE( "Shape_Sensitivity_Bspline_3D",
     // GEOMETRY OPTIONS:        VL-vertical line        OL-oblique line,                SM-surface mesh
     // DISCRETIZATION OPTIONS:  A -analytic,            D -Bpsline discretization        F-fixed
     // DECOMPOSITION OPTIONS:   X -node hierarchy,      D -Delaunay triangulation
+    // SMOOTHING OPTIONS:       I -isotropic Laplacian, T -Taubin; optional, surface meshes only
     // EXAMPLE: { "VL-A-X" } is a vertical line with analytic discretization and node hierarchy decomposition
 
 #ifdef MORIS_HAVE_GEOMPACK
@@ -189,7 +204,12 @@ TEST_CASE( "Shape_Sensitivity_Bspline_3D",
         { "VL-D-X", "OL-D-X" },
         { "VL-D-X", "OL-D-X", "SM-A-D" },
         { "VL-D-X", "OL-D-X", "SM-D-X" },
-        { "SM-D-X", "VL-D-X", "OL-D-X" }
+        { "SM-D-X", "VL-D-X", "OL-D-X" },
+        { "SM-D-X-I" },
+        { "SM-D-X-T" },
+        { "SM-D-D-I" },
+        { "SM-D-D-T" },
+        { "SM-D-X", "VL-A-X", "OL-A-X" }
     };
 #else
     Vector< Vector< std::string > > tConfigurations = {
@@ -202,7 +222,10 @@ TEST_CASE( "Shape_Sensitivity_Bspline_3D",
         { "VL-F-X", "OL-D-X" },
         { "VL-D-X", "OL-D-X" },
         { "VL-D-X", "OL-D-X", "SM-D-X" },
-        { "SM-D-X", "VL-D-X", "OL-D-X" }
+        { "SM-D-X", "VL-D-X", "OL-D-X" },
+        { "SM-D-X-I" },
+        { "SM-D-X-T" },
+        { "SM-D-X", "VL-A-X", "OL-A-X" }
     };
 #endif
 

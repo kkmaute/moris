@@ -257,7 +257,11 @@ namespace moris
             std::string tADV    = tGeom.substr( tNamePos + 1, tADVPos - tNamePos - 1 );
 
             // Get the delaunay type
-            std::string tDelaunay = tGeom.substr( tADVPos + 1, tGeom.size() - tADVPos - 1 );
+            size_t      tDelaunayPos = tGeom.find( "-", tADVPos + 1 );
+            std::string tDelaunay    = tGeom.substr( tADVPos + 1, tDelaunayPos - tADVPos - 1 );
+
+            // Get the smoothing type, which is optional
+            std::string tSmoothing = tDelaunayPos == std::string::npos ? "" : tGeom.substr( tDelaunayPos + 1 );
 
             if ( tName == "VL" )    // make vertical line geometry
             {
@@ -347,6 +351,24 @@ namespace moris
             else
             {
                 aParameterLists.set( "delaunay", false );
+            }
+
+            // Set the surface mesh smoothing if needed
+            if ( tSmoothing == "I" )
+            {
+                aParameterLists.set( "regularization_type", gen::Regularization_Type::ISOTROPIC_LAPLACIAN );
+                aParameterLists.set( "regularization_factors", 0.1 );
+                aParameterLists.set( "regularization_iterations", 2 );
+            }
+            else if ( tSmoothing == "T" )
+            {
+                aParameterLists.set( "regularization_type", gen::Regularization_Type::TAUBIN );
+                aParameterLists.set( "regularization_factors", 0.1, -0.2 );
+                aParameterLists.set( "regularization_iterations", 2 );
+            }
+            else
+            {
+                MORIS_ERROR( tSmoothing.empty(), "Smoothing type %s not implemented in test case, available keys are I and T", tSmoothing.c_str() );
             }
         }
     }
@@ -535,6 +557,7 @@ namespace moris
         aParameterLists.set( "library", MORIS_EXAMPLE_INPUT_LIBRARY );
 
         aParameterLists( OPT::ALGORITHMS ).add_parameter_list( opt::Optimization_Algorithm_Type::SWEEP );
+        aParameterLists.set( "finite_difference_epsilons", "1E-7" );
         aParameterLists.set( "hdf5_path", "shape_opt_test_2D.hdf5" );
         aParameterLists.set( "evaluate_objective_gradients", true );
         aParameterLists.set( "evaluate_constraint_gradients", true );
