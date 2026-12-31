@@ -50,7 +50,13 @@ if(MORIS_USE_ARMA)
         # Older Armadillo versions disable bounds and size checks with
         # ARMA_NO_DEBUG. Newer versions, including 14.4, keep them enabled unless
         # ARMA_DONT_CHECK_CONFORMANCE is defined.
-        list(APPEND MORIS_DEFINITIONS "-DARMA_NO_DEBUG" "-DARMA_DONT_CHECK_CONFORMANCE")
+        #
+        # Warning level 1 silences the compile-time message about the disabled
+        # checks. It also hides runtime warnings about singular systems, e.g. from
+        # solve(); builds with MORIS_HAVE_DEBUG keep them.
+        list(APPEND MORIS_DEFINITIONS "-DARMA_NO_DEBUG" "-DARMA_DONT_CHECK_CONFORMANCE"
+             "-DARMA_WARN_LEVEL=1"
+        )
     endif()
 
 endif()
