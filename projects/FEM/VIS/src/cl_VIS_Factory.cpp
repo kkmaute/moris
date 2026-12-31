@@ -1418,6 +1418,22 @@ namespace moris::vis
         return tActiveVerticesOnSideFacet;
     }
 
+    //-----------------------------------------------------------------------------------------------------------
+
+    bool VIS_Factory::is_remote_cell( moris_index aFemCellIndex ) const
+    {
+        return aFemCellIndex >= static_cast< moris_index >( mIntegrationMesh->get_num_entities( mtk::EntityRank::ELEMENT ) );
+    }
+
+    //-----------------------------------------------------------------------------------------------------------
+
+    moris_index VIS_Factory::get_vis_follower_cell_index( moris_index aFemCellIndex ) const
+    {
+        return this->is_remote_cell( aFemCellIndex ) ? aFemCellIndex : mPrimaryFemCellIndexToVisCellIndex( aFemCellIndex );
+    }
+
+    //-----------------------------------------------------------------------------------------------------------
+
     Vector< mtk::IntegrationPointPairs > VIS_Factory::populate_integration_point_pairs( mtk::Nonconformal_Side_Cluster const * tFemNcSideCluster ) const
     {
         Vector< mtk::IntegrationPointPairs > tFemIntegrationPointPairs = tFemNcSideCluster->get_integration_point_pairs();
@@ -1429,7 +1445,7 @@ namespace moris::vis
             auto tVIPP = mtk::IntegrationPointPairs(
                     mPrimaryFemCellIndexToVisCellIndex( tIPP.get_leader_cell_index() ),
                     tIPP.get_leader_coordinates(),
-                    mPrimaryFemCellIndexToVisCellIndex( tIPP.get_follower_cell_index() ),
+                    this->get_vis_follower_cell_index( tIPP.get_follower_cell_index() ),
                     tIPP.get_follower_coordinates(),
                     tIPP.get_integration_weights(),
                     tIPP.get_point_distances(),
@@ -1462,7 +1478,7 @@ namespace moris::vis
                     mPrimaryFemCellIndexToVisCellIndex( tNPP.get_leader_cell_index() ),
                     tNPP.get_leader_coordinates(),
                     tLeaderVisNodeIndices,
-                    mPrimaryFemCellIndexToVisCellIndex( tNPP.get_follower_cell_index() ),
+                    this->get_vis_follower_cell_index( tNPP.get_follower_cell_index() ),
                     tNPP.get_follower_coordinates(),
                     tNPP.get_point_distances(),
                     tNPP.get_normals(),
@@ -1513,11 +1529,18 @@ namespace moris::vis
                 std::set< moris_index > const    tFemVertexIndicesOnLeaderCluster = get_active_vertices_on_side_facet( tFemLeaderSideCluster );
                 populate_leader_follower_interface_vertices( tFemLeaderSideCluster, tVisLeaderSideCluster, tFemVertexIndicesOnLeaderCluster );
 
-                // follower cluster
-                mtk::Cluster const &             tFemFollowerSideCluster            = tFemNcSideCluster->get_follower_side_cluster();
-                vis::Side_Cluster_Visualization* tVisFollowerSideCluster            = create_visualization_leader_follower_side_clusters( tFemFollowerSideCluster );
-                std::set< moris_index > const    tFemVertexIndicesOnFollowerCluster = get_active_vertices_on_side_facet( tFemFollowerSideCluster );
-                populate_leader_follower_interface_vertices( tFemFollowerSideCluster, tVisFollowerSideCluster, tFemVertexIndicesOnFollowerCluster );
+                // Follower cluster. Facets of other ranks are not part of the mesh on this rank and keep their FEM cluster.
+                mtk::Cluster const &             tFemFollowerSideCluster = tFemNcSideCluster->get_follower_side_cluster();
+                vis::Side_Cluster_Visualization* tVisFollowerSideCluster = nullptr;
+                mtk::Cluster const *             tFollowerSideCluster    = &tFemFollowerSideCluster;
+                if ( !this->is_remote_cell( tFemFollowerSideCluster.get_primary_cells_in_cluster()( 0 )->get_index() ) )
+                {
+                    tVisFollowerSideCluster = create_visualization_leader_follower_side_clusters( tFemFollowerSideCluster );
+
+                    std::set< moris_index > const tFemVertexIndicesOnFollowerCluster = get_active_vertices_on_side_facet( tFemFollowerSideCluster );
+                    populate_leader_follower_interface_vertices( tFemFollowerSideCluster, tVisFollowerSideCluster, tFemVertexIndicesOnFollowerCluster );
+                    tFollowerSideCluster = tVisFollowerSideCluster;
+                }
 
                 // with the new numbering of cells, the integration point pairs are no longer valid and have to be updated as well
                 Vector< mtk::IntegrationPointPairs > tVisIntegrationPointPairs = populate_integration_point_pairs( tFemNcSideCluster );
@@ -1525,7 +1548,7 @@ namespace moris::vis
 
                 mtk::Nonconformal_Side_Cluster const * tVisNcSideCluster = new mtk::Nonconformal_Side_Cluster(
                         tVisLeaderSideCluster,
-                        tVisFollowerSideCluster,
+                        tFollowerSideCluster,
                         tVisIntegrationPointPairs,
                         tVisNodalPointPairs );
 

@@ -375,6 +375,18 @@ namespace moris
             void update_equation_sets() override;
 
             /**
+             * @brief Get the degrees of freedom on all contact interfaces, including those of other ranks.
+             * They do not depend on the current contact pairs. Empty for a single rank.
+             */
+            Vector< MSI::Dof_Dependency > get_dof_dependencies() override;
+
+            /**
+             * @brief Report an error if contact connects facets of different ranks.
+             * The design dependencies of a facet are only known on its own rank.
+             */
+            void check_sensitivity_analysis_support() override;
+
+            /**
              * @brief set parameter list
              * @param[ in ] aParameterList a list of parameter for the FEM model
              */
@@ -545,6 +557,13 @@ namespace moris
           private:
             void
             prepare_nonconformal_side_sets( mtk::Integration_Mesh *aIGMesh );
+
+            /**
+             * @brief Report an error if a contact set needs data of other ranks that is not available.
+             * All ranks come to the same result.
+             */
+            void
+            check_remote_contact_support();
 
             std::pair< Vector< std::string >, Vector< std::pair< moris_index, moris_index > > >
             prepare_nonconformal_candidate_pairs();

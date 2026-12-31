@@ -11,6 +11,8 @@
 #include "cl_MTK_Integration_Rule.hpp"
 #include "cl_MTK_Side_Set.hpp"
 #include "cl_MTK_Integrator.hpp"
+#include <array>
+#include <map>
 #include <unordered_set>
 #ifdef WITHGPERFTOOLS
 #include <gperftools/profiler.h>
@@ -375,8 +377,8 @@ namespace moris::fem
             // get the mesh set pointer
             moris::mtk::Set *tMeshSet = aIGMesh->get_set_by_index( tMeshSetIndex );
 
-            // if non-empty mesh set
-            if ( tMeshSet->get_num_clusters_on_set() != 0 )
+            // if non-empty mesh set; contact sets may get clusters later
+            if ( tMeshSet->get_num_clusters_on_set() != 0 || tMeshSet->get_set_type() == mtk::SetType::NONCONFORMAL_SIDESET )
             {
                 // create a fem set
                 mFemSets( iSet ) = new fem::Set( this, tMeshSet, aSetInfo( iSet ), mIPNodes );
@@ -405,76 +407,151 @@ namespace moris::fem
 
     //------------------------------------------------------------------------------
 
+    Vector< MSI::Dof_Dependency >
+    FEM_Model::get_dof_dependencies()
+    {
+        if ( mContactMeshEditor == nullptr )
+        {
+            return {};
+        }
+
+        // The leader fields are needed on the source side set of a contact set, the follower fields on its target.
+        std::map< moris_index, std::set< MSI::Dof_Type > > tTypesOnNodes;
+        for ( const std::pair< moris_index, moris_index > &tPair : mContactMeshEditor->get_candidate_pairs() )
+        {
+            const std::string tSetName = mContactMeshEditor->get_nonconformal_side_set_name( tPair );
+            for ( MSI::Equation_Set *tFemSet : mFemSets )
+            {
+                if ( tFemSet->get_element_type() != fem::Element_Type::NONCONFORMAL_SIDESET || tFemSet->get_set_name() != tSetName )
+                {
+                    continue;
+                }
+
+                const Vector< Vector< MSI::Dof_Type > > &tTypes    = tFemSet->get_unique_leader_follower_dof_type_list();
+                const std::array< moris_index, 2 >       tSideSets = { tPair.first, tPair.second };
+                for ( uint iSide = 0; iSide < tTypes.size(); ++iSide )
+                {
+                    for ( const moris_index tNodeIndex : mContactMeshEditor->get_contact_vertices( tSideSets[ iSide ] ) )
+                    {
+                        tTypesOnNodes[ tNodeIndex ].insert( tTypes( iSide ).begin(), tTypes( iSide ).end() );
+                    }
+                }
+            }
+        }
+
+        Vector< MSI::Dof_Dependency > tDependencies;
+        tDependencies.reserve( tTypesOnNodes.size() );
+        for ( const auto &[ tNodeIndex, tTypes ] : tTypesOnNodes )
+        {
+            MSI::Dof_Dependency tDependency;
+            tDependency.mNode = mIPNodes( tNodeIndex );
+            for ( const MSI::Dof_Type tType : tTypes )
+            {
+                tDependency.mDofTypes.push_back( tType );
+            }
+            tDependencies.push_back( tDependency );
+        }
+        return tDependencies;
+    }
+
+    //------------------------------------------------------------------------------
+
+    void
+    FEM_Model::check_sensitivity_analysis_support()
+    {
+        MORIS_ERROR( mContactMeshEditor == nullptr || !mContactMeshEditor->has_remote_points(),
+                "FEM_Model - sensitivity analysis is not implemented for contact between facets of different processors. "
+                "Use a single processor or a processor decomposition that keeps the contact pairs together." );
+    }
+
+    //------------------------------------------------------------------------------
+
+    void
+    FEM_Model::check_remote_contact_support()
+    {
+        if ( mContactMeshEditor == nullptr || !mContactMeshEditor->has_remote_points() )
+        {
+            return;
+        }
+
+        // the values of design variables on interpolation nodes are not imported
+        for ( MSI::Equation_Set *tFemSet : mFemSets )
+        {
+            MORIS_ERROR( tFemSet->get_element_type() != fem::Element_Type::NONCONFORMAL_SIDESET
+                                 || static_cast< fem::Set * >( tFemSet )->get_dv_type_list( mtk::Leader_Follower::FOLLOWER ).size() == 0,
+                    "FEM_Model - contact between facets of different processors does not support design variables on interpolation nodes." );
+        }
+    }
+
+    //------------------------------------------------------------------------------
+
     void FEM_Model::update_equation_sets()
     {
-        // early return if no nonconformal set is present
+        // early return if no nonconformal set is present; these sets exist on all ranks, even without clusters
         if ( std::none_of( mFemSets.begin(), mFemSets.end(), []( auto const &tSet )    //
                      { return tSet->get_element_type() == fem::Element_Type::NONCONFORMAL_SIDESET; } ) )
         {
             return;
         }
+        MORIS_ERROR( mContactMeshEditor != nullptr, "FEM_Model::update_equation_sets - contact mesh editor not initialized." );
+
         Tracer tTracer( "FEM", "Model", "Remapping" );
 
-        // Collect facet displacements from all nonconformal sets
-        std::vector< std::tuple< moris_index, Matrix< DDRMat > > > tIPVertexDisplacements;
-
-        for ( auto const &tFemSet : mFemSets )
+        // Interpolation cells on the contact interfaces of this rank. All of them deform, whether they are in contact or not.
+        std::map< moris_index, const mtk::Cell * > tIPCells;
+        std::map< moris_index, uint >              tNodePositions;
+        for ( const mtk::Side_Set *tSideSet : mContactMeshEditor->get_side_sets() )
         {
-            if ( tFemSet->get_element_type() != fem::Element_Type::NONCONFORMAL_SIDESET )
+            for ( const mtk::Cluster *tCluster : tSideSet->get_clusters_on_set() )
             {
-                continue;
-            }
-
-            // auto const &tMeshSet = dynamic_cast< fem::Set *const >( tFemSet )->get_mesh_set();
-
-            std::vector< moris_index > tRequestedIGCells;
-            std::set< moris_index >    tRequestedIPElements;
-
-            // Loop through all equation objects (IP elements) and their clusters
-            tRequestedIPElements.clear();
-            for ( auto *tEquationObject : static_cast< fem::Set * >( tFemSet )->get_equation_object_list() )
-            {
-                auto *const                           tInterpElement  = dynamic_cast< fem::Interpolation_Element * >( tEquationObject );
-                std::shared_ptr< fem::Cluster > const tCluster        = tInterpElement->get_cluster( 0 );    // for non-conformal there are 2 clusters per IP element - we get only the leader as for now
-                const mtk::Cluster                   *tMeshCluster    = tCluster->get_mesh_cluster();
-                Vector< mtk::Cell const * > const     tCellsInCluster = tMeshCluster->get_primary_cells_in_cluster();
-                moris_index                           tIpElemIndex    = tInterpElement->get_ip_cell( mtk::Leader_Follower::LEADER )->get_index();
-                tRequestedIPElements.insert( tIpElemIndex );
-            }
-
-            // Fill tRequestedIGCells with all cell indices from all clusters in the mesh set
-            auto *tMeshSet = static_cast< fem::Set * >( tFemSet )->get_mesh_set();
-            for ( uint iCluster = 0; iCluster < tMeshSet->get_num_clusters_on_set(); ++iCluster )
-            {
-                const mtk::Cluster               *tCluster        = tMeshSet->get_clusters_by_index( iCluster );
-                Vector< mtk::Cell const * > const tCellsInCluster = tCluster->get_primary_cells_in_cluster();
-                for ( uint i = 0; i < tCellsInCluster.size(); ++i )
+                const mtk::Cell &tIPCell = tCluster->get_interpolation_cell();
+                if ( !tIPCells.emplace( tIPCell.get_index(), &tIPCell ).second )
                 {
-                    tRequestedIGCells.push_back( tCellsInCluster( i )->get_index() );
+                    continue;
+                }
+                for ( const mtk::Vertex *tVertex : tIPCell.get_vertex_pointers() )
+                {
+                    tNodePositions.emplace( tVertex->get_index(), tNodePositions.size() );
                 }
             }
-
-            // Get facet displacements for this FEM set
-            auto tIPVertexDisplacementForSet = static_cast< fem::Set * >( tFemSet )->get_ip_element_displacements( tRequestedIGCells );
-            tIPVertexDisplacements.insert(
-                    tIPVertexDisplacements.end(),
-                    std::make_move_iterator( tIPVertexDisplacementForSet.begin() ),
-                    std::make_move_iterator( tIPVertexDisplacementForSet.end() ) );
-
-#ifdef MORIS_HAVE_DEBUG
-            // The next loop removes all facets that have been found from the set of requested facets. This is to make sure that we could get the displacement from every requested facet.
-            for ( auto const &[ tElementIndex, tIPVertexDisplacement ] : tIPVertexDisplacementForSet )
-            {
-                tRequestedIPElements.erase( tElementIndex );
-            }
-            MORIS_ASSERT( tRequestedIPElements.size() == 0, "Not all requested IP element displacements could be found!" );
-#endif
         }
 
-        // Skip update if no displacements were collected
-        if ( tIPVertexDisplacements.empty() )
+        // get the displacements of their nodes
+        Vector< moris_index > tNodeIndices( tNodePositions.size() );
+        for ( const auto &[ tNodeIndex, tPosition ] : tNodePositions )
         {
-            return;
+            tNodeIndices( tPosition ) = tNodeIndex;
+        }
+
+        Vector< MSI::Dof_Type > tDisplacementTypes = { MSI::Dof_Type::UX, MSI::Dof_Type::UY };
+        if ( mSpaceDim == 3 )
+        {
+            tDisplacementTypes.push_back( MSI::Dof_Type::UZ );
+        }
+
+        const Matrix< DDRMat > tNodalDisplacements =
+                mFemSets( 0 )->get_model_solver_interface()->get_dof_manager()->get_nodal_dof_values( tNodeIndices, tDisplacementTypes, *this->get_solution_vector() );
+
+        // sort them by interpolation cell; one row per time level and node
+        const uint                                                 tNumTimeLevels = tNodeIndices.size() == 0 ? 0 : tNodalDisplacements.n_rows() / tNodeIndices.size();
+        std::vector< std::tuple< moris_index, Matrix< DDRMat > > > tIPVertexDisplacements;
+        tIPVertexDisplacements.reserve( tIPCells.size() );
+        for ( const auto &[ tCellIndex, tIPCell ] : tIPCells )
+        {
+            const Vector< mtk::Vertex * > tVertices = tIPCell->get_vertex_pointers();
+            Matrix< DDRMat >              tDisplacements( tNumTimeLevels * tVertices.size(), mSpaceDim );
+            for ( uint iTime = 0; iTime < tNumTimeLevels; ++iTime )
+            {
+                for ( uint iVertex = 0; iVertex < tVertices.size(); ++iVertex )
+                {
+                    const uint tRow = iTime * tNodeIndices.size() + tNodePositions.at( tVertices( iVertex )->get_index() );
+                    for ( uint iDim = 0; iDim < mSpaceDim; ++iDim )
+                    {
+                        tDisplacements( iTime * tVertices.size() + iVertex, iDim ) = tNodalDisplacements( tRow, iDim );
+                    }
+                }
+            }
+            tIPVertexDisplacements.emplace_back( tCellIndex, std::move( tDisplacements ) );
         }
 
         // Update displacements in contact mesh editor
@@ -492,9 +569,10 @@ namespace moris::fem
             }
         }
 
-        MORIS_ASSERT( mContactMeshEditor != nullptr, "Contact mesh editor not initialized!" );
         mContactMeshEditor->update_ip_element_displacements( tIPVertexDisplacements );
         mContactMeshEditor->update_nonconformal_side_sets();
+
+        this->check_remote_contact_support();
 
         // loop over each fem set and check if it needs to be updated (i.e. only nonconformal sets!)
         for ( size_t iFemSet = 0; iFemSet < mFemSets.size(); ++iFemSet )
@@ -552,8 +630,8 @@ namespace moris::fem
             // get the number of clusters on the set
             uint tNumClustersOnSet = tMeshSet->get_num_clusters_on_set();
 
-            // if clusters exist on the set, create a non-empty set
-            if ( tNumClustersOnSet != 0 )
+            // if clusters exist on the set, create a non-empty set; contact sets may get clusters later
+            if ( tNumClustersOnSet != 0 || tMeshSet->get_set_type() == mtk::SetType::NONCONFORMAL_SIDESET )
             {
                 // create new fem set
                 mFemSets( iSet ) = new fem::Set( this, tMeshSet, mSetInfo( iSet ), mIPNodes );
@@ -583,6 +661,8 @@ namespace moris::fem
 
         // print output
         MORIS_LOG_SPEC( "Number of Clusters", tGlobalNumElements );
+
+        this->check_remote_contact_support();
     }
 
     //------------------------------------------------------------------------------
@@ -1279,6 +1359,23 @@ namespace moris::fem
         real const tMaxNegativeRayLength = mSetInfo( 0 ).get_max_negative_ray_length();
         real const tMaxPositiveRayLength = mSetInfo( 0 ).get_max_positive_ray_length();
         mContactMeshEditor->set_max_ray_length( tMaxNegativeRayLength, tMaxPositiveRayLength );
+
+        // Contact can connect any two ranks. Make all vertices on the contact interfaces available on every rank,
+        // before the equation objects and the degrees of freedom are created.
+        if ( par_size() > 1 )
+        {
+            auto *tIPMesh = dynamic_cast< mtk::Interpolation_Mesh_DataBase_IP * >( mMeshManager->get_interpolation_mesh( mMeshPairIndex ) );
+            MORIS_ERROR( tIPMesh != nullptr, "FEM_Model::prepare_nonconformal_side_sets - parallel contact needs a database interpolation mesh." );
+            mContactMeshEditor->import_contact_vertices( *tIPMesh );
+
+            // the import added vertices and may have replaced some
+            for ( fem::Node_Base *tNode : mIPNodes )
+            {
+                delete tNode;
+            }
+            mIPNodes.clear();
+            this->create_interpolation_nodes( tIPMesh );
+        }
 
         mContactMeshEditor->update_nonconformal_side_sets();
     }

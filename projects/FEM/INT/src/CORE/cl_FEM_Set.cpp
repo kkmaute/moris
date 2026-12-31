@@ -2052,40 +2052,6 @@ namespace moris::fem
 
     //------------------------------------------------------------------------------
 
-    std::vector< std::tuple< moris_index, Matrix< DDRMat > > > Set::get_ip_element_displacements( const std::vector< moris_index >& aRequestedIGCells )
-    {
-        // Build IP element displacement matrices
-        std::vector< std::tuple< moris_index, Matrix< DDRMat > > > tIPElementDisplacements;
-
-        std::set< moris_index > tRequestedCells( aRequestedIGCells.begin(), aRequestedIGCells.end() );
-        std::set< moris_index > tCollectedElements;
-        for ( auto* tEquationObject : mEquationObjList )
-        {
-            auto*             tInterpElement = dynamic_cast< fem::Interpolation_Element* >( tEquationObject );
-            const auto        tCluster       = tInterpElement->get_cluster( 0 );
-            const auto        tCells         = tCluster->get_mesh_cluster()->get_primary_cells_in_cluster();
-            const bool        tRequested     = std::any_of( tCells.begin(), tCells.end(), [ & ]( const mtk::Cell* aCell ) { return tRequestedCells.count( aCell->get_index() ) > 0; } );
-            const moris_index tElementIndex  = tInterpElement->get_ip_cell( mtk::Leader_Follower::LEADER )->get_index();
-            if ( !tRequested || !tCollectedElements.insert( tElementIndex ).second )
-            {
-                continue;
-            }
-
-            tInterpElement->compute_my_pdof_values();
-            if ( get_time_continuity() )
-            {
-                tInterpElement->compute_previous_pdof_values();
-            }
-            tInterpElement->set_field_interpolators_coefficients();
-            Field_Interpolator* tFiX = get_field_interpolator_manager( mtk::Leader_Follower::LEADER )
-                                               ->get_field_interpolators_for_type( MSI::Dof_Type::UX );
-            tIPElementDisplacements.emplace_back( tElementIndex, tFiX->get_coeff() );
-        }
-        return tIPElementDisplacements;
-    }
-
-    //------------------------------------------------------------------------------
-
     void
     Set::build_requested_IWG_dof_type_list( const bool aIsStaggered )
     {

@@ -403,12 +403,25 @@ namespace moris::MSI
 
     void MSI_Solver_Interface::update_model()
     {
+        // the distributed vectors and matrices were created for the current layout
+        const Matrix< DDSMat > tOwnedIds   = this->get_my_local_global_map();
+        const Matrix< DDSMat > tOverlapIds = this->get_my_local_global_overlapping_map();
+
         mMSI->get_equation_model()->update_equation_sets();
 
         mMSI->create_equation_object_list();
 
         mMSI->finalize();
-    };
+
+        // Decide on all ranks together, so that none of them continues alone.
+        const auto tDiffers = []( const Matrix< DDSMat >& aBefore, const Matrix< DDSMat >& aAfter ) {
+            return aBefore.numel() != aAfter.numel() || !std::equal( aBefore.data(), aBefore.data() + aBefore.numel(), aAfter.data() );
+        };
+        const bool tLayoutChanged =
+                tDiffers( tOwnedIds, this->get_my_local_global_map() ) || tDiffers( tOverlapIds, this->get_my_local_global_overlapping_map() );
+        MORIS_ERROR( !all_lor( tLayoutChanged ),
+                "MSI_Solver_Interface::update_model - the update of the equation sets changed the layout of the degrees of freedom." );
+    }
 
     //-------------------------------------------------------------------------------------------------------
 

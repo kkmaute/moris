@@ -9,6 +9,7 @@ set(${MSI}_VERSION ${MORIS_VERSION})
 # Public headers.
 set(HEADERS
     cl_MSI_Adof.hpp
+    cl_MSI_Dof_Dependency.hpp
     cl_MSI_Dof_Manager.hpp
     cl_MSI_Model_Solver_Interface.hpp
     cl_MSI_Equation_Model.hpp

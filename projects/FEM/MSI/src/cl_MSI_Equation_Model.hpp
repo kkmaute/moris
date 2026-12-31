@@ -13,6 +13,7 @@
 
 #include "moris_typedefs.hpp"    //MRS/COR/src
 #include "cl_Vector.hpp"         //MRS/CNT/src
+#include "cl_MSI_Dof_Dependency.hpp"
 
 #include "cl_Matrix.hpp"
 #include "linalg_typedefs.hpp"
@@ -106,6 +107,19 @@ namespace moris
             //------------------------------------------------------------------------------
 
             virtual void free_memory() = 0;
+
+            //------------------------------------------------------------------------------
+            /**
+             * @brief Get degrees of freedom that this rank needs in addition to those of its equation objects.
+             */
+            virtual Vector< Dof_Dependency > get_dof_dependencies() { return {}; }
+
+            //------------------------------------------------------------------------------
+            /**
+             * @brief Report an error if the model does not support a sensitivity analysis.
+             * All ranks have to come to the same result.
+             */
+            virtual void check_sensitivity_analysis_support() {}
 
             //------------------------------------------------------------------------------
             /**

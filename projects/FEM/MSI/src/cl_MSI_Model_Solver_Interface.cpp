@@ -99,7 +99,10 @@ namespace moris::MSI
             mEquationSets( Ik )->set_model_solver_interface( this );
         }
 
-        mDofMgn.initialize_pdof_host_list( mEquationObjectList );
+        // some unit tests do not provide an equation model
+        const Vector< Dof_Dependency > tDependencies =
+                mEquationModel == nullptr ? Vector< Dof_Dependency >() : mEquationModel->get_dof_dependencies();
+        mDofMgn.initialize_pdof_host_list( mEquationObjectList, tDependencies );
 
         // create adofs
         mDofMgn.create_adofs();

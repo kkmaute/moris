@@ -231,6 +231,14 @@ namespace moris
 
             //-----------------------------------------------------------------------------------------------------------
 
+            /** @brief Whether a cell of a contact cluster belongs to another rank and is not part of the mesh on this rank. */
+            bool is_remote_cell( moris_index aFemCellIndex ) const;
+
+            /** @brief Index of a follower cell in the VIS mesh; cells of other ranks keep their index. */
+            moris_index get_vis_follower_cell_index( moris_index aFemCellIndex ) const;
+
+            //-----------------------------------------------------------------------------------------------------------
+
             Vector< mtk::IntegrationPointPairs >
             populate_integration_point_pairs( mtk::Nonconformal_Side_Cluster const * tFemNcSideCluster ) const;
 

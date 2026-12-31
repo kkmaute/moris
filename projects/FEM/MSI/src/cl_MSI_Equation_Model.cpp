@@ -119,6 +119,8 @@ namespace moris::MSI
     void
     Equation_Model::initialize_explicit_and_implicit_dQIdp()
     {
+        this->check_sensitivity_analysis_support();
+
         // create map for dQIdpMap
         moris::sol::Matrix_Vector_Factory tMatFactory( sol::MapType::Epetra );
 

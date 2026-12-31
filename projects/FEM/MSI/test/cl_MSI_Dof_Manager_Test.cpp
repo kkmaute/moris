@@ -29,10 +29,94 @@
 #undef protected
 #undef private
 
+#include "cl_MSI_Dof_Dependency.hpp"
+#include "cl_SOL_Dist_Map.hpp"
+#include "cl_SOL_Dist_Vector.hpp"
+#include "cl_SOL_Matrix_Vector_Factory.hpp"
 #include "fn_PRM_MSI_Parameters.hpp"
 
 namespace moris::MSI
 {
+    // Contact needs degrees of freedom of nodes on other ranks, which belong to no equation object of this rank.
+    TEST_CASE( "Dof_Manager_Dof_Dependencies", "[MSI],[Dof_dependencies]" )
+    {
+        // the equation object only uses UX on the first node
+        Node_Proxy   tFirstNode( 1 );
+        Node_Proxy   tSecondNode( 7 );
+        Equation_Set tSet;
+        tSet.mUniqueDofTypeListLeaderFollower = { { Dof_Type::UX } };
+        Equation_Object tObject( Vector< Vector< fem::Node_Base* > >{ { &tFirstNode } } );
+        tObject.mEquationSet                = &tSet;
+        Vector< Equation_Object* > tObjects = { &tObject };
+
+        // the dependencies repeat a type and add one to the first node
+        const Vector< Dof_Dependency > tDependencies = {
+            { &tSecondNode, { Dof_Type::UX } },
+            { &tSecondNode, { Dof_Type::UX, Dof_Type::TEMP } },
+            { &tFirstNode, { Dof_Type::TEMP } }
+        };
+
+        // two time levels for each type
+        Dof_Manager tManager;
+        tManager.mPdofTypeList = { Dof_Type::UX, Dof_Type::TEMP };
+        tManager.create_dof_type_map();
+        tManager.mTimePerDofType = { { 2 }, { 2 } };
+        tManager.initialize_pdof_host_list( tObjects, tDependencies );
+
+        REQUIRE( tManager.mPdofHostList.size() == 2 );
+        CHECK( tManager.mPdofHostList( 0 )->get_node_obj_ptr() == &tFirstNode );
+        CHECK( tManager.mPdofHostList( 1 )->get_node_obj_ptr() == &tSecondNode );
+
+        // Every pdof depends on two of the sixteen adofs of this rank.
+        const uint       tNumAdofs = 16;
+        const sint       tFirstId  = tNumAdofs * par_rank();
+        Matrix< DDSMat > tIds( tNumAdofs, 1 );
+        Matrix< DDRMat > tValues( tNumAdofs, 1 );
+        for ( uint iAdof = 0; iAdof < tNumAdofs; ++iAdof )
+        {
+            tIds( iAdof )    = tFirstId + iAdof;
+            tValues( iAdof ) = 100.0 * par_rank() + iAdof;
+        }
+
+        sint tNextId = tFirstId;
+        for ( Pdof_Host* tHost : tManager.mPdofHostList )
+        {
+            for ( uint iType = 0; iType < 2; ++iType )
+            {
+                REQUIRE( tHost->get_pdof_time_list( iType ).size() == 2 );
+                for ( Pdof* tPdof : tHost->get_pdof_time_list( iType ) )
+                {
+                    tPdof->mAdofIds.set_size( 2, 1 );
+                    tPdof->mAdofIds( 0 ) = tNextId++;
+                    tPdof->mAdofIds( 1 ) = tNextId++;
+                    tPdof->mTmatrix      = { { 0.25 }, { 0.75 } };
+                }
+            }
+        }
+
+        sol::Matrix_Vector_Factory                tFactory( sol::MapType::Epetra );
+        const std::unique_ptr< sol::Dist_Vector > tSolution( tFactory.create_vector( tFactory.create_map( tIds ), 1, false, true ) );
+        tSolution->replace_global_values( tIds, tValues );
+
+        // request nodes and types in another order than they are stored
+        const Matrix< DDRMat > tNodalValues = tManager.get_nodal_dof_values( { 7, 1 }, { Dof_Type::TEMP, Dof_Type::UX }, *tSolution );
+        REQUIRE( tNodalValues.n_rows() == 4 );
+        REQUIRE( tNodalValues.n_cols() == 2 );
+        for ( uint iTime = 0; iTime < 2; ++iTime )
+        {
+            // hosts, types, and time levels are numbered in this order, with two adofs each
+            const real tOffset = 100.0 * par_rank() + 0.75 + 2.0 * iTime;
+            CHECK( tNodalValues( 2 * iTime, 0 ) == Approx( tOffset + 12.0 ) );
+            CHECK( tNodalValues( 2 * iTime, 1 ) == Approx( tOffset + 8.0 ) );
+            CHECK( tNodalValues( 2 * iTime + 1, 0 ) == Approx( tOffset + 4.0 ) );
+            CHECK( tNodalValues( 2 * iTime + 1, 1 ) == Approx( tOffset ) );
+        }
+
+        // ranks without contact surfaces request nothing; unknown nodes are an error
+        CHECK( tManager.get_nodal_dof_values( {}, { Dof_Type::UX }, *tSolution ).numel() == 0 );
+        CHECK_THROWS( tManager.get_nodal_dof_values( { 3 }, { Dof_Type::UX }, *tSolution ) );
+    }
+
     TEST_CASE("Dof_Manager_Max_Pdof_Host","[MSI],[Dof_max_pdof_hosts]")
     {
         // Create node obj

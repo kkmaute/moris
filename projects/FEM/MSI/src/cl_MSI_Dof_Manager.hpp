@@ -18,8 +18,14 @@
 #include "cl_Map.hpp"
 #include "fn_sum.hpp"
 
+namespace moris::sol
+{
+    class Dist_Vector;
+}
+
 namespace moris::MSI
 {
+    struct Dof_Dependency;
     class Pdof_Host;
     class Model_Solver_Interface;
     class Equation_Set;
@@ -287,6 +293,25 @@ namespace moris::MSI
          *
          */
         void initialize_pdof_host_list( Vector< Equation_Object* >& aListEqnObj );
+
+        /**
+         * @brief Create the pdof hosts of the equation objects and of additional nodes.
+         * The dof types of a dependency have to be used by an equation set on at least one rank.
+         */
+        void initialize_pdof_host_list(
+                Vector< Equation_Object* >&     aListEqnObj,
+                const Vector< Dof_Dependency >& aDependencies );
+
+        /**
+         * @brief Get nodal values from a vector with the overlapping layout of this rank.
+         * Not collective. All nodes need pdof hosts, and all types need the same number of time levels.
+         *
+         * @return One row per time level and node, where the node index runs fastest; one column per dof type.
+         */
+        Matrix< DDRMat > get_nodal_dof_values(
+                const Vector< moris_index >& aNodeIndices,
+                const Vector< Dof_Type >&    aDofTypes,
+                sol::Dist_Vector&            aSolution ) const;
 
         //-----------------------------------------------------------------------------------------------------------
         /**

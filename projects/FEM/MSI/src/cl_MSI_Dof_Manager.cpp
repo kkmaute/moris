@@ -10,12 +10,17 @@
 
 #include "cl_MSI_Adof.hpp"
 #include "cl_MSI_Dof_Manager.hpp"
+#include "cl_MSI_Dof_Dependency.hpp"
+#include "cl_SOL_Dist_Vector.hpp"
 #include "cl_FEM_Node_Base.hpp"
 #include "cl_MSI_Equation_Set.hpp"
 #include "cl_MSI_Model_Solver_Interface.hpp"
 #include "cl_MSI_Pdof_Host.hpp"
 
 #include "fn_sort.hpp"
+
+#include <algorithm>
+#include <unordered_map>
 
 extern moris::Comm_Manager gMorisComm;
 
@@ -215,9 +220,25 @@ namespace moris::MSI
     void
     Dof_Manager::initialize_pdof_host_list( Vector< Equation_Object* >& aListEqnObj )
     {
+        this->initialize_pdof_host_list( aListEqnObj, {} );
+    }
+
+    //-----------------------------------------------------------------------------------------------------------
+
+    void
+    Dof_Manager::initialize_pdof_host_list(
+            Vector< Equation_Object* >&     aListEqnObj,
+            const Vector< Dof_Dependency >& aDependencies )
+    {
         uint tNumUsedDofTypes = mPdofTypeList.size();
         uint tNumEquationObj  = aListEqnObj.size();
         uint tMaxNumPdofHosts = this->initialize_max_number_of_possible_pdof_hosts( aListEqnObj );
+
+        // pdof hosts are indexed by node, so the additional nodes may extend the list
+        for ( const Dof_Dependency& tDependency : aDependencies )
+        {
+            tMaxNumPdofHosts = std::max( tMaxNumPdofHosts, static_cast< uint >( tDependency.mNode->get_index() ) + 1 );
+        }
 
         // reserve the maximal needed amount of memory for a temporary PdofHostList
         Vector< Pdof_Host* > tPdofHostList( tMaxNumPdofHosts, nullptr );
@@ -226,6 +247,21 @@ namespace moris::MSI
         for ( uint Ii = 0; Ii < tNumEquationObj; Ii++ )
         {
             aListEqnObj( Ii )->create_my_pdof_hosts( tNumUsedDofTypes, mPdofTypeMap, mTimePerDofType, tPdofHostList );
+        }
+
+        // Add the types needed on additional nodes; nodes of equation objects keep their pdof host
+        for ( const Dof_Dependency& tDependency : aDependencies )
+        {
+            Pdof_Host*& tHost = tPdofHostList( tDependency.mNode->get_index() );
+            if ( tHost == nullptr )
+            {
+                tHost = new Pdof_Host( tNumUsedDofTypes, tDependency.mNode );
+            }
+
+            for ( const Dof_Type tDofType : tDependency.mDofTypes )
+            {
+                tHost->set_pdof_type( tDofType, mTimePerDofType, tNumUsedDofTypes, mPdofTypeMap );
+            }
         }
 
         // Determine number of Pdof Hosts
@@ -259,6 +295,86 @@ namespace moris::MSI
                 counter                  = counter + 1;
             }
         }
+    }
+
+    //-----------------------------------------------------------------------------------------------------------
+
+    Matrix< DDRMat >
+    Dof_Manager::get_nodal_dof_values(
+            const Vector< moris_index >& aNodeIndices,
+            const Vector< Dof_Type >&    aDofTypes,
+            sol::Dist_Vector&            aSolution ) const
+    {
+        const uint tNumNodes = aNodeIndices.size();
+        const uint tNumTypes = aDofTypes.size();
+        if ( tNumNodes == 0 || tNumTypes == 0 )
+        {
+            return Matrix< DDRMat >( 0, tNumTypes );
+        }
+
+        // find the pdof hosts of the nodes
+        std::unordered_map< moris_index, Pdof_Host* > tHosts;
+        for ( Pdof_Host* tHost : mPdofHostList )
+        {
+            tHosts[ tHost->get_node_obj_ptr()->get_index() ] = tHost;
+        }
+
+        // collect the pdofs column by column
+        const uint            tNumTimeLevels = mTimePerDofType( mPdofTypeMap( static_cast< uint >( aDofTypes( 0 ) ) ) );
+        const uint            tNumRows       = tNumTimeLevels * tNumNodes;
+        Vector< const Pdof* > tPdofs;
+        tPdofs.reserve( tNumRows * tNumTypes );
+        for ( const Dof_Type tDofType : aDofTypes )
+        {
+            const sint tTypeIndex = mPdofTypeMap( static_cast< uint >( tDofType ) );
+            MORIS_ERROR( tTypeIndex >= 0 && mTimePerDofType( tTypeIndex ) == tNumTimeLevels,
+                    "Dof_Manager::get_nodal_dof_values - all dof types must exist and have the same number of time levels." );
+
+            for ( uint iTime = 0; iTime < tNumTimeLevels; ++iTime )
+            {
+                for ( const moris_index tNodeIndex : aNodeIndices )
+                {
+                    const auto tHost = tHosts.find( tNodeIndex );
+                    MORIS_ERROR( tHost != tHosts.end() && iTime < tHost->second->get_pdof_time_list( tTypeIndex ).size(),
+                            "Dof_Manager::get_nodal_dof_values - node %d does not have the requested dof type.",
+                            tNodeIndex );
+                    tPdofs.push_back( tHost->second->get_pdof_time_list( tTypeIndex )( iTime ) );
+                }
+            }
+        }
+
+        // get the values of all adofs at once
+        uint tNumAdofs = 0;
+        for ( const Pdof* tPdof : tPdofs )
+        {
+            tNumAdofs += tPdof->mAdofIds.numel();
+        }
+
+        Matrix< DDSMat > tAdofIds( tNumAdofs, 1 );
+        uint             tPosition = 0;
+        for ( const Pdof* tPdof : tPdofs )
+        {
+            for ( uint iAdof = 0; iAdof < tPdof->mAdofIds.numel(); ++iAdof )
+            {
+                tAdofIds( tPosition++ ) = tPdof->mAdofIds( iAdof );
+            }
+        }
+
+        Vector< Matrix< DDRMat > > tAdofValues;
+        aSolution.extract_my_values( tNumAdofs, tAdofIds, 0, tAdofValues );
+
+        // project the adof values onto the nodes
+        Matrix< DDRMat > tNodalValues( tNumRows, tNumTypes, 0.0 );
+        tPosition = 0;
+        for ( uint iPdof = 0; iPdof < tPdofs.size(); ++iPdof )
+        {
+            const Pdof* tPdof = tPdofs( iPdof );
+            for ( uint iAdof = 0; iAdof < tPdof->mAdofIds.numel(); ++iAdof )
+            {
+                tNodalValues( iPdof % tNumRows, iPdof / tNumRows ) += tPdof->mTmatrix( iAdof ) * tAdofValues( 0 )( tPosition++ );
+            }
+        }
+        return tNodalValues;
     }
 
     //-----------------------------------------------------------------------------------------------------------

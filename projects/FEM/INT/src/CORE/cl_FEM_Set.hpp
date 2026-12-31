@@ -1128,11 +1128,6 @@ namespace moris
             void populate_fields(
                     Vector< std::shared_ptr< fem::Field > >& aFieldToPopulate,
                     Vector< std::string > const &            aFieldIQINames ) override;
-
-            //------------------------------------------------------------------------------
-
-            std::vector< std::tuple< moris_index, Matrix< DDRMat > > > get_ip_element_displacements( const std::vector< moris_index >& aRequestedIGCells );
-
         };
         //------------------------------------------------------------------------------
     } /* namespace fem */
