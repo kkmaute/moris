@@ -45,7 +45,7 @@ namespace moris::gen
             const Matrix< DDRMat >& aCoordinates,
             Matrix< DDRMat >&       aSensitivities )
     {
-        MORIS_ERROR( false, "get_dfield_dcoordinates not implemented for constant field." );
+        aSensitivities.fill( 0.0 );
     }
 
     //--------------------------------------------------------------------------------------------------------------

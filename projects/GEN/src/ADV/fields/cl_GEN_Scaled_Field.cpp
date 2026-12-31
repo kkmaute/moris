@@ -96,6 +96,17 @@ namespace moris::gen
 
     //--------------------------------------------------------------------------------------------------------------
 
+    void Scaled_Field::get_dfield_dcoordinates(
+            Matrix< DDRMat >&   aSensitivities,
+            const Derived_Node& aDerivedNode,
+            const Node_Manager& aNodeManager )
+    {
+        mField->get_dfield_dcoordinates( aSensitivities, aDerivedNode, aNodeManager );
+        aSensitivities = aSensitivities * mADVHandler.get_variable( 0 );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
     void Scaled_Field::update_dependencies( const Vector< std::shared_ptr< Field > >& aUpdatedFields )
     {
         for ( const auto& iField : aUpdatedFields )

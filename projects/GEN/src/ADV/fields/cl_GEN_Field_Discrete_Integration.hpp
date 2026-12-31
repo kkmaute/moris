@@ -150,6 +150,19 @@ namespace moris::gen
                 Matrix< DDRMat >&       aSensitivities ) override;
 
         /**
+         * Gets the field derivatives with respect to the coordinates of a derived node. The field is linear
+         * between the fixed nodes that this node originates from, so these nodes determine the derivatives.
+         *
+         * @param aSensitivities Sensitivities to be filled with d(field value)/d(coordinate_j)
+         * @param aDerivedNode Derived node
+         * @param aNodeManager Node manager
+         */
+        void get_dfield_dcoordinates(
+                Matrix< DDRMat >&   aSensitivities,
+                const Derived_Node& aDerivedNode,
+                const Node_Manager& aNodeManager ) override;
+
+        /**
          * Gets an MTK field, if this field needs to be remapped to a new mesh
          *
          * @return MTK field

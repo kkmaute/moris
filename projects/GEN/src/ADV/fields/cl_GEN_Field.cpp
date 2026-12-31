@@ -219,6 +219,16 @@ namespace moris::gen
 
     //--------------------------------------------------------------------------------------------------------------
 
+    void Field::get_dfield_dcoordinates(
+            Matrix< DDRMat >&   aSensitivities,
+            const Derived_Node& aDerivedNode,
+            const Node_Manager& aNodeManager )
+    {
+        this->get_dfield_dcoordinates( aDerivedNode.get_index(), aDerivedNode.get_global_coordinates(), aSensitivities );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
     bool Field::has_advs()
     {
         return mADVHandler.has_advs();

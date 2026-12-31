@@ -74,7 +74,12 @@ namespace moris::gen
             const Matrix< DDRMat >& aCoordinates,
             Matrix< DDRMat >&       aSensitivities )
     {
-        MORIS_ERROR( false, "get_dfield_dcoordinates not implemented for sphere field." );
+        // Moving the point has the opposite effect of moving the center, which is given by the first variables
+        const Matrix< DDRMat >& tCenterSensitivities = this->get_dfield_dadvs( aCoordinates );
+        for ( uint iDimension = 0; iDimension < 3; iDimension++ )
+        {
+            aSensitivities( iDimension ) = -tCenterSensitivities( iDimension );
+        }
     }
 
     //--------------------------------------------------------------------------------------------------------------

@@ -263,6 +263,19 @@ namespace moris::gen
                 Matrix< DDRMat >&       aSensitivities ) = 0;
 
         /**
+         * Gets the field derivatives with respect to the coordinates of a derived node. By default, evaluates the field
+         * at these coordinates.
+         *
+         * @param aSensitivities Sensitivities to be filled with d(field value)/d(coordinate_j)
+         * @param aDerivedNode Derived node
+         * @param aNodeManager Node manager
+         */
+        virtual void get_dfield_dcoordinates(
+                Matrix< DDRMat >&   aSensitivities,
+                const Derived_Node& aDerivedNode,
+                const Node_Manager& aNodeManager );
+
+        /**
          * Gets if this manager has ADVs (at least one non-constant parameter)
          *
          * @return if this manager has ADVs

@@ -10,10 +10,15 @@
 
 #include "cl_GEN_Field_Discrete_Integration.hpp"
 
+#include <functional>
 #include <utility>
 #include "cl_MTK_Field_Discrete.hpp"
 #include "cl_GEN_Intersection_Node_Linear.hpp"
 #include "cl_GEN_Basis_Node.hpp"
+#include "cl_GEN_Derived_Node.hpp"
+#include "cl_GEN_Node_Manager.hpp"
+#include "fn_dot.hpp"
+#include "fn_norm.hpp"
 
 namespace moris::gen
 {
@@ -111,7 +116,87 @@ namespace moris::gen
             const Matrix< DDRMat >& aCoordinates,
             Matrix< DDRMat >&       aSensitivities )
     {
-        MORIS_ERROR( false, "Discrete dfield_dcoordinates is right now only handled by the level set geometry." );
+        MORIS_ERROR( false, "The spatial derivatives of a discrete field can only be evaluated at derived nodes." );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    void Field_Discrete_Integration::get_dfield_dcoordinates(
+            Matrix< DDRMat >&   aSensitivities,
+            const Derived_Node& aDerivedNode,
+            const Node_Manager& aNodeManager )
+    {
+        // Trace this node back to the nodes that do not move with the design. The locators of a moving node are the two
+        // ends of the edge it lies on, and either end may lie on another edge.
+        Vector< Basis_Node >                                 tFixedNodes;
+        std::function< void( const Vector< Basis_Node >& ) > tCollectFixedNodes = [ & ]( const Vector< Basis_Node >& aLocatorNodes ) {
+            MORIS_ERROR( aLocatorNodes.size() == 2,
+                    "The spatial derivatives of field %s at node %d need moving nodes to lie on edges, but there is one with %lu locators. "
+                    "A discrete field cannot cut the edges of a Delaunay triangulation if its nodes move with the design.",
+                    this->get_name().c_str(),
+                    aDerivedNode.get_index(),
+                    aLocatorNodes.size() );
+
+            for ( const Basis_Node& iLocatorNode : aLocatorNodes )
+            {
+                if ( iLocatorNode.depends_on_advs() )
+                {
+                    tCollectFixedNodes( iLocatorNode.get_locator_nodes() );
+                }
+                else
+                {
+                    tFixedNodes.push_back( iLocatorNode );
+                }
+            }
+        };
+        tCollectFixedNodes( aDerivedNode.get_locator_nodes() );
+
+        // Field value at a fixed node
+        auto tGetFixedValue = [ & ]( const Basis_Node& aNode ) {
+            return aNodeManager.is_background_node( aNode.get_index() )
+                         ? this->get_field_value( aNode.get_index(), aNode.get_global_coordinates() )
+                         : this->get_field_value( aNodeManager.get_derived_node( aNode.get_index() ), aNodeManager );
+        };
+
+        // All fixed nodes belong to the same uncut triangle or tetrahedron, in which the field is linear. Compute its
+        // gradient within the line, plane or volume through the fixed nodes; the derived node cannot leave it. To do so,
+        // build orthonormal directions one by one, and the slope of the field along each of them.
+        const real                 tDependencyTolerance  = 1.0e-8;
+        const Matrix< DDRMat >     tReferenceCoordinates = tFixedNodes( 0 ).get_global_coordinates();
+        const real                 tReferenceValue       = tGetFixedValue( tFixedNodes( 0 ) );
+        Vector< Matrix< DDRMat > > tDirections;
+        Vector< real >             tSlopes;
+        aSensitivities.fill( 0.0 );
+
+        for ( uint iNode = 1; iNode < tFixedNodes.size(); iNode++ )
+        {
+            Matrix< DDRMat > tDirection = tFixedNodes( iNode ).get_global_coordinates() - tReferenceCoordinates;
+            real             tSlope     = tGetFixedValue( tFixedNodes( iNode ) ) - tReferenceValue;
+            const real       tLength    = norm( tDirection );
+
+            // Remove the parts along the previous directions
+            for ( uint iDirection = 0; iDirection < tDirections.size(); iDirection++ )
+            {
+                const real tProjection = dot( tDirections( iDirection ), tDirection );
+                tDirection             = tDirection - tProjection * tDirections( iDirection );
+                tSlope -= tProjection * tSlopes( iDirection );
+            }
+
+            // Skip repeated nodes and nodes that do not add a new direction
+            const real tRemainingLength = norm( tDirection );
+            if ( tRemainingLength <= tDependencyTolerance * tLength )
+            {
+                continue;
+            }
+
+            tDirections.push_back( tDirection / tRemainingLength );
+            tSlopes.push_back( tSlope / tRemainingLength );
+
+            for ( uint iDimension = 0; iDimension < tDirection.numel(); iDimension++ )
+            {
+                aSensitivities( iDimension ) += tSlopes.back() * tDirections.back()( iDimension );
+            }
+        }
     }
 
     //--------------------------------------------------------------------------------------------------------------

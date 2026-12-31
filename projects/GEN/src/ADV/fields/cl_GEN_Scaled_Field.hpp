@@ -139,6 +139,19 @@ namespace moris::gen
                 Matrix< DDRMat >&       aSensitivities ) override;
 
         /**
+         * Gets the field derivatives with respect to the coordinates of a derived node. Scales the
+         * derivatives of the underlying field.
+         *
+         * @param aSensitivities Sensitivities to be filled with d(field value)/d(coordinate_j)
+         * @param aDerivedNode Derived node
+         * @param aNodeManager Node manager
+         */
+        void get_dfield_dcoordinates(
+                Matrix< DDRMat >&   aSensitivities,
+                const Derived_Node& aDerivedNode,
+                const Node_Manager& aNodeManager ) override;
+
+        /**
          * Sets the dependencies of this field after they have been found by update_dependencies().
          *
          * @param aDependencyFields Fields that this field depends on.

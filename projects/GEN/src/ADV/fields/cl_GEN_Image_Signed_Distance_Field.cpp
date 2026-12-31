@@ -194,7 +194,21 @@ namespace moris::gen
             const Matrix< DDRMat >& aCoordinates,
             Matrix< DDRMat >&       aSensitivities )
     {
-        MORIS_ERROR( false, "get_dfield_dcoordinates not implemented for image signed distance field." );
+        // The field is linear in each direction within a voxel, so central differences are exact up to roundoff
+        const Vector< real > tVoxelSizes  = { mVoxelSizeX, mVoxelSizeY, mVoxelSizeZ };
+        Matrix< DDRMat >     tCoordinates = aCoordinates;
+        for ( uint iDimension = 0; iDimension < aCoordinates.numel(); iDimension++ )
+        {
+            const real tStep = 1.0e-6 * tVoxelSizes( iDimension );
+
+            tCoordinates( iDimension ) = aCoordinates( iDimension ) + tStep;
+            const real tUpperValue     = this->get_field_value( tCoordinates );
+            tCoordinates( iDimension ) = aCoordinates( iDimension ) - tStep;
+            const real tLowerValue     = this->get_field_value( tCoordinates );
+            tCoordinates( iDimension ) = aCoordinates( iDimension );
+
+            aSensitivities( iDimension ) = ( tUpperValue - tLowerValue ) / ( 2.0 * tStep );
+        }
     }
 
     //--------------------------------------------------------------------------------------------------------------

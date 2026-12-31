@@ -507,31 +507,15 @@ namespace moris::gen
         }
         else
         {
-            // Get parents
-            const Vector< Basis_Node >& tParentNodes = aParentNode.get_locator_nodes();
+            // Not every field fills all directions, e.g. a line in 3D
+            aSensitivities.fill( 0.0 );
 
-            MORIS_ASSERT( tParentNodes.size() == 2,
-                    "Level_Set_Geometry::get_dfield_dcoordinates - Linear interpolation expects 2 parent nodes, but got %ld.",
-                    tParentNodes.size() );
-
-            // Geometry values
-            real tDeltaPhi = this->get_field_value( tParentNodes( 1 ).get_index(), tParentNodes( 1 ).get_global_coordinates() )
-                           - this->get_field_value( tParentNodes( 0 ).get_index(), tParentNodes( 0 ).get_global_coordinates() );
-
-            // Compute parent vector
-            Matrix< DDRMat > tParentVector = tParentNodes( 1 ).get_global_coordinates() - tParentNodes( 0 ).get_global_coordinates();
-
-            // get number of spatial dimensions;
-            uint tNumDim = tParentVector.length();
-
-            // Compute square of length of parent vector
-            real tParentLengthSquared = dot( tParentVector, tParentVector );
-
-            // Sensitivities: dPhi/dx_i  = delta(Phi) / L_i where L_i = PaerentVectorLenth^2 / (ParentVector * e_i)
-            for ( uint tCoordinateIndex = 0; tCoordinateIndex < tNumDim; tCoordinateIndex++ )
-            {
-                aSensitivities( tCoordinateIndex ) = tDeltaPhi * tParentVector( tCoordinateIndex ) / ( tParentLengthSquared + MORIS_REAL_EPS );
-            }
+            // Let field decide the derivatives, consistent with its value at this node
+            const Node_Manager& tNodeManager = *mNodeManager;
+            mField->get_dfield_dcoordinates(
+                    aSensitivities,
+                    tNodeManager.get_derived_node( aParentNode.get_index() ),
+                    tNodeManager );
         }
     }
 

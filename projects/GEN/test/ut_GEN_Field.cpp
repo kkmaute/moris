@@ -16,6 +16,12 @@
 #include "fn_trans.hpp"
 #include "cl_GEN_User_Defined_Field.hpp"
 #include "cl_GEN_Circle.hpp"
+#include "cl_GEN_Constant_Field.hpp"
+#include "cl_GEN_Line.hpp"
+#include "cl_GEN_Plane.hpp"
+#include "cl_GEN_Sphere.hpp"
+#include "cl_GEN_Superellipse.hpp"
+#include "cl_GEN_Superellipsoid.hpp"
 #include "cl_GEN_Scaled_Field.hpp"
 #include "cl_GEN_Level_Set_Geometry.hpp"
 #include "cl_GEN_Design_Factory.hpp"
@@ -651,6 +657,47 @@ namespace moris::gen
                         0.0,
                         -4.0 / 9.0,
                         0.0 } } ), );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
+    TEST_CASE( "Spatial derivatives of analytic fields", "[gen], [field], [spatial derivatives]" )
+    {
+        // Fields and the number of coordinates they depend on
+        const Vector< std::pair< std::shared_ptr< gen::Field >, uint > > tFields = {
+            { std::make_shared< gen::Constant_Field >( 0.7, "constant" ), 3 },
+            { std::make_shared< gen::Line >( 0.1, -0.2, 0.6, 0.8, "line" ), 2 },
+            { std::make_shared< gen::Circle >( 0.1, -0.2, 0.5, "circle" ), 2 },
+            { std::make_shared< gen::Superellipse >( 0.1, -0.2, 0.5, 0.9, 4.0, 1.5, 0.01, "superellipse" ), 2 },
+            { std::make_shared< gen::Plane >( 0.1, -0.2, 0.3, 0.48, 0.64, 0.6, "plane" ), 3 },
+            { std::make_shared< gen::Sphere >( 0.1, -0.2, 0.3, 0.5, "sphere" ), 3 },
+            { std::make_shared< gen::Superellipsoid >( 0.1, -0.2, 0.3, 0.5, 0.9, 0.7, 4.0, "superellipsoid" ), 3 }
+        };
+
+        const real             tStep        = 1.0e-6;
+        const Matrix< DDRMat > tCoordinates = { { 0.75, 0.4, -0.35 } };
+
+        for ( const auto& [ tField, tNumDims ] : tFields )
+        {
+            CAPTURE( tField->get_name() );
+
+            Matrix< DDRMat > tDerivatives( 1, 3, 0.0 );
+            tField->get_dfield_dcoordinates( 0, tCoordinates, tDerivatives );
+
+            // Compare with central differences
+            for ( uint iDim = 0; iDim < tNumDims; iDim++ )
+            {
+                CAPTURE( iDim );
+
+                Matrix< DDRMat > tPerturbed = tCoordinates;
+                tPerturbed( iDim ) += tStep;
+                real tDifference = tField->get_field_value( 0, tPerturbed );
+                tPerturbed( iDim ) -= 2.0 * tStep;
+                tDifference -= tField->get_field_value( 0, tPerturbed );
+
+                CHECK( tDerivatives( iDim ) == Approx( tDifference / ( 2.0 * tStep ) ).margin( 1.0e-8 ) );
+            }
+        }
     }
 
     //--------------------------------------------------------------------------------------------------------------

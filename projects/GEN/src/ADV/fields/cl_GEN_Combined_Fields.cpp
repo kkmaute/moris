@@ -176,6 +176,31 @@ namespace moris::gen
 
     //--------------------------------------------------------------------------------------------------------------
 
+    void
+    Combined_Fields::get_dfield_dcoordinates(
+            Matrix< DDRMat >&   aSensitivities,
+            const Derived_Node& aDerivedNode,
+            const Node_Manager& aNodeManager )
+    {
+        // Find which field is the minimum
+        real tMin           = mScale * mFields( 0 )->get_field_value( aDerivedNode, aNodeManager );
+        uint tMinFieldIndex = 0;
+        for ( uint iFieldIndex = 1; iFieldIndex < mFields.size(); iFieldIndex++ )
+        {
+            real tResult = mScale * mFields( iFieldIndex )->get_field_value( aDerivedNode, aNodeManager );
+            if ( tResult < tMin )
+            {
+                tMin           = tResult;
+                tMinFieldIndex = iFieldIndex;
+            }
+        }
+
+        // Get relevant sensitivity
+        mFields( tMinFieldIndex )->get_dfield_dcoordinates( aSensitivities, aDerivedNode, aNodeManager );
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
     std::shared_ptr< mtk::Field > Combined_Fields::get_mtk_field()
     {
         // Trivial mesh pair, since it may or may not be needed
