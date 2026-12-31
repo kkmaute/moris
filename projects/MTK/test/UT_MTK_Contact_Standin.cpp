@@ -27,6 +27,8 @@
 
 #if MORIS_HAVE_ARBORX
 #include "cl_MTK_QuadraturePointMapper_Ray_ArborX.hpp"
+#include "fn_MTK_Integration_Surface_Mesh_Factory.hpp"
+#include "fn_MTK_QuadraturePointMapper_Ray_ArborX_Details.hpp"
 #endif
 
 #include <limits>
@@ -345,6 +347,140 @@ namespace moris::mtk
                 CHECK( tCluster->compute_cluster_cell_measure() == Approx( 1.0 ) );
             }
         }
+    }
+
+    //----------------------------------------------------------------------------------------------------
+
+    TEST_CASE( "MTK contact exchange with uneven requests", "[MTK],[contact_standin],[contact_distributed]" )
+    {
+        // two squares per rank, whose upper edges form the surface
+        Contact_Test_Mesh     tMesh;
+        const real            tOffset = 10.0 * par_rank();
+        const Contact_Squares tSquares( tMesh, { { tOffset, 0.0, 2 }, { tOffset + 1.0, 0.0, 2 } } );
+
+        const Side_Set             tSideSet( "surface", { tSquares.get_cluster( 0 ), tSquares.get_cluster( 1 ) }, { { 0 } }, 2 );
+        Vector< Side_Set const * > tSideSets = { &tSideSet };
+
+        Vector< Integration_Surface_Mesh > tSurfaceMeshes;
+        tSurfaceMeshes.push_back( Integration_Surface_Mesh( Integration_Surface_Mesh_Data( &tMesh, tSideSets ) ) );
+
+        // request both facets of a rank
+        Vector< Standin_Bundle > tRequests;
+        const auto               tRequestFacets = [ & ]( moris_index aOwnerRank ) {
+            for ( const moris_index iFacet : { 0, 1 } )
+            {
+                Standin_Bundle tRequest;
+                tRequest.mOwnerRank       = aOwnerRank;
+                tRequest.mRequesterRank   = par_rank();
+                tRequest.mMeshIndex       = 0;
+                tRequest.mOwnerFacetIndex = iFacet;
+                tRequests.push_back( tRequest );
+            }
+        };
+
+        // the exchange is collective, so it must also complete on ranks without requests
+        moris_index tOwnerRank = gNoIndex;
+        SECTION( "No rank requests facets" )
+        {
+        }
+        SECTION( "Only the first rank requests facets" )
+        {
+            tOwnerRank = par_size() - 1;
+            if ( par_rank() == 0 )
+            {
+                tRequestFacets( tOwnerRank );
+            }
+        }
+        SECTION( "Every rank requests its own facets" )
+        {
+            tOwnerRank = par_rank();
+            tRequestFacets( tOwnerRank );
+        }
+
+        const Vector< Standin_Bundle > tBundles = Contact_Standin_Supply::exchange( tRequests, tSurfaceMeshes );
+
+        REQUIRE( tBundles.size() == tRequests.size() );
+        for ( uint iBundle = 0; iBundle < tBundles.size(); ++iBundle )
+        {
+            Standin_Bundle const &tBundle = tBundles( iBundle );
+            CHECK( tBundle.mOwnerRank == tOwnerRank );
+            CHECK( tBundle.mRequesterRank == par_rank() );
+            CHECK( tBundle.mOwnerFacetIndex == static_cast< moris_index >( iBundle ) );
+            CHECK( tBundle.mPrimaryCellId == static_cast< moris_id >( 1000 * tOwnerRank + iBundle + 1 ) );
+            CHECK( tBundle.mClusterSideMeasure == Approx( 1.0 ) );
+        }
+    }
+
+    //----------------------------------------------------------------------------------------------------
+
+    // The first rank searches in the direction of its own domain boundary. The target belongs to a rank that is
+    // adjacent or diagonal to it, and is either close to the boundary or deep inside of the other domain.
+    TEST_CASE( "MTK contact search finds facets of adjacent and diagonal ranks", "[MTK],[contact_standin],[contact_distributed]" )
+    {
+        struct Search_Case
+        {
+            moris_index mTargetRank;
+            real        mTargetX;    // lower left corner of the target, whose lower edge is the surface
+            real        mTargetY;
+            real        mOriginX;
+            real        mOriginY;
+            real        mDirectionX;
+            real        mDirectionY;
+        };
+
+        // the rays hit the lower edge at its center
+        const auto tCase = GENERATE(
+                Search_Case{ 1, 0.0, 2.25, 0.5, 1.75, 0.0, 1.0 },    // adjacent, close
+                Search_Case{ 1, 0.0, 6.0, 0.5, 0.5, 0.0, 1.0 },      // adjacent, far
+                Search_Case{ 3, 3.75, 4.25, 3.5, 3.5, 1.0, 1.0 },    // diagonal, close
+                Search_Case{ 3, 6.0, 6.5, 1.5, 1.5, 1.0, 1.0 } );    // diagonal, far
+        if ( par_size() <= tCase.mTargetRank )
+        {
+            return;
+        }
+        CAPTURE( par_rank(), tCase.mTargetRank, tCase.mTargetX, tCase.mTargetY );
+
+        // the facets of the other ranks are far away from the ray
+        const bool            tHasTarget = par_rank() == tCase.mTargetRank;
+        Contact_Test_Mesh     tMesh;
+        const Contact_Squares tSquares( tMesh, { { tHasTarget ? tCase.mTargetX : 100.0 + 10.0 * par_rank(), tHasTarget ? tCase.mTargetY : -100.0, 0 } } );
+
+        const Side_Set             tSideSet( "target", { tSquares.get_cluster( 0 ) }, { { 0 } }, 2 );
+        Vector< Side_Set const * > tSideSets = { &tSideSet };
+
+        // the mesh index of the target differs from its position in the list
+        const moris_index                                tMeshIndex = 4;
+        Vector< std::pair< moris_index, Surface_Mesh > > tTargetMeshes;
+        tTargetMeshes.push_back( { tMeshIndex, Integration_Surface_Mesh( Integration_Surface_Mesh_Data( &tMesh, tSideSets ) ) } );
+
+        // only the first rank has a point
+        MappingResult tPoints( 0, 2, par_rank() == 0 ? 1 : 0 );
+        if ( par_rank() == 0 )
+        {
+            tPoints.mSourcePhysicalCoordinateNonlinear = { { tCase.mOriginX }, { tCase.mOriginY } };
+            tPoints.mNormalsNonlinear                  = { { tCase.mDirectionX }, { tCase.mDirectionY } };
+            tPoints.mSourceCellIndex( 0 )              = 0;
+        }
+
+        const arborx::distributed_cell_locator_map tHits = arborx::map_rays_to_distributed_boxes( tPoints, tTargetMeshes );
+
+        if ( par_rank() != 0 )
+        {
+            CHECK( tHits.empty() );
+            return;
+        }
+
+        // exactly one hit: the facet of the target rank
+        REQUIRE( tHits.size() == 1 );
+        REQUIRE( tHits.count( tCase.mTargetRank ) == 1 );
+        const arborx::cell_locator_map &tMeshHits = tHits.at( tCase.mTargetRank );
+        REQUIRE( tMeshHits.size() == 1 );
+        REQUIRE( tMeshHits.count( tMeshIndex ) == 1 );
+        const auto &tFacetHits = tMeshHits.at( tMeshIndex );
+        REQUIRE( tFacetHits.size() == 1 );
+        REQUIRE( tFacetHits.count( 0 ) == 1 );
+        REQUIRE( tFacetHits.at( 0 ).size() == 1 );
+        CHECK( tFacetHits.at( 0 )( 0 ) == 0 );
     }
 #endif
 }    // namespace moris::mtk
