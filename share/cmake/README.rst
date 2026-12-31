@@ -159,6 +159,9 @@ and wrapper are installed so downstream consumers can rediscover the dependency.
 ``MORIS_HAVE_GEOMPACK=ON`` enables XTK's Delaunay subdivision support (default
 ``OFF``). Set ``GEOPK_DIR`` or ``GEOPK_PATH`` in the environment to the Geompack
 installation prefix or library directory, or set ``GEOPK_LIBRARIES`` directly.
+The Spack package ``geompack`` (``share/spack/geompack_package.py``) provides the
+library; ``make_moris_resource.sh`` then sets ``GEOPK_DIR``, and the variant
+``moris+geompack`` enables this option.
 Discovery accepts ``geompack3.gcc``, ``geompack3``, and ``geompack`` library names.
 The ``moris::geompack`` target carries ``MORIS_HAVE_GEOMPACK`` and its library/runtime
 requirements to XTK and installed consumers. Enabling support requires the library;

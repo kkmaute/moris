@@ -29,6 +29,10 @@
 * without lbfgs:   -DMORIS_HAVE_LBFGS=OFF
 * without snopt:   -DMORIS_HAVE_SNOPT=OFF
 
+* if you have installed geompack (off by default), add the following directive:
+
+* with geompack:   -DMORIS_HAVE_GEOMPACK=ON
+
 *------------------------------------------------------------
 
 * build moris optimized version and run tests

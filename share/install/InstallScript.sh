@@ -36,6 +36,12 @@ export MUMPS=0
 #       under gitbub.com/kkmaute: gcmma, lbfgs,and snopt
 export OPTALG=0
 
+# define whether geompack should be installed: 0 for no; 1 for yes
+# note: geompack is needed for the Delaunay subdivision of cells that contain
+#       vertices of a surface mesh; it requires access to the github repository
+#       github.com/kkmaute/geompack3d
+export GEOMPACK=0
+
 # set compiler and version (see out of gcc --version)
 export COMPILER='gcc@11.3.0'
 
@@ -69,6 +75,7 @@ echo "PETSC              $PETSC"            >> moris_config.log
 echo "PARDISO            $PARDISO"          >> moris_config.log
 echo "MUMPS              $MUMPS"            >> moris_config.log
 echo "OPTALG             $OPTALG"           >> moris_config.log
+echo "GEOMPACK           $GEOMPACK"         >> moris_config.log
 echo "COMPILER           $COMPILER"         >> moris_config.log
 echo "NUMPROC            $NUMPROC"          >> moris_config.log
 echo "TMPDIR             $TMPDIR"           >> moris_config.log
@@ -112,6 +119,12 @@ if [ $OPTALG = "1" ];then
     export optopt='+gcmma+lbfgs+snopt'
 else
     export optopt='~gcmma~lbfgs~snopt'
+fi
+
+if [ $GEOMPACK = "1" ];then
+    export geoopt='+geompack'
+else
+    export geoopt='~geompack'
 fi
 
 #------------------------------------------------------------
@@ -191,6 +204,7 @@ spack create --name moris --skip-editor
 spack create --name gcmma --skip-editor 
 spack create --name lbfgs --skip-editor 
 spack create --name snopt --skip-editor 
+spack create --name geompack --skip-editor
 
 #------------------------------------------------------------
 
@@ -200,6 +214,7 @@ cp $WORKSPACE/moris/share/spack/moris_package.py     $WORKSPACE/spack_repos/repo
 cp $WORKSPACE/moris/share/spack/gcmma_package.py     $WORKSPACE/spack_repos/repos/spack_repo/builtin/packages/gcmma/package.py
 cp $WORKSPACE/moris/share/spack/lbfgs_package.py     $WORKSPACE/spack_repos/repos/spack_repo/builtin/packages/lbfgs/package.py
 cp $WORKSPACE/moris/share/spack/snopt_package.py     $WORKSPACE/spack_repos/repos/spack_repo/builtin/packages/snopt/package.py
+cp $WORKSPACE/moris/share/spack/geompack_package.py  $WORKSPACE/spack_repos/repos/spack_repo/builtin/packages/geompack/package.py
 
 #------------------------------------------------------------
 
@@ -236,7 +251,7 @@ echo "        mkl: [$mklpro]"           >> spack.yaml
 
 #------------------------------------------------------------
 
-spack add moris $petopt$paropt$mumopt$optopt 
+spack add moris $petopt$paropt$mumopt$optopt$geoopt
 
 spack develop --path $WORKSPACE/moris moris@main
 

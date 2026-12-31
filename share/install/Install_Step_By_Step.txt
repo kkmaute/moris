@@ -43,6 +43,10 @@
 * snopt (on private github repository)
 * lbfgs (on private github repository)
 *
+* and an interface to the following library for Delaunay subdivision, which is not installed by default
+*
+* geompack (on private github repository geompack3d)
+*
 * Libraries for these optimization algorithms are not provided with the public MORIS GitHub repository. 
 * Unless you have access to these private repositories, MORIS cmake configuration options need to be 
 * set to install MORIS without optimization libraries. 
@@ -121,19 +125,20 @@ spack repo set --destination $WORKSPACE/spack_repos builtin
 * note: you may have to add "dummy" after "--skip-editor"
 
 * important: you need to create the spack package files for the optimization
-* libraries even if you do not want to install them
+* libraries and geompack even if you do not want to install them
 
 spack create --name moris --skip-editor
 spack create --name gcmma --skip-editor
 spack create --name lbfgs --skip-editor
 spack create --name snopt --skip-editor
+spack create --name geompack --skip-editor
 
 *------------------------------------------------------------
 
 * add package files; overwrite trilinos package file to enable mkl and pardiso; might need edting depending on trilinos version
 
 * important: you need to copy the spack package files for the optimization
-* libraries even if you do not want to install them
+* libraries and geompack even if you do not want to install them
 
 cp $WORKSPACE/moris/share/spack/trilinos_package.py  $WORKSPACE/spack_repos/repos/spack_repo/builtin/packages/trilinos/package.py
 
@@ -141,6 +146,7 @@ cp $WORKSPACE/moris/share/spack/moris_package.py     $WORKSPACE/spack_repos/repo
 cp $WORKSPACE/moris/share/spack/gcmma_package.py     $WORKSPACE/spack_repos/repos/spack_repo/builtin/packages/gcmma/package.py
 cp $WORKSPACE/moris/share/spack/lbfgs_package.py     $WORKSPACE/spack_repos/repos/spack_repo/builtin/packages/lbfgs/package.py
 cp $WORKSPACE/moris/share/spack/snopt_package.py     $WORKSPACE/spack_repos/repos/spack_repo/builtin/packages/snopt/package.py
+cp $WORKSPACE/moris/share/spack/geompack_package.py  $WORKSPACE/spack_repos/repos/spack_repo/builtin/packages/geompack/package.py
 
 *------------------------------------------------------------
 
@@ -241,6 +247,10 @@ spack add moris~petsc~slepc~pardiso~mumps~gcmma~lbfgs~snopt
 * otherwise use the following spack command to install default configuration for developers
 
 spack add moris+pardiso+mumps
+
+* to use the Delaunay subdivision, add the geompack option; it is off by default
+
+spack add moris+pardiso+mumps+geompack
 
 * and set local moris directory as source for spack install (not needed for user/non-developer mode)
 

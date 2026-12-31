@@ -44,6 +44,7 @@ class Moris(CMakePackage,Package):
     variant("gcmma",    default=True,  description="Compile with support for gcmma algorithm")
     variant("snopt",    default=True,  description="Compile with support for snopt algorithm")
     variant("lbfgs",    default=True,  description="Compile with support for lbfgs algorithm")
+    variant("geompack", default=False, description="Compile with support for Delaunay subdivision using geompack")
     variant("mumps",    default=False, description="Compile with support for mumps solver")
     variant("tests",    default=False, description="Compile with unit tests")
     variant("examples", default=False, description="Compile with examples")
@@ -59,6 +60,8 @@ class Moris(CMakePackage,Package):
     depends_on('gcmma', when="+gcmma")
     depends_on('snopt', when="+snopt")
     depends_on('lbfgs', when="+lbfgs")
+
+    depends_on('geompack', when="+geompack")
  
     depends_on('mpi')
  
@@ -133,6 +136,10 @@ class Moris(CMakePackage,Package):
 
         if '-snopt' in spec:
             options.extend([ '-DMORIS_HAVE_SNOPT=OFF' ])
+
+        # Geompack is off by default in MORIS, unlike the options above
+        if '+geompack' in spec:
+            options.extend([ '-DMORIS_HAVE_GEOMPACK=ON' ])
 
         if '-mumps' in spec:
             options.extend([ '-DMORIS_USE_MUMPS=OFF' ])
