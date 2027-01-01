@@ -292,6 +292,14 @@ namespace moris
                     aParameterLists.set( "center_x", 0.65 );
                     aParameterLists.set( "discretization_mesh_index", 0 );
                 }
+                else if ( tADV == "F" )    // fixed, without ADVs
+                {
+                    aParameterLists.set( "center_x", 0.65 );
+                }
+                else
+                {
+                    MORIS_ERROR( false, "Unknown ADV dependency in geometry key %s", tGeom.c_str() );
+                }
             }
             else if ( tName == "OL" )    // make oblique line geometry
             {
@@ -310,9 +318,13 @@ namespace moris
                     aParameterLists.set( "center_x", 0.65 );
                     aParameterLists.set( "discretization_mesh_index", 0 );
                 }
-                else
+                else if ( tADV == "F" )    // fixed, without ADVs
                 {
                     aParameterLists.set( "center_x", 0.65 );
+                }
+                else
+                {
+                    MORIS_ERROR( false, "Unknown ADV dependency in geometry key %s", tGeom.c_str() );
                 }
             }
             else if ( tName == "SM" )    // make surface mesh geometry
