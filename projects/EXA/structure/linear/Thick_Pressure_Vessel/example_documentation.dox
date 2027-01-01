@@ -41,8 +41,8 @@ ctest --test-dir <build> -R '^Thick_Pressure_Vessel-' --output-on-failure
 Each case runs in a fresh MPI process and writes under cases/<test-name>/.
 The driver loads inputs from their absolute build output paths, so concurrent
 tests cannot overwrite VIS temporary Exodus files or parameter receipts.
-CTest reports each case's timing and result separately, reserves its actual
-MPI process count, and applies a 600-second timeout. Each BDDC launch has its
+CTest reports each case's timing and result separately and reserves its actual
+MPI process count. Each BDDC launch has its
 own PETSc initialization and finalization lifetime.
 
 BDDC output filenames contain the _BDDC suffix. The input files configure

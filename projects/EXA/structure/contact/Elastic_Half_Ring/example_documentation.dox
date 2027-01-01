@@ -4,7 +4,8 @@
 The example presses an elastic half ring into an elastic block and checks the
 forward analysis at finite strain with large sliding. The ring first flattens;
 later its crown lifts off and buckles upwards. Contact is integrated on both
-nonconformal interface orientations. All cases require ArborX and use one MPI rank.
+nonconformal interface orientations. All cases require ArborX and run on one, two and
+four MPI ranks.
 
 @section half_ring_model Model
 

@@ -196,6 +196,11 @@ namespace moris::mtk
          */
         Space_Interpolator( const Space_Interpolator& aOther );
 
+        /**
+         * no copy assignment, as the default one would share the interpolation functions and delete them twice
+         */
+        Space_Interpolator& operator=( const Space_Interpolator& aOther ) = delete;
+
         //------------------------------------------------------------------------------
         /**
          * destructor

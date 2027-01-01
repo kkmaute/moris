@@ -1,3 +1,13 @@
+/*
+ * Copyright (c) 2022 University of Colorado
+ * Licensed under the MIT license. See LICENSE.txt file in the MORIS root for details.
+ *
+ *------------------------------------------------------------------------------------
+ *
+ * fn_MTK_Param_Assert.hpp
+ *
+ */
+
 #ifndef MORIS_CL_MTK_PARAM_ASSERT_HPP_
 #define MORIS_CL_MTK_PARAM_ASSERT_HPP_
 

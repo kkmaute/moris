@@ -194,8 +194,8 @@ Sparse solver dependencies remain the responsibility of their solver packages.
 
 The BDDC elasticity and pressure-vessel examples register each eligible Catch
 case and MPI process count as a separate CTest entry. Each case runs in its
-own MPI process and output directory, with a 600-second timeout and its actual
-MPI process count reserved. CTest reports timings and failures individually.
+own MPI process and output directory, and reserves its actual
+MPI process count. CTest reports timings and failures individually.
 Use ``ctest -R '^EXA-structure-linear-bddc-'`` for BDDC elasticity examples or
 ``ctest -R '^Thick_Pressure_Vessel-'`` for the vessel cases.
 ``ctest -V`` shows successful test output.

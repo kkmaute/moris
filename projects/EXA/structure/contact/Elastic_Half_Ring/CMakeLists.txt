@@ -84,7 +84,12 @@ foreach(CASE Mlika-Frictionless Seitz-Frictionless Seitz-Friction)
     # The Catch tags use the case names without dashes.
     string(REPLACE "-" "" CASE_TAG "${CASE}")
 
-    foreach(PROCS 1 2 4)
+    set(CASE_PROCS 1)
+    if(MORIS_HAVE_PARALLEL_TESTS)
+        list(APPEND CASE_PROCS 2 4)
+    endif()
+
+    foreach(PROCS ${CASE_PROCS})
         # Give each case its own directory because the output filenames are reused.
         set(CASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/runs/$<CONFIG>/${CASE}-${PROCS}")
 

@@ -90,7 +90,7 @@ if(MORIS_HAVE_ARBORX)
     foreach(CASE Linear Mlika-Frictionless Seitz-Frictionless Seitz-Friction)
         # The linear case identifies its reference node by the serial node ID.
         set(CASE_PROCS 1 2 4)
-        if(CASE STREQUAL "Linear")
+        if(CASE STREQUAL "Linear" OR NOT MORIS_HAVE_PARALLEL_TESTS)
             set(CASE_PROCS 1)
         endif()
 

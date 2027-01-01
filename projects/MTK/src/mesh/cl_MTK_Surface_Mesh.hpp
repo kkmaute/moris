@@ -248,7 +248,7 @@ namespace moris::mtk
          * @param aPoint Ray origin point. Passed by value as it may be altered
          * @param aDirection Direction that the ray casts in. Does not have to be a unit vector
          * @param aWarning Flag if the ray hits an edge or another pathological case
-         * @param aIgnoreWarnings If true, all rays that hit a warning will be ceased immediately. Otherwise, the ray is cast and the result is returned as normal.
+         * @param aIgnoreWarnings If true, a pathological case does not affect the result of the ray. Otherwise, such a ray is stopped and has no intersections.
          */
         Intersection_Vector
         cast_single_ray(
@@ -264,7 +264,7 @@ namespace moris::mtk
          * @param aOrigins Origin points for the rays. Each column is a new origin, size <dimension> x <number of origins>
          * @param aDirections Directions for the rays, where each column is a new direction. Size <dimension> x <number of directions>
          * @param aWarnings Vector of warnings for each ray. Size <number of origins>
-         * @param aIgnoreWarnings If true, all rays that hit a warning will be ceased immediately. Otherwise, the ray is cast and the result is returned as normal.
+         * @param aIgnoreWarnings If true, a pathological case does not affect the result of the ray. Otherwise, such a ray is stopped and has no intersections.
          * @return Vector< Vector< Intersection_Vector > > Outer vector corresponds to the origin point, and the inner vector corresponds to the direction.
          *      Intersection_Vector contains pairs of <uint, real> which correspond to the facet index and the distance to the intersection point
          */
@@ -282,7 +282,7 @@ namespace moris::mtk
          * @param aDirections Directions for the rays. The size of the vector is <number of origins >,
          *      and each matrix in the vector contains directions, where each column is a new direction. Size <dimension> x <number of directions> )
          * @param aWarnings Vector of warnings for each ray. Size <number of origins>
-         * @param aIgnoreWarnings If true, all rays that hit a warning will be ceased immediately. Otherwise, the ray is cast and the result is returned as normal.
+         * @param aIgnoreWarnings If true, a pathological case does not affect the result of the ray. Otherwise, such a ray is stopped and has no intersections.
          * @return Vector< Vector< Intersection_Vector > > Outer vector corresponds to the origin point, and the inner vector corresponds to the direction.
          *      Intersection_Vector contains pairs of <uint, real> which correspond to the facet index and the distance to the intersection point
          */

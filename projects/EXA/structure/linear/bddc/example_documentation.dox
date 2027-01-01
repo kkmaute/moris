@@ -107,8 +107,8 @@
  * EXA-structure-linear-bddc-<dimension>D-<variant>-<process-count>-procs.
  * Each entry launches one Catch case in a fresh MPI process because PETSc
  * cannot be reinitialized after finalization. Each case has its own output
- * directory, 600-second timeout, and MPI processor reservation. CTest reports
- * individual timings and failures; use the bddc label to select related cases.
+ * directory and MPI processor reservation. CTest reports individual timings
+ * and failures; select related cases by the common start of their names.
  *
  * Configuration follows the usual EXA global-variable convention:
  * - gElementsPerSubdomain: Q1 elements per subdomain direction (4 in tests).

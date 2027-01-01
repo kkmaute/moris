@@ -64,12 +64,12 @@ namespace moris::xtk
 
         // Stores the surface points from every geometry for each background cell that has surface points
         // Outer vector: background cell index
-        // Matrix: each column is a surface point, each row is a spatial dimension
+        // Matrix: each row is a surface point, each column is a spatial dimension
         Vector< Matrix< DDRMat > > mDelaunayPoints;
 
         // Stores the geometry index for each surface point for each background cell
         // Outer vector: background cell index
-        // Inner vector: Geometry index. Has as many entries as columns in mDelaunayPoints
+        // Inner vector: Geometry index. Has as many entries as rows in mDelaunayPoints
         Vector< Vector< moris_index > > mDelaunayGeometryIndices;
 
     };    // struct Integration_Mesh_Generation_Data
