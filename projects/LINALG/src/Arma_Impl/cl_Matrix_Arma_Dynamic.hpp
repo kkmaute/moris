@@ -38,6 +38,9 @@
 
 #include "moris_typedefs.hpp"
 
+// needs to precede any use of matrix products
+#include "fn_small_products_Arma.hpp"
+
 namespace moris
 {
     template< typename Type >

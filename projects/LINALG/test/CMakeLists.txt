@@ -58,6 +58,7 @@ set(TEST_SOURCES
     UT_LINALG_Frobenius_Norm.cpp
     UT_LINALG_Function_Edges.cpp
     UT_LINALG_Print.cpp
+    UT_LINALG_Small_Products.cpp
     UT_LINALG_Complex_Functions.cpp
     op_div.cpp
     op_elemwise_div.cpp

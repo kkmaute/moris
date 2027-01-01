@@ -34,6 +34,10 @@ Coverage added by the audit
   indices, intersection index correspondence, unsorted interpolation samples
   and aliased queries, rectangular identities, linspace endpoints, negative
   diagonal offsets, rectangular solves, and wide QR/LU factorizations.
+* ``UT_LINALG_Small_Products.cpp`` compares products of transposed, scaled and
+  accumulated matrices with a plain sum on both sides of the size limits at
+  which Armadillo builds change from loops to BLAS, and checks the loops for
+  the BLAS conventions (leading dimensions, zero ``beta``, empty sizes).
 * ``UT_LINALG_Print.cpp`` asserts the printed content of matrix, row-vector,
   indexed, initializer-list, real-matrix, matrix-container, and pointer-container
   printers, including the convenience macros. Stream/file redirection is

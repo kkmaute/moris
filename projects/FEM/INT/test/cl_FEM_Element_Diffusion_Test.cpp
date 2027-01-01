@@ -48,8 +48,9 @@ void Test_IWG_Diffusion_Bulk(
     // define an epsilon environment
     real tEpsilon = aEpsilon;
 
-    // define aperturbation relative size
-    real tPerturbation = 1E-6;
+    // define relative perturbation size; the residual is nearly linear in the dofs and the
+    // Jacobian has entries up to 1e4, so smaller steps only increase the round-off error
+    real tPerturbation = 1E-4;
 
     // init geometry inputs
     //------------------------------------------------------------------------------

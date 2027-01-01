@@ -176,6 +176,7 @@ if(MORIS_USE_ARMA)
         Arma_Impl/fn_prod_Arma.hpp
         Arma_Impl/fn_qr_Arma.hpp
         Arma_Impl/fn_reshape_Arma.hpp
+        Arma_Impl/fn_small_products_Arma.hpp
         Arma_Impl/fn_sort_Arma.hpp
         Arma_Impl/fn_sort_index_Arma.hpp
         Arma_Impl/fn_sqrtmat_Arma.hpp

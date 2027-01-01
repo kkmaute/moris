@@ -291,7 +291,8 @@
     "op_plus.cpp"
   ],
   "op_times.hpp": [
-    "op_times.cpp"
+    "op_times.cpp",
+    "UT_LINALG_Small_Products.cpp"
   ],
   "fn_frobenius_norm.hpp": [
     "UT_LINALG_Frobenius_Norm.cpp"
