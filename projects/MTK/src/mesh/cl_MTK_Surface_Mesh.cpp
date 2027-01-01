@@ -12,6 +12,7 @@
 #include "fn_MTK_Load_External_Surface_Mesh.hpp"
 #include "fn_MTK_QuadraturePointMapper_Ray_ArborX_Details.hpp"
 
+#include <numeric>
 #include <random>
 #include "fn_norm.hpp"
 #include "fn_dot.hpp"
@@ -19,6 +20,7 @@
 #include "fn_trans.hpp"
 #include "op_elemwise_mult.hpp"
 
+#if MORIS_HAVE_ARBORX
 namespace moris::mtk::arborx
 {
     template< typename T >
@@ -42,6 +44,7 @@ namespace moris::mtk::arborx
     template ArborX::Point                coordinate_to_arborx_point( Matrix< moris::DDRMat > const & );
     template ArborX::Experimental::Vector coordinate_to_arborx_point( Matrix< moris::DDRMat > const & );
 }    // namespace moris::mtk::arborx
+#endif    // MORIS_HAVE_ARBORX
 
 namespace moris::mtk
 {
