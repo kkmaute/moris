@@ -306,8 +306,10 @@ namespace moris::xtk
                 // get the parent rank of the new node
                 mtk::EntityRank tParentRank = mtk::EntityRank::ELEMENT;
 
-                // FIXME @bc: this secondary ID is not guaranteed to be unique with intersection nodes right now
-                FacetKey tSecondaryID = std::make_tuple( tBgCellIndex, iPoint, 0 );
+                // The owner of the cell looks up this key, so it must not contain processor-local indices. The number of the
+                // point is the same on all processors, as they list the points of a cell in the order of the surface mesh.
+                // Intersection nodes cannot interfere, since each decomposition algorithm keeps its own requests.
+                FacetKey tSecondaryID = std::make_tuple( iPoint, 0, 0 );
 
                 moris_index tNewNodeIndexInSubdivision = MORIS_INDEX_MAX;
 

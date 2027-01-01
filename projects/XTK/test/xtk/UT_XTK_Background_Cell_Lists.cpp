@@ -9,6 +9,9 @@
  */
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
 #include <memory>
 #include <set>
 
@@ -16,6 +19,7 @@
 #include "paths.hpp"
 #include "parameters.hpp"
 #include "cl_Matrix.hpp"
+#include "cl_Communication_Tools.hpp"
 
 #define protected public
 #define private public
@@ -132,6 +136,58 @@ namespace moris::xtk
 
             return tContent;
         }
+
+        // ----------------------------------------------------------------------------------
+
+#ifdef MORIS_HAVE_GEOMPACK
+        // Different points must have different IDs. All processors must also use the same single ID for a point, unless
+        // aAllowDuplicates is set: the post-triangulation creates its own nodes on faces shared with cut cells. Collective.
+        void check_vertex_ids( const Test_Model& aTest, bool aAllowDuplicates )
+        {
+            Cut_Integration_Mesh* tCutMesh     = aTest.mModel->get_cut_integration_mesh();
+            const uint            tNumVertices = tCutMesh->get_num_entities( mtk::EntityRank::NODE, 0 );
+
+            // One column per vertex, with the coordinates and the ID
+            Matrix< DDRMat > tVertices( 4, tNumVertices, 0.0 );
+            for ( uint iVertex = 0; iVertex < tNumVertices; iVertex++ )
+            {
+                const Matrix< DDRMat > tCoordinates = tCutMesh->get_mtk_vertex( iVertex ).get_coords();
+                for ( uint iDim = 0; iDim < tCoordinates.numel(); iDim++ )
+                {
+                    tVertices( iDim, iVertex ) = tCoordinates( iDim );
+                }
+                tVertices( 3, iVertex ) = tCutMesh->get_glb_entity_id_from_entity_loc_index( iVertex, mtk::EntityRank::NODE, 0 );
+            }
+
+            Vector< Matrix< DDRMat > > tAllVertices;
+            gatherv_mats( tVertices, tAllVertices );
+
+            // Compare on the base processor; rounding absorbs differences between the processors
+            std::map< std::array< long, 3 >, long > tPointToId;
+            std::map< long, std::array< long, 3 > > tIdToPoint;
+            uint                                    tNumDuplicates = 0;
+            uint                                    tNumReusedIds  = 0;
+
+            for ( const Matrix< DDRMat >& iVertices : tAllVertices )
+            {
+                for ( uint iVertex = 0; iVertex < iVertices.n_cols(); iVertex++ )
+                {
+                    std::array< long, 3 > tPoint;
+                    for ( uint iDim = 0; iDim < 3; iDim++ )
+                    {
+                        tPoint[ iDim ] = std::lround( 1e8 * iVertices( iDim, iVertex ) );
+                    }
+                    const long tId = std::lround( iVertices( 3, iVertex ) );
+
+                    tNumDuplicates += tPointToId.emplace( tPoint, tId ).first->second != tId;
+                    tNumReusedIds += tIdToPoint.emplace( tId, tPoint ).first->second != tPoint;
+                }
+            }
+
+            CHECK( tNumReusedIds == 0 );
+            CHECK( ( aAllowDuplicates or tNumDuplicates == 0 ) );
+        }
+#endif
 
         // ----------------------------------------------------------------------------------
 
@@ -348,14 +404,21 @@ namespace moris::xtk
 
 #ifdef MORIS_HAVE_GEOMPACK
     // The tetrahedron has vertices inside background cells. Each background cell must be filled
-    // exactly once by Delaunay, regular or post-triangulation.
+    // exactly once by Delaunay, regular or post-triangulation. With two processors, cells next to the
+    // processor boundary exist on both, with different indices, and must get the same vertex IDs.
     TEST_CASE( "XTK triangulates Delaunay and non-intersected cells", "[XTK],[XTK_Triangulate_All],[XTK_Delaunay]" )
     {
-        if ( par_size() == 1 )
+        if ( par_size() <= 2 )
         {
             const uint tOrder  = GENERATE( 1u, 2u );
             const bool tInPost = GENERATE( false, true );
             CAPTURE( tOrder, tInPost );
+
+            // The post-triangulation numbers the integration cells a second time, which only works in serial
+            if ( tInPost and par_size() > 1 )
+            {
+                return;
+            }
 
             // Scale the tetrahedron, which spans about [ 1, 2.5 ] x [ 1, 2.5 ] x [ -0.5, 1.1 ], into the unit cube
             Submodule_Parameter_Lists tGeometryParameters( "GEOMETRIES" );
@@ -383,7 +446,9 @@ namespace moris::xtk
             {
                 tNumDelaunayCells += tTetrahedron->has_surface_points( &tTest.mMesh->get_mtk_cell( iCell ) );
             }
-            CHECK( tNumDelaunayCells > 0 );
+            CHECK( sum_all( tNumDelaunayCells ) > 0 );
+
+            check_vertex_ids( tTest, tInPost );
 
             const Vector< Cell_Content > tContent = get_content( tTest );
             for ( uint iCell = 0; iCell < tContent.size(); iCell++ )
