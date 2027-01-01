@@ -337,71 +337,45 @@ namespace moris::fem
             }
             else
             {
-                // generalized branch (3D or higher) -- existing implementation
-                for ( uint a = 0; a < tNumNodes; ++a )
+                // The normal is n/|n| with n = t1 x t2. Differentiating it twice gives the projected
+                // second derivative of n and products of its first derivatives.
+                const real tInvNormN3 = 1.0 / ( tNormN * tGamma );
+                const real tInvNormN5 = tInvNormN3 / tGamma;
+
+                // component of each first derivative of n along n
+                const Matrix< DDRMat > tAlongNormal = trans( tLeaderNormalTilde ) * dngpt;
+
+                for ( uint iDof = 0; iDof < tNumDofs; ++iDof )
                 {
-                    for ( uint dir_a = 0; dir_a < tSD; ++dir_a )
+                    const uint iNode = iDof / tSD;
+                    const uint iDir  = iDof % tSD;
+
+                    for ( uint jDof = 0; jDof < tNumDofs; ++jDof )
                     {
-                        const uint col_a = a * tSD + dir_a;
-                        for ( uint b = 0; b < tNumNodes; ++b )
+                        const uint jNode = jDof / tSD;
+                        const uint jDir  = jDof % tSD;
+
+                        // d2n = tWeight * ( e_i x e_j ), which is zero or a unit vector up to its sign
+                        const real tWeight = tLeaderdNUgpdxi( iNode, 0 ) * tLeaderdNUgpdxi( jNode, 1 )
+                                           - tLeaderdNUgpdxi( jNode, 0 ) * tLeaderdNUgpdxi( iNode, 1 );
+                        const uint tAxis = ( 6 - iDir - jDir ) % 3;
+                        const real tSign = ( iDir == jDir ) ? 0.0 : ( ( ( iDir + 1 ) % 3 == jDir ) ? 1.0 : -1.0 );
+
+                        real tProduct = 0.0;
+                        for ( uint iDim = 0; iDim < tSD; ++iDim )
                         {
-                            for ( uint dir_b = 0; dir_b < tSD; ++dir_b )
-                            {
-                                const uint       col_b = b * tSD + dir_b;
-                                Matrix< DDRMat > ea( tSD, 1, 0.0 );
-                                Matrix< DDRMat > eb( tSD, 1, 0.0 );
-                                ea( dir_a ) = 1.0;
-                                eb( dir_b ) = 1.0;
+                            tProduct += dngpt( iDim, iDof ) * dngpt( iDim, jDof );
+                        }
 
-                                const real c1a = tLeaderdNUgpdxi( a, 0 );
-                                const real c2a = tLeaderdNUgpdxi( a, 1 );
-                                const real c1b = tLeaderdNUgpdxi( b, 0 );
-                                const real c2b = tLeaderdNUgpdxi( b, 1 );
+                        const real tAlongI = tAlongNormal( iDof );
+                        const real tAlongJ = tAlongNormal( jDof );
 
-                                const Matrix< DDRMat > dt1_a = c1a * ea;
-                                const Matrix< DDRMat > dt2_a = c2a * ea;
-                                const Matrix< DDRMat > dt1_b = c1b * eb;
-                                const Matrix< DDRMat > dt2_b = c2b * eb;
-
-                                Matrix< DDRMat > d2Ntilde( tSD, 1, 0.0 );
-                                if ( tSD == 3 )
-                                {
-                                    d2Ntilde = moris::cross( dt1_a, dt2_b ) + moris::cross( dt1_b, dt2_a );
-                                }
-                                const Matrix< DDRMat > termPn = Pn * d2Ntilde;
-
-                                Matrix< DDRMat > Qvec( tSD, 1, 0.0 );
-                                for ( uint c = 0; c < tSD; ++c )
-                                {
-                                    for ( uint aa = 0; aa < tSD; ++aa )
-                                    {
-                                        for ( uint bb = 0; bb < tSD; ++bb )
-                                        {
-                                            real kronDelta_c_aa  = ( c == aa ) ? 1.0 : 0.0;
-                                            real kronDelta_c_bb  = ( c == bb ) ? 1.0 : 0.0;
-                                            real kronDelta_aa_bb = ( aa == bb ) ? 1.0 : 0.0;
-
-                                            real term1 = -( kronDelta_c_aa * tLeaderNormalTilde( bb, 0 )
-                                                                 + kronDelta_c_bb * tLeaderNormalTilde( aa, 0 )
-                                                                 + tLeaderNormalTilde( c, 0 ) * kronDelta_aa_bb )
-                                                       / std::pow( tGamma, 1.5 );
-
-                                            real term2 = 3.0 * tLeaderNormalTilde( c, 0 )
-                                                       * tLeaderNormalTilde( aa, 0 )
-                                                       * tLeaderNormalTilde( bb, 0 )
-                                                       / std::pow( tGamma, 2.5 );
-
-                                            real vv = term1 + term2;
-                                            Qvec( c, 0 ) += vv * dngpt( aa, col_a ) * dngpt( bb, col_b );
-                                        }
-                                    }
-                                }
-
-                                for ( uint k = 0; k < tSD; ++k )
-                                {
-                                    aLeaderdNormal2dU2( k, col_a * tNumDofs + col_b ) = termPn( k ) + Qvec( k, 0 );
-                                }
-                            }
+                        for ( uint iDim = 0; iDim < tSD; ++iDim )
+                        {
+                            aLeaderdNormal2dU2( iDim, iDof * tNumDofs + jDof ) =
+                                    tSign * tWeight * Pn( iDim, tAxis )
+                                    - tInvNormN3 * ( dngpt( iDim, iDof ) * tAlongJ + dngpt( iDim, jDof ) * tAlongI + tLeaderNormalTilde( iDim ) * tProduct )
+                                    + 3.0 * tInvNormN5 * tLeaderNormalTilde( iDim ) * tAlongI * tAlongJ;
                         }
                     }
                 }

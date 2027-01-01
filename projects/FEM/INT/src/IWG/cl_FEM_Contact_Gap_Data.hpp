@@ -293,6 +293,21 @@ namespace moris::fem
 
         //----------------------------------------------------------------------------
 
+        /** Copy one column between matrices with the same number of rows. */
+        static void copy_column(
+                const Matrix< DDRMat >& aFrom,
+                const uint              aFromColumn,
+                Matrix< DDRMat >&       aTo,
+                const uint              aToColumn )
+        {
+            for ( uint iRow = 0; iRow < aTo.n_rows(); ++iRow )
+            {
+                aTo( iRow, aToColumn ) = aFrom( iRow, aFromColumn );
+            }
+        }
+
+        //----------------------------------------------------------------------------
+
         void set_second_order_derivatives(
                 const uint              aSpaceDim,
                 const uint              tNumNodes,
@@ -327,14 +342,10 @@ namespace moris::fem
                             mdEta2dv2( tIcounter, tJcounter ) = tdEta2dv2( idim + in * aSpaceDim, jdim + jn * aSpaceDim );
                             mdEta2duv( tIcounter, tJcounter ) = tdEta2duv( idim + in * aSpaceDim, jdim + jn * aSpaceDim );
 
-                            mLeaderdNormal2du2.get_column( tIcounter * aNumDofs + tJcounter ) =
-                                    tLeaderdNormal2dU2.get_column( ( idim + in * aSpaceDim ) * aNumDofs + jdim + jn * aSpaceDim );
-                            mdGapvec2du2.get_column( tIcounter * aNumDofs + tJcounter ) =
-                                    tdGapvec2du2.get_column( ( idim + in * aSpaceDim ) * aNumDofs + jdim + jn * aSpaceDim );
-                            mdGapvec2dv2.get_column( tIcounter * aNumDofs + tJcounter ) =
-                                    tdGapvec2dv2.get_column( ( idim + in * aSpaceDim ) * aNumDofs + jdim + jn * aSpaceDim );
-                            mdGapvec2duv.get_column( tIcounter * aNumDofs + tJcounter ) =
-                                    tdGapvec2duv.get_column( ( idim + in * aSpaceDim ) * aNumDofs + jdim + jn * aSpaceDim );
+                            copy_column( tLeaderdNormal2dU2, ( idim + in * aSpaceDim ) * aNumDofs + jdim + jn * aSpaceDim, mLeaderdNormal2du2, tIcounter * aNumDofs + tJcounter );
+                            copy_column( tdGapvec2du2, ( idim + in * aSpaceDim ) * aNumDofs + jdim + jn * aSpaceDim, mdGapvec2du2, tIcounter * aNumDofs + tJcounter );
+                            copy_column( tdGapvec2dv2, ( idim + in * aSpaceDim ) * aNumDofs + jdim + jn * aSpaceDim, mdGapvec2dv2, tIcounter * aNumDofs + tJcounter );
+                            copy_column( tdGapvec2duv, ( idim + in * aSpaceDim ) * aNumDofs + jdim + jn * aSpaceDim, mdGapvec2duv, tIcounter * aNumDofs + tJcounter );
                             tJcounter++;
                         }
                     }
@@ -560,10 +571,8 @@ namespace moris::fem
                             }
 
                             // leader-side flattened/vec mappings
-                            mLeaderdNormal2du2( { 0, aSpaceDim - 1 }, { tDstIDofL * tLeaderDofs + tDstJDofL, tDstIDofL * tLeaderDofs + tDstJDofL } ) =
-                                    tLeaderdNormal2dU2( { 0, aSpaceDim - 1 }, { tSrcIDofL * tLeaderDofs + tSrcJDofL, tSrcIDofL * tLeaderDofs + tSrcJDofL } );
-                            mdGapvec2du2( { 0, aSpaceDim - 1 }, { tDstIDofL * tLeaderDofs + tDstJDofL, tDstIDofL * tLeaderDofs + tDstJDofL } ) =
-                                    tdGapvec2du2( { 0, aSpaceDim - 1 }, { tSrcIDofL * tLeaderDofs + tSrcJDofL, tSrcIDofL * tLeaderDofs + tSrcJDofL } );
+                            copy_column( tLeaderdNormal2dU2, tSrcIDofL * tLeaderDofs + tSrcJDofL, mLeaderdNormal2du2, tDstIDofL * tLeaderDofs + tDstJDofL );
+                            copy_column( tdGapvec2du2, tSrcIDofL * tLeaderDofs + tSrcJDofL, mdGapvec2du2, tDstIDofL * tLeaderDofs + tDstJDofL );
                         }
                     }
                 }
@@ -596,8 +605,7 @@ namespace moris::fem
                                     }
                                 }
 
-                                mdGapvec2dv2( { 0, aSpaceDim - 1 }, { tDstIDofF * tFollowerDofs + tDstJDofF, tDstIDofF * tFollowerDofs + tDstJDofF } ) =
-                                        tdGapvec2dv2( { 0, aSpaceDim - 1 }, { tSrcIDofF * tFollowerDofs + tSrcJDofF, tSrcIDofF * tFollowerDofs + tSrcJDofF } );
+                                copy_column( tdGapvec2dv2, tSrcIDofF * tFollowerDofs + tSrcJDofF, mdGapvec2dv2, tDstIDofF * tFollowerDofs + tDstJDofF );
                             }
                         }
                     }
@@ -636,13 +644,12 @@ namespace moris::fem
                                         mdEta2duv_by_eta( iEta )( tDstID, tDstJ ) = tdEta2duv( iEta * tLeaderDofs + tSrcID, tSrcJ );
                                     }
                                 }
+                            }
 
-                                const uint tGapVecCol = tDstID * tFollowerDofs + tDstJ;
-                                if ( tGapVecCol < mdGapvec2duv.n_cols() )
-                                {
-                                    mdGapvec2duv( { 0, aSpaceDim - 1 }, { tGapVecCol, tGapVecCol } ) =
-                                            tdGapvec2duv( { 0, aSpaceDim - 1 }, { tSrcID * tFollowerDofs + tSrcJ, tSrcID * tFollowerDofs + tSrcJ } );
-                                }
+                            const uint tGapVecCol = tDstID * tFollowerDofs + tDstJ;
+                            if ( tGapVecCol < mdGapvec2duv.n_cols() )
+                            {
+                                copy_column( tdGapvec2duv, tSrcID * tFollowerDofs + tSrcJ, mdGapvec2duv, tGapVecCol );
                             }
                         }
                     }
