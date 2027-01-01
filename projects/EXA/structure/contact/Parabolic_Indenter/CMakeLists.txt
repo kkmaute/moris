@@ -104,11 +104,10 @@ if(MORIS_HAVE_ARBORX)
             # Expand $<CONFIG> when creating the test working directory.
             file(GENERATE OUTPUT "${CASE_DIRECTORY}/.moris-test-directory" CONTENT "")
 
-            add_test(NAME Parabolic_Indenter-${CASE}-${PROCS}-procs
-                     WORKING_DIRECTORY "${CASE_DIRECTORY}"
-                     COMMAND
-                         ${MORIS_EXECUTE_COMMAND} -n ${PROCS} ${VALGRIND} ${VALGRIND_OPTIONS_EXA}
-                         $<TARGET_FILE:${EXAMPLE_MAIN}> "[Indenter${CASE_TAG}]"
+            add_test(
+                NAME Parabolic_Indenter-${CASE}-${PROCS}-procs WORKING_DIRECTORY "${CASE_DIRECTORY}"
+                COMMAND ${MORIS_EXECUTE_COMMAND} -n ${PROCS} ${VALGRIND} ${VALGRIND_OPTIONS_EXA}
+                        $<TARGET_FILE:${EXAMPLE_MAIN}> "[Indenter${CASE_TAG}]"
             )
             set_tests_properties(
                 Parabolic_Indenter-${CASE}-${PROCS}-procs PROPERTIES PROCESSORS ${PROCS}

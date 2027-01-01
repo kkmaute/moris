@@ -96,8 +96,7 @@ foreach(CASE Mlika-Frictionless Seitz-Frictionless Seitz-Friction)
         # Expand $<CONFIG> when creating the test working directory.
         file(GENERATE OUTPUT "${CASE_DIRECTORY}/.moris-test-directory" CONTENT "")
 
-        add_test(NAME Elastic_Half_Ring-${CASE}-${PROCS}-procs
-                 WORKING_DIRECTORY "${CASE_DIRECTORY}"
+        add_test(NAME Elastic_Half_Ring-${CASE}-${PROCS}-procs WORKING_DIRECTORY "${CASE_DIRECTORY}"
                  COMMAND ${MORIS_EXECUTE_COMMAND} -n ${PROCS} $<TARGET_FILE:${EXAMPLE_MAIN}>
                          "[HalfRing${CASE_TAG}]"
         )
