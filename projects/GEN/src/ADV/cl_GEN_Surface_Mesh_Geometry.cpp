@@ -60,11 +60,14 @@ namespace moris::gen
             , mRegularizationFactors( aParameterList.get< Vector< real > >( "regularization_factors" ) )
             , mRegularizationIterations( aParameterList.get< moris_index >( "regularization_iterations" ) )
     {
-        MORIS_ASSERT( (uint)( mDiscretizationIndex < -1 + not mAnalyticADVFunctionName.empty() ) < 2, "Both a discretization index and an analytical function are provided. Pick at most 1!" );
-        MORIS_ASSERT( mRegularizationType != Regularization_Type::USER_DEFINED or ( mRegularizationType == Regularization_Type::USER_DEFINED and not mRegularizationFunctionName.empty() ),
+        // Check the user input in all builds
+        MORIS_ERROR( mDiscretizationIndex < 0 or mAnalyticADVFunctionName.empty(),
+                "Surface mesh \"%s\" has both a discretization mesh index and a field function name. Pick at most one.",
+                mName.c_str() );
+        MORIS_ERROR( mRegularizationType != Regularization_Type::USER_DEFINED or not mRegularizationFunctionName.empty(),
                 "Regularization type likely set to user defined but a regularization function name was not provided. Please set the \"regularization_function_name\" parameter under the surface mesh geometry." );
-        MORIS_ASSERT( mRegularizationType == Regularization_Type::NONE or mRegularizationFactors.size() > 0, "If a regularization type is set, you must specify regularization factors corresponding to the regularization type." );
-        MORIS_ASSERT( mRegularizationType == Regularization_Type::NONE or mRegularizationIterations > 0, "If a regularization type is set, you must specify the number of regularization iterations." );
+        MORIS_ERROR( mRegularizationType == Regularization_Type::NONE or mRegularizationFactors.size() > 0, "If a regularization type is set, you must specify regularization factors corresponding to the regularization type." );
+        MORIS_ERROR( mRegularizationType == Regularization_Type::NONE or mRegularizationIterations > 0, "If a regularization type is set, you must specify the number of regularization iterations." );
     }
 
     //--------------------------------------------------------------------------------------------------------------
@@ -735,7 +738,7 @@ namespace moris::gen
         uint       tNumVertices = Surface_Mesh::get_number_of_vertices();
 
         // Displacements of the owned vertices to communicate to other processors (first rows = coordinates, last row = owned flag)
-        Matrix< DDRMat > tOwnedVertexDisplacements( tDims + 1, tNumVertices );
+        Matrix< DDRMat > tOwnedVertexDisplacements( tDims + 1, tNumVertices, 0.0 );
 
         // Check if this surface mesh is being optimized via B-spline fields
         if ( this->intended_discretization() )
@@ -798,7 +801,7 @@ namespace moris::gen
         gatherv_mats( tOwnedVertexDisplacements, tAllVertexDisplacements );
 
         // Build matrix with all vertex coordinates on base proc
-        Matrix< DDRMat > tCombinedVertexCoordinates( tDims + 1, Surface_Mesh::get_number_of_vertices() );
+        Matrix< DDRMat > tCombinedVertexCoordinates( tDims + 1, Surface_Mesh::get_number_of_vertices(), 0.0 );
         if ( par_rank() == 0 )
         {
             for ( uint iProcessor = 0; iProcessor < tAllVertexDisplacements.size(); iProcessor++ )

@@ -368,6 +368,36 @@ namespace moris::gen
 
     //--------------------------------------------------------------------------------------------------------------
 
+    // The shape can depend on B-spline fields or on a user-defined function, but not on both
+    TEST_CASE( "Surface Mesh Parameters - One source of ADVs", "[gen], [surface mesh parameters]" )
+    {
+        const bool tHasMeshIndex = GENERATE( false, true );
+        const bool tHasFunction  = GENERATE( false, true );
+        CAPTURE( tHasMeshIndex, tHasFunction );
+
+        Submodule_Parameter_Lists tParameters( "GEOMETRIES" );
+        tParameters.add_parameter_list( prm::create_surface_mesh_geometry_parameter_list() );
+        if ( tHasMeshIndex )
+        {
+            tParameters.set( "discretization_mesh_index", 0 );
+        }
+        if ( tHasFunction )
+        {
+            tParameters.set( "field_function_name", "Some_Function" );
+        }
+
+        if ( tHasMeshIndex and tHasFunction )
+        {
+            CHECK_THROWS( Surface_Mesh_Parameters( tParameters( 0 ) ) );
+        }
+        else
+        {
+            CHECK_NOTHROW( Surface_Mesh_Parameters( tParameters( 0 ) ) );
+        }
+    }
+
+    //--------------------------------------------------------------------------------------------------------------
+
     TEST_CASE( "Surface Mesh Regularization - Without ADVs", "[gen], [regularization], [regularization without advs]" )
     {
         if ( par_size() == 1 )
