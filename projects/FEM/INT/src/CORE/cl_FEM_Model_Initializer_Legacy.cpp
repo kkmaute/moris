@@ -849,7 +849,8 @@ namespace moris::fem
             std::shared_ptr< IWG > const &tIWG              = this->mIWGs( iIWG );
 
             // get the time continuity and time boundary flags from the IWG parameter list to uniquely identify the fem sets
-            bool const tTimeContinuity = tIWGParameterList.get< bool >( "time_continuity" );
+            // some IWGs always need the previous time step; without the flag, the set would leave these data uninitialized
+            bool const tTimeContinuity = tIWGParameterList.get< bool >( "time_continuity" ) or tIWG->get_time_continuity();
             bool const tTimeBoundary   = tIWGParameterList.get< bool >( "time_boundary" );
 
             // get a representative DoF type
