@@ -50,6 +50,9 @@ namespace moris
 
             Linear_Problem* mLinearSystem = nullptr;
 
+            //! True if the last solve failed only because it used up its iterations
+            bool mReachedIterationLimit = false;
+
           public:
             //-----------------------------------------------------------------------------------
             Linear_Solver_Algorithm( const moris::Parameter_List& aParameterlist )
@@ -67,6 +70,20 @@ namespace moris
 
             virtual moris::sint solve_linear_system( Linear_Problem* aLinearSystem,
                     const moris::sint                                aIter = 1 ) = 0;
+
+            //-----------------------------------------------------------------------------------
+
+            /**
+             * Tells whether the last solve failed only because it reached its iteration limit. The solution is then
+             * usable but inaccurate, in contrast to a breakdown, divergence or failed factorization.
+             *
+             * @return True if the iteration limit is the only reason for the nonzero status on this rank
+             */
+            bool
+            reached_iteration_limit() const
+            {
+                return mReachedIterationLimit;
+            }
 
             //-----------------------------------------------------------------------------------
             virtual void

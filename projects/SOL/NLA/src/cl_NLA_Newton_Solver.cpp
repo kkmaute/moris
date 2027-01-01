@@ -302,6 +302,21 @@ void Newton_Solver::solve_linear_system(
         // Solve linear system
         mLinSolverManager->solver_linear_system( mNonlinearProblem->get_linearized_problem(), aIter );
         aHardBreak = mLinSolverManager->get_last_solve_status() != 0;
+
+        // The next Newton iteration measures the true residual and can correct an inaccurate update. This does not
+        // hold for a single correction or an eigen problem, nor for the adjoint solve above.
+        const bool tResidualIsRechecked =
+                mParameterListNonlinearSolver.get< sint >( "NLA_max_iter" ) > 1
+                && !mParameterListNonlinearSolver.get< bool >( "NLA_is_eigen_problem" );
+
+        if ( aHardBreak
+                && tResidualIsRechecked
+                && mLinSolverManager->reached_iteration_limit()
+                && !mLinSolverManager->stops_at_iteration_limit() )
+        {
+            MORIS_LOG_WARNING( "Linear solver reached its iteration limit in Newton iteration %d; continuing with the inaccurate update.", aIter );
+            aHardBreak = false;
+        }
     }
 }
 

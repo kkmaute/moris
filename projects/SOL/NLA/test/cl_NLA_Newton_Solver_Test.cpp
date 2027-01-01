@@ -11,6 +11,7 @@
 #include "catch.hpp"
 #include <memory>
 #include "fn_equal_to.hpp"
+#include "fn_norm.hpp"
 #include "moris_typedefs.hpp"
 #include "cl_Matrix.hpp"
 #include "linalg_typedefs.hpp"
@@ -402,6 +403,33 @@ namespace moris
                     return 1;
                 }
             };
+
+            // Solves the system, returns only part of the correction and reports a failure,
+            // like an iterative solver that stops early.
+            class Limited_Linear_Algorithm : public dla::Linear_Solver_Algorithm
+            {
+                std::shared_ptr< dla::Linear_Solver_Algorithm > mSolver;
+
+              public:
+                explicit Limited_Linear_Algorithm( bool aReachesLimit )
+                        : Linear_Solver_Algorithm( prm::create_linear_algorithm_parameter_list_amesos() )
+                        , mSolver( dla::Solver_Factory().create_solver( prm::create_linear_algorithm_parameter_list_amesos() ) )
+                {
+                    mReachedIterationLimit = aReachesLimit;
+                }
+
+                sint solve_linear_system() override
+                {
+                    return 1;
+                }
+
+                sint solve_linear_system( dla::Linear_Problem* aProblem, sint aIter ) override
+                {
+                    REQUIRE( mSolver->solve_linear_system( aProblem, aIter ) == 0 );
+                    aProblem->get_free_solver_LHS()->scale_vector( 0.9 );
+                    return 1;
+                }
+            };
         }    // namespace
 
         // Use the serial two-DOF proxy to verify that combined assembly refreshes
@@ -679,6 +707,87 @@ namespace moris
             tManager.solve( &tProblem );
             CHECK( tManager.reached_iteration_limit() );
             CHECK( !tManager.has_completed() );
+        }
+
+        // A forward Newton solve corrects inaccurate updates and may continue after an iteration
+        // limit. Nothing checks a single correction or an adjoint solution, so these must fail.
+        TEST_CASE( "Newton continues after a linear iteration limit", "[NLASolverRegression]" )
+        {
+            if ( par_size() != 1 )
+            {
+                return;
+            }
+
+            struct Configuration
+            {
+                bool mReachesLimit;
+                bool mHardBreak;
+                bool mAdjoint;
+                sint mMaxIterations;
+                bool mConverges;
+            };
+
+            const Configuration tConfiguration = GENERATE(
+                    Configuration{ true, false, false, 30, true },        // forward solve, default
+                    Configuration{ true, true, false, 30, false },        // limit stops on request
+                    Configuration{ true, false, false, 1, false },        // single correction
+                    Configuration{ true, false, true, 30, false },        // adjoint solve
+                    Configuration{ false, false, false, 30, false } );    // breakdown
+            CAPTURE( tConfiguration.mReachesLimit, tConfiguration.mHardBreak, tConfiguration.mAdjoint, tConfiguration.mMaxIterations );
+
+            NLA_Solver_Interface_Proxy  tForwardInput( 2, 1, 1, 1, test_residual1, test_jacobian1, test_topo1 );
+            Adjoint_Input               tAdjointInput;
+            NLA_Solver_Interface_Proxy& tInput = tConfiguration.mAdjoint ? tAdjointInput : tForwardInput;
+            Nonlinear_Problem           tProblem( &tInput, 0, true, sol::MapType::Epetra );
+
+            // The adjoint needs a nonzero right hand side, otherwise it converges without a linear solve
+            sol::Matrix_Vector_Factory          tVectorFactory( sol::MapType::Epetra );
+            std::unique_ptr< sol::Dist_Vector > tCarry( tVectorFactory.create_vector( &tInput, tProblem.get_full_vector()->get_map(), 1 ) );
+            tCarry->vec_put_scalar( 1.0 );
+            if ( tConfiguration.mAdjoint )
+            {
+                tAdjointInput.mCarry = tCarry.get();
+                tAdjointInput.set_sensitivity_analysis_type( true );
+            }
+
+            auto tLinearParameters = prm::create_linear_solver_parameter_list();
+            CHECK_FALSE( tLinearParameters.get< bool >( "DLA_hard_break" ) );
+            tLinearParameters.set( "DLA_hard_break", tConfiguration.mHardBreak );
+            dla::Linear_Solver tLinearSolver( tLinearParameters );
+            tLinearSolver.set_linear_algorithm( std::make_shared< Limited_Linear_Algorithm >( tConfiguration.mReachesLimit ) );
+
+            auto tParameters = prm::create_nonlinear_algorithm_parameter_list();
+            tParameters.set( "NLA_max_iter", tConfiguration.mMaxIterations );
+            tParameters.set( "NLA_rel_res_norm_drop", 1e-10 );
+            auto tNewton = std::make_shared< Newton_Solver >( tParameters );
+            tNewton->set_linear_solver( &tLinearSolver );
+            tNewton->set_linear_solver_for_adjoint_solve( &tLinearSolver );
+
+            Nonlinear_Solver tManager;
+            tManager.set_solver_interface( &tInput );
+            tManager.set_nonlinear_algorithm( tNewton, 0 );
+            tProblem.set_nonlinear_solver( &tManager );
+            tManager.solve( &tProblem );
+
+            CHECK( tLinearSolver.get_last_solve_status() != 0 );
+            CHECK( tLinearSolver.reached_iteration_limit() == tConfiguration.mReachesLimit );
+            CHECK( tManager.has_converged() == tConfiguration.mConverges );
+            CHECK( tManager.has_completed() == tConfiguration.mConverges );
+
+            // Check the solution independently of the solver status; a rejected update must not be applied
+            Matrix< DDRMat > tSolution;
+            tProblem.get_full_vector()->extract_copy( tSolution );
+            if ( tConfiguration.mConverges )
+            {
+                CHECK( norm( test_residual1( 1, 1, 0.0, tSolution, 0 ) ) < 1e-9 );
+            }
+            else if ( !tConfiguration.mAdjoint )
+            {
+                CHECK( tSolution( 0 ) == 0.0 );
+                CHECK( tSolution( 1 ) == 0.0 );
+            }
+
+            tAdjointInput.mCarry = nullptr;
         }
 
         TEST_CASE( "Newton single correction requires its target load", "[NLASolverRegression]" )

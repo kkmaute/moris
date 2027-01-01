@@ -119,6 +119,8 @@ Linear_Solver_Aztec::solve_linear_system()
     // Solve the linear system
     error = mAztecSolver->Iterate( tMaxIt, tRelRes );
 
+    mReachedIterationLimit = error != 0 && mAztecSolver->GetAztecStatus()[ AZ_why ] == AZ_maxits;
+
     // Get linear solution info
     mSolNumIters       = mAztecSolver->NumIters();
     mSolTrueResidual   = mAztecSolver->TrueResidual();
@@ -173,8 +175,9 @@ Linear_Solver_Aztec::solve_linear_system(
     // initialize and build external preconditioner based on input parameters
     bool tPreconditionerIsBuilt =  this->build_external_preconditioner( aIter );
 
-    // initialize error flag
-    moris::sint error = 0;
+    // initialize error flags
+    moris::sint error      = 0;
+    mReachedIterationLimit = false;
 
     // Loop over all RHS
     for ( uint ir = 0; ir < tNumRHS; ++ir )
@@ -218,7 +221,21 @@ Linear_Solver_Aztec::solve_linear_system(
         }
 
         // Solve the linear system
-        error += mAztecSolver->Iterate( tMaxIt, tRelRes );
+        const moris::sint tCurrentError = mAztecSolver->Iterate( tMaxIt, tRelRes );
+        const double*     tStatus       = mAztecSolver->GetAztecStatus();
+
+        // Report the first failure, but let a real failure replace an iteration limit. The codes have
+        // different signs, so adding them could hide failures.
+        if ( tCurrentError != 0 )
+        {
+            const bool tIsLimit = tStatus[ AZ_why ] == AZ_maxits;
+
+            if ( error == 0 || ( mReachedIterationLimit && !tIsLimit ) )
+            {
+                error                  = tCurrentError;
+                mReachedIterationLimit = tIsLimit;
+            }
+        }
 
         // Get linear solution info
         mSolNumIters       = mAztecSolver->NumIters();
@@ -226,7 +243,6 @@ Linear_Solver_Aztec::solve_linear_system(
         mSolScaledResidual = mAztecSolver->ScaledResidual();
         mSolTime           = mAztecSolver->SolveTime();
 
-        const double* tStatus = mAztecSolver->GetAztecStatus();
         MORIS_LOG_SPEC( "Condition Number of Operator: ", tStatus[ AZ_condnum ] );
     }
 

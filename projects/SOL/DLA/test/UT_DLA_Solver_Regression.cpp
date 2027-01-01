@@ -104,6 +104,7 @@ namespace moris::dla
           public:
             uint                  mCalls        = 0;
             bool                  mFailRankZero = false;
+            sint                  mLimitRank    = -1;    // rank that reports an iteration limit
             std::optional< real > mLhsUpdate;
 
             explicit Status_Algorithm( sint aStatus )
@@ -115,6 +116,7 @@ namespace moris::dla
             sint solve_linear_system() override
             {
                 ++mCalls;
+                mReachedIterationLimit = mLimitRank == par_rank();
                 return mFailRankZero && par_rank() != 0 ? 0 : mStatus;
             }
 
@@ -173,6 +175,28 @@ namespace moris::dla
         CHECK( tSolver.get_last_solve_status() == 0 );
         tExhausted.solver_linear_system( &tProblem, 1 );
         CHECK( tExhausted.get_last_solve_status() != 0 );
+        CHECK_FALSE( tExhausted.reached_iteration_limit() );
+
+        // The limit on rank zero must be known on all ranks, including those without a failure.
+        tPrimary->mLimitRank = 0;
+        tExhausted.solver_linear_system( &tProblem, 1 );
+        CHECK( tExhausted.get_last_solve_status() != 0 );
+        CHECK( tExhausted.reached_iteration_limit() );
+
+        // A fallback that converges clears the limit.
+        tSolver.solver_linear_system( &tProblem, 1 );
+        CHECK_FALSE( tSolver.reached_iteration_limit() );
+
+        // All ranks fail, but only rank zero because of the limit.
+        tPrimary->mFailRankZero = false;
+        tExhausted.solver_linear_system( &tProblem, 1 );
+        CHECK( tExhausted.reached_iteration_limit() == ( par_size() == 1 ) );
+
+        // The final algorithm decides: its breakdown outweighs the limit of the primary one.
+        tSolver.set_linear_algorithm( 1, std::make_shared< Status_Algorithm >( -5 ) );
+        tSolver.solver_linear_system( &tProblem, 1 );
+        CHECK( tSolver.get_last_solve_status() == -5 );
+        CHECK_FALSE( tSolver.reached_iteration_limit() );
     }
 
     // Run the HDF5 fixture in its own process so its library state is
@@ -712,7 +736,8 @@ namespace moris::dla
         Preconditioner_PETSc tPC( tPCParameters );
         auto                 tLimited = std::make_shared< Linear_Solver_PETSc >( tParameters );
         tLimited->set_preconditioner( &tPC );
-        CHECK( tLimited->solve_linear_system( &tProblem, 1 ) != 0 );
+        CHECK( tLimited->solve_linear_system( &tProblem, 1 ) == KSP_DIVERGED_ITS );
+        CHECK( tLimited->reached_iteration_limit() );
 
         auto tFallbackParameters = prm::create_linear_algorithm_parameter_list_petsc();
         tFallbackParameters.set( "KSPMaxits", 200 );
@@ -726,6 +751,7 @@ namespace moris::dla
         tManager.set_linear_algorithm( 1, tFallback );
         tManager.solver_linear_system( &tProblem, 1 );
         CHECK( tManager.get_last_solve_status() == 0 );
+        CHECK_FALSE( tFallback->reached_iteration_limit() );
 
         // Check the actual residual independently of solver return codes.
         Mat tNativeLHS = dynamic_cast< MultiVector_PETSc& >( *tLHS ).get_petsc_vector();

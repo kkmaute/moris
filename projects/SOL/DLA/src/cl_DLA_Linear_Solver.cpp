@@ -38,6 +38,16 @@ namespace
         const bool tFailed = max_all( static_cast< sint >( aStatus != 0 ) ) != 0;
         return tFailed && aStatus == 0 ? 1 : aStatus;
     }
+
+    //--------------------------------------------------------------------------------------------------
+
+    // Collective; must only be called if the collective status is nonzero.
+    bool collective_iteration_limit( sint aLocalStatus, bool aReachedLimit )
+    {
+        // A breakdown on any rank outweighs iteration limits on the others.
+        const bool tHardFailure = aLocalStatus != 0 && !aReachedLimit;
+        return max_all( static_cast< sint >( tHardFailure ) ) == 0;
+    }
 }    // namespace
 
 //--------------------------------------------------------------------------------------------------
@@ -96,7 +106,9 @@ void Linear_Solver::solver_linear_system(
     moris::sint tErrorStatus        = 0;
     moris::sint tTryRestartOnFailIt = 1;
 
-    mLastSolveStatus = 0;
+    mLastSolveStatus       = 0;
+    mReachedIterationLimit = false;
+
     MORIS_ERROR( !mLinearSolverList.empty() && mLinearSolverList( 0 ) != nullptr,
             "Linear_Solver::solver_linear_system - No primary algorithm configured." );
 
@@ -120,7 +132,11 @@ void Linear_Solver::solver_linear_system(
         close_hdf5_file( tFileID );
     }
 
-    tErrorStatus = collective_solve_status( mLinearSolverList( 0 )->solve_linear_system( aLinearProblem, aIter ) );
+    // Keep the local status, since the collective one hides which ranks failed themselves
+    moris::sint tLocalStatus    = mLinearSolverList( 0 )->solve_linear_system( aLinearProblem, aIter );
+    uint        tFinalAlgorithm = 0;
+
+    tErrorStatus = collective_solve_status( tLocalStatus );
 
     // Restart the linear solver using the current solution as an initial guess if the previous linear solve failed
     while ( tErrorStatus != 0 && tTryRestartOnFailIt <= tMaxNumLinRestarts
@@ -138,8 +154,10 @@ void Linear_Solver::solver_linear_system(
                 tSolVecNorm( 0 ) );
 
         // Re-solve scaled linear system with current solution as an initial guess
-        tErrorStatus = mLinearSolverList( tTryRestartOnFailIt )->solve_linear_system( aLinearProblem, aIter );
-        tErrorStatus = collective_solve_status( tErrorStatus );
+        tLocalStatus    = mLinearSolverList( tTryRestartOnFailIt )->solve_linear_system( aLinearProblem, aIter );
+        tFinalAlgorithm = tTryRestartOnFailIt;
+
+        tErrorStatus = collective_solve_status( tLocalStatus );
 
         // Iterate TryRestartOnFailIt counter
         tTryRestartOnFailIt = tTryRestartOnFailIt + 1;
@@ -161,6 +179,8 @@ void Linear_Solver::solver_linear_system(
 
     if ( tErrorStatus != 0 )
     {
+        mReachedIterationLimit = collective_iteration_limit( tLocalStatus, mLinearSolverList( tFinalAlgorithm )->reached_iteration_limit() );
+
         MORIS_LOG( " " );
         MORIS_LOG( "Linear Solver status absolute value = %i", tErrorStatus );
         MORIS_LOG( "Linear Solver did not exit with status 0!" );

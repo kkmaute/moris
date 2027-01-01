@@ -99,8 +99,9 @@ Linear_Solver_PETSc::solve_linear_system(
     Mat tRHSVecs = static_cast< MultiVector_PETSc * >( aLinearSystem->get_solver_RHS() )->get_petsc_vector();
     Mat tLHSVecs = static_cast< MultiVector_PETSc * >( aLinearSystem->get_free_solver_LHS() )->get_petsc_vector();
 
-    sint tStatus = 0;
-    mSolNumIters = 0;
+    sint tStatus           = 0;
+    mSolNumIters           = 0;
+    mReachedIterationLimit = false;
 
     for ( uint iNumRHS = 0; iNumRHS < mSolverInterface->get_num_rhs(); iNumRHS++ )
     {
@@ -121,10 +122,18 @@ Linear_Solver_PETSc::solve_linear_system(
         PetscInt           tIterations;
         PetscCallAbort( PETSC_COMM_WORLD, KSPGetConvergedReason( mPetscKSPProblem, &tReason ) );
         PetscCallAbort( PETSC_COMM_WORLD, KSPGetIterationNumber( mPetscKSPProblem, &tIterations ) );
-        if ( tReason <= 0 && tStatus == 0 )
+        if ( tReason <= 0 )
         {
-            tStatus = tReason < 0 ? static_cast< sint >( tReason ) : -1;
+            const bool tIsLimit = tReason == KSP_DIVERGED_ITS;
+
+            // Report the first failure, but let a real failure replace an iteration limit.
+            if ( tStatus == 0 || ( mReachedIterationLimit && !tIsLimit ) )
+            {
+                tStatus                = tReason < 0 ? static_cast< sint >( tReason ) : -1;
+                mReachedIterationLimit = tIsLimit;
+            }
         }
+
         mSolNumIters += tIterations;
         MORIS_LOG_SPEC( "LinearSolverIterations_RHS_" + std::to_string( iNumRHS ), tIterations );
 

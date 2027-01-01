@@ -34,6 +34,9 @@ namespace moris::dla
         //! Status of the last solve, including configured fallback algorithms.
         moris::sint mLastSolveStatus = 0;
 
+        //! True if the last solve failed only because the final algorithm reached its iteration limit.
+        bool mReachedIterationLimit = false;
+
         std::string mLhsOutputFileName;
 
       protected:
@@ -82,6 +85,24 @@ namespace moris::dla
         get_last_solve_status() const
         {
             return mLastSolveStatus;
+        }
+
+        /**
+         * @brief Tell whether the last solve failed only by reaching the iteration limit. All ranks get the same answer.
+         *
+         * @return False after convergence, and false if any rank reports another failure.
+         */
+        bool
+        reached_iteration_limit() const
+        {
+            return mReachedIterationLimit;
+        }
+
+        /** @brief Return true if reaching the iteration limit has to stop a forward solve, see "DLA_hard_break". */
+        bool
+        stops_at_iteration_limit() const
+        {
+            return mParameterListLinearSolver.get< bool >( "DLA_hard_break" );
         }
 
         //--------------------------------------------------------------------------------------------------

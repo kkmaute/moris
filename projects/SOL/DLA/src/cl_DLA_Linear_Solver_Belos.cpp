@@ -9,6 +9,10 @@
  */
 
 #include "cl_DLA_Linear_Solver_Belos.hpp"
+
+#include <algorithm>
+#include <cmath>
+
 #include "cl_DLA_Linear_Problem.hpp"
 #include "cl_SOL_Dist_Vector.hpp"
 #include "cl_SOL_Dist_Matrix.hpp"
@@ -136,6 +140,29 @@ Linear_Solver_Belos::solve_linear_system(
     for ( uint i = 0; i < tRelativeResidualNorm.numel(); i++ )
     {
         MORIS_LOG_SPEC( "LinearResidualNorm_RHS_" + std::to_string( i ), tRelativeResidualNorm( i ) );
+    }
+
+    // Belos only reports "unconverged". It is an iteration limit if all iterations were used and the solution is
+    // finite; stopping earlier points to a breakdown, and a loss of accuracy cannot be cured by more iterations.
+    mReachedIterationLimit = false;
+
+    if ( tSolverConvergence != Belos::Converged && !solver->isLOADetected() )
+    {
+        // Ask the solver for its limit, as the parameter is not passed on if the user keeps the default
+        const std::string                tLimitName        = "Maximum Iterations";
+        const RCP< const ParameterList > tSolverParameters = solver->getCurrentParameters();
+
+        const bool tUsedAllIterations =
+                !tSolverParameters.is_null()
+                && tSolverParameters->isType< int >( tLimitName )
+                && solver->getNumIters() >= tSolverParameters->get< int >( tLimitName );
+
+        const bool tIsFinite = std::all_of(
+                tRelativeResidualNorm.cbegin(),
+                tRelativeResidualNorm.cend(),
+                []( real aNorm ) { return std::isfinite( aNorm ); } );
+
+        mReachedIterationLimit = tUsedAllIterations && tIsFinite;
     }
 
     // return solver status

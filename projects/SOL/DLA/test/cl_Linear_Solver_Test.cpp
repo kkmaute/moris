@@ -258,6 +258,45 @@ namespace moris::dla
         }
     }
 
+    // Both Trilinos solvers must tell an iteration limit from convergence, for each right hand side.
+    TEST_CASE( "Trilinos solvers report the iteration limit", "[Linear Solver multiple RHS],[Linear Solver],[DistLinAlg]" )
+    {
+        if ( par_size() != 1 )
+        {
+            return;
+        }
+
+        const bool tUseBelos = GENERATE( false, true );
+        CAPTURE( tUseBelos );
+
+        Solver_Interface_Proxy            tSolverInterface( 2 );
+        Solver_Factory                    tSolverFactory;
+        std::unique_ptr< Linear_Problem > tLinearProblem( tSolverFactory.create_linear_system( &tSolverInterface, sol::MapType::Epetra ) );
+        tLinearProblem->assemble_jacobian();
+        tLinearProblem->assemble_residual();
+
+        // One iteration with an incomplete factorization is not sufficient, but many iterations are
+        Parameter_List tPreconditionerParameters = prm::create_preconditioner_parameter_list( sol::PreconditionerType::IFPACK );
+        tPreconditionerParameters.set( "ifpack_prec_type", "ILU" );
+        tPreconditionerParameters.set( "fact: level-of-fill", 0 );
+        Preconditioner_Trilinos tPreconditioner( tPreconditionerParameters );
+
+        for ( const bool tIsLimited : { true, false } )
+        {
+            CAPTURE( tIsLimited );
+            const sint tMaxIterations = tIsLimited ? 1 : 200;
+
+            Parameter_List tParameters = tUseBelos ? prm::create_linear_algorithm_parameter_list_belos() : prm::create_linear_algorithm_parameter_list_aztec();
+            tParameters.set( tUseBelos ? "Maximum Iterations" : "AZ_max_iter", tMaxIterations );
+            std::shared_ptr< Linear_Solver_Algorithm > tSolver = tSolverFactory.create_solver( tParameters );
+            tSolver->set_preconditioner( &tPreconditioner );
+
+            tLinearProblem->get_free_solver_LHS()->vec_put_scalar( 0.0 );
+            CHECK( ( tSolver->solve_linear_system( tLinearProblem.get(), 1 ) != 0 ) == tIsLimited );
+            CHECK( tSolver->reached_iteration_limit() == tIsLimited );
+        }
+    }
+
 #ifdef MORIS_HAVE_PETSC
     TEST_CASE( "Linear System PETSc single RHS", "[Linear Solver single RHS],[Linear Solver],[DistLinAlg]" )
     {

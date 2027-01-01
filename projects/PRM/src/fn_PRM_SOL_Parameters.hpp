@@ -743,8 +743,9 @@ namespace moris::prm
         // Maximal number of linear solver restarts on fail
         tLinSolverParameterList.insert( "DLA_max_lin_solver_restarts", 0 );
 
-        // Maximal number of linear solver restarts on fail
-        tLinSolverParameterList.insert( "DLA_hard_break", true );
+        // Stop a forward Newton solve if the linear solver reaches its iteration limit; by default, Newton continues with
+        // a warning. Other linear solver failures, adjoint solves and single Newton corrections always stop.
+        tLinSolverParameterList.insert( "DLA_hard_break", false );
 
         // Determines if linear solve should restart on fail
         tLinSolverParameterList.insert( "DLA_rebuild_lin_solver_on_fail", false );
