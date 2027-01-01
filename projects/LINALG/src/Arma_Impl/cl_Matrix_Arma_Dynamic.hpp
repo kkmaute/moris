@@ -16,7 +16,13 @@
 //            armadillo configuration variables need to be defined before armadillo
 //            is included
 #define ARMA_ALLOW_FAKE_GCC
-#define ARMA_MAT_PREALLOC 3
+
+// Matrices up to this number of entries are stored inside the matrix object.
+// Element evaluation creates many temporaries of up to 4x4 entries; storing them
+// without heap allocation is several times faster. The value sets the memory
+// layout of arma::Mat: rebuild all input libraries whenever it is changed.
+#define ARMA_MAT_PREALLOC 16
+
 #define ARMA_USE_BLAS
 #define ARMA_USE_LAPACK
 #define ARMA_USE_CXX11

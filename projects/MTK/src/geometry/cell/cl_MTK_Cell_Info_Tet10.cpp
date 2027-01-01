@@ -591,10 +591,16 @@ namespace moris::mtk
         tSelect( aDirection )             = 1.0;
         Matrix< DDRMat > tCrossDerivative = cross( tSelect, tNodeCoordsA - tNodeCoordsB );
 
-        // computes the derivative of the area wrt to the single dof/direction.
-        moris::real tAreaDeriv = 0.5 * dot( tCross, tCrossDerivative ) / tArea;
+        // project onto the cross product; the explicit sum over the three components avoids
+        // a false compiler warning about reading unused entries of the small matrices
+        real tProjection = 0.0;
+        for ( uint iDim = 0; iDim < 3; iDim++ )
+        {
+            tProjection += tCross( iDim ) * tCrossDerivative( iDim );
+        }
 
-        return tAreaDeriv;
+        // computes the derivative of the area wrt to the single dof/direction.
+        return 0.5 * tProjection / tArea;
     }
 
     // ----------------------------------------------------------------------------------
