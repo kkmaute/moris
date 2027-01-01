@@ -42,21 +42,6 @@ namespace moris::mtk::arborx
      */
     using distributed_cell_locator_map = std::map< moris_index, cell_locator_map >;
 
-    /**
-     * @brief Lightweight container holding the arrays produced by gather_surface_mesh_arrays
-     * for one surface mesh. Used to perform global raytracing against assembled arrays.
-     */
-    struct GatheredSurfaceMesh
-    {
-        moris_index                  mMeshIndex = -1;
-        Vector< Matrix< IndexMat > > mGlobalCells;                  // cell -> compacted vertex indices
-        Matrix< IndexMat >           mGlobalCellIds;                // original global cell ids
-        Matrix< IndexMat >           mGlobalCellOwners;             // owning proc for each cell
-        Matrix< IndexMat >           mGlobalVertexIds;              // original global vertex ids for compacted coords
-        Matrix< DDRMat >             mGlobalVertexCoords;           // (d x n) coords
-        Matrix< DDRMat >             mGlobalVertexDisplacements;    // (d x n) displacements
-    };
-
     template< typename MemorySpace >
     struct QueryBoxes
     {
@@ -165,24 +150,6 @@ namespace moris::mtk::arborx
     template< typename MemorySpace, typename ExecutionSpace >
     QueryRays< MemorySpace > construct_query_rays( ExecutionSpace const &iRay, MappingResult const &aMappingResult );
 
-    //    /**
-    //     * @brief To be able to use the tuple as a key in the unordered_map, we need to define a hash function for it.
-    //     * The logic is based on https://stackoverflow.com/questions/20834838/using-tuple-in-unordered-map and the cantor pairing function
-    //     * from https://stackoverflow.com/questions/38965931/hash-function-for-3-integers.
-    //     */
-    //    struct cell_locator_hash : public std::unary_function< cell_locator_tuple, std::size_t >
-    //    {
-    //        static std::size_t cantor_pairing( std::size_t a, std::size_t b )
-    //        {
-    //            return ( a + b ) * ( a + b + 1 ) / 2 + b;
-    //        }
-    //        std::size_t operator()( const cell_locator_tuple &k ) const
-    //        {
-    //            return cantor_pairing( std::get< 0 >( k ), cantor_pairing( std::get< 1 >( k ), std::get< 2 >( k ) ) );
-    //        }
-    //    };
-
-    //    std::unordered_map< cell_locator_tuple, Vector< moris_index >, cell_locator_hash >
     cell_locator_map
     map_rays_to_boxes(
             MappingResult const                                                &aMappingResult,
@@ -196,18 +163,6 @@ namespace moris::mtk::arborx
     map_rays_to_distributed_boxes(
             MappingResult const                                                &aMappingResult,
             Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes );
-
-    // // Overload that accepts pre-gathered global arrays for target meshes.
-    // cell_locator_map
-    // map_rays_to_boxes(
-    //         MappingResult const                 &aMappingResult,
-    //         Vector< GatheredSurfaceMesh > const &aGatheredTargetMeshes );
-
-    // Overload that accepts pre-gathered global arrays for target meshes.
-    cell_locator_map
-    map_rays_to_boxes(
-            moris::mtk::MappingResult const            &aMappingResult,
-            moris::Vector< GatheredSurfaceMesh > const &aGatheredTargetMeshes );
 
 }    // namespace moris::mtk::arborx
 

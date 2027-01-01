@@ -39,7 +39,6 @@
 #include "fn_MTK_Integration_Surface_Mesh_Factory.hpp"
 #undef private
 
-#include "fn_MTK_Gather_Surface_Mesh_Arrays.hpp"
 #include "cl_MTK_QuadraturePointMapper_Ray.hpp"
 #include "cl_MTK_Set_Communicator.hpp"
 #if MORIS_HAVE_ARBORX
@@ -77,7 +76,7 @@ namespace moris::mtk
         tInfo->get_loc_coords_of_cell( tCoordinates );
 
         Vector< Vertex_Proxy > tVertices( 4 );
-        Vector< Vertex * >     tPointers( 4 );
+        Vector< Vertex* >      tPointers( 4 );
         for ( uint i = 0; i < 4; ++i )
         {
             tVertices( i ).mVertexInd   = i;
@@ -126,7 +125,7 @@ namespace moris::mtk
     TEST_CASE( "MTK contact surface can be empty on some ranks", "[MTK][empty_contact_surface]" )
     {
         // Rank zero owns a QUAD4 contact edge. Other ranks have the same
-        // side set with no local clusters, including the gather root.
+        // side set with no local clusters.
         Surface_Test_Mesh tMesh;
         auto              tInfo = std::make_shared< Cell_Info_Quad4 >();
         Matrix< DDRMat >  tCoordinates;
@@ -174,28 +173,11 @@ namespace moris::mtk
             tConstructionError = aError.what();
         }
 
-        // Report a construction failure on all ranks before entering the gather.
+        // Report a construction failure on all ranks.
         INFO( tConstructionError );
         REQUIRE( sum_all( static_cast< sint >( tSurface.has_value() ) ) == par_size() );
         CHECK( tSurface->get_spatial_dimension() == 2 );
         CHECK( tSurface->get_number_of_facets() == ( par_rank() == 0 ? 1 : 0 ) );
-
-        Vector< Matrix< IndexMat > > tCells;
-        Matrix< IndexMat >           tCellIds;
-        Matrix< IndexMat >           tCellOwners;
-        Matrix< IndexMat >           tVertexIds;
-        Matrix< DDRMat >             tVertexCoordinates;
-        Matrix< DDRMat >             tVertexDisplacements;
-        gather_surface_mesh_arrays( *tSurface, tCells, tCellIds, tCellOwners, tVertexIds, tVertexCoordinates, tVertexDisplacements, par_size() - 1 );
-
-        REQUIRE( tCells.size() == 1 );
-        REQUIRE( tCellIds.numel() == 1 );
-        REQUIRE( tCellOwners.numel() == 1 );
-        CHECK( tCellIds( 0 ) == 17 );
-        CHECK( tCellOwners( 0 ) == 0 );
-        CHECK( tVertexIds.numel() == 2 );
-        CHECK( tVertexCoordinates.n_rows() == 2 );
-        CHECK( tVertexCoordinates.n_cols() == 2 );
     }
 
     //--------------------------------------------------------------------------------------------------------------

@@ -94,59 +94,6 @@ namespace moris::gen
     };
 
     // ----------------------------------------------------------------------------------------------------------------
-    // Additional functionality to use the flood fill and raycasting functions if ArborX is installed
-#if MORIS_HAVE_ARBORX
-    struct ElementQueryResult
-    {
-        moris_index mElementIndex;
-        moris_index mBoxIndex;
-    };
-
-    // ----------------------------------------------------------------------------------------------------------------
-
-    template< typename MemorySpace >
-    struct QueryElements
-    {
-        explicit QueryElements( Kokkos::View< ArborX::Box*, MemorySpace > aBoxes )
-                : mBoxes( aBoxes )
-        {
-        }
-
-        KOKKOS_FUNCTION
-        [[nodiscard]] std::size_t size() const
-        {
-            return mBoxes.extent( 0 );
-        }
-
-        KOKKOS_FUNCTION
-        ArborX::Box const & operator()( std::size_t i ) const
-        {
-            return mBoxes( i );
-        }
-
-        Kokkos::View< ArborX::Box*, MemorySpace > mBoxes;
-    };
-
-    // ----------------------------------------------------------------------------------------------------------------
-
-    template< typename MemorySpace >
-    struct ElementIntersectionCallback
-    {
-        template< typename Predicate, typename OutputFunctor >
-        KOKKOS_FUNCTION void operator()( Predicate const & predicate, int const primitive_index, OutputFunctor const & out ) const
-        {
-            int const predicate_index = ArborX::getData( predicate );
-
-            // Return the nodes associated with the element and the surface mesh bounding box index
-            out( ElementQueryResult{ predicate_index, primitive_index } );
-        }
-
-        QueryElements< MemorySpace > mQueryPoints;
-    };
-
-#endif
-
-    // ----------------------------------------------------------------------------------------------------------------
 
     class Surface_Mesh_Geometry : public Geometry
             , public mtk::Surface_Mesh
@@ -190,9 +137,9 @@ namespace moris::gen
         Matrix< DDRMat >                                               mRegularizationDisplacements;         // Stores the regularization displacements for each vertex, size <number of vertices*dims> x <number of vertices*dims>
 
         // Forward analysis variables
-        const mtk::Mesh*                                       mMesh = nullptr;
+        const mtk::Mesh*                                       mMesh               = nullptr;
         const mtk::Mesh*                                       mDiscretizationMesh = nullptr;       // Mesh of the B-spline perturbation fields, set by the first discretization
-        std::unordered_map< uint, mtk::Mesh_Region >           mNodeMeshRegions;                    // contains information about the nodes in the interpolation mesh from a flood fill. The nodes that are undefined will be raycast to determine their region.
+        std::unordered_map< uint, mtk::Mesh_Region >           mNodeMeshRegions;                    // Regions of the nodes of the interpolation mesh, determined by raycasts and kept until the shape changes
         Matrix< DDRMat >                                       mCurrentVertexBases;                 // Basis function values for each vertex <number of fields> x <number of vertices>
         Vector< const mtk::Cell* >                             mCurrentVertexBackgroundElements;    // Index of the background element the facet vertex is in currently
         Matrix< DDRMat >                                       mVertexParametricCoordinates;        // Parametric coordinates of the facet vertex in the background element in the current configuration
@@ -775,71 +722,5 @@ namespace moris::gen
                 const Vector< Vector< moris_index > >& aVertexConnectivity,
                 const Vector< real >&                  aFactor,
                 const uint                             aVertexIndex );
-
-#if MORIS_HAVE_ARBORX
-        /**
-         * @brief Performs a flood fill of the mesh nodes for geometric region. Casts as many rays as subphases are found in the flood fill
-         *
-         * @param mMesh Interpolation mesh whose nodes will be flood filled. The result will be stored in mNodeMeshRegions
-         */
-        void flood_fill_mesh_regions();
-
-        /**
-         * @brief constructs a query point struct for ArborX queries
-         *
-         * @tparam MemorySpace
-         * @tparam ExecutionSpace
-         * @param iExecution Trivial in this case, but necessary for the ArborX API
-         * @param aPoints all the points that to check. size = nDims x nPoints
-         * @return QueryPoints< MemorySpace > struct for ArborX query
-         */
-        template< typename MemorySpace, typename ExecutionSpace >
-        QueryElements< MemorySpace > construct_query_elements( ExecutionSpace const & aExecutionSpace )
-        {
-            uint const                                tNumElems = mMesh->get_num_elems();
-            Kokkos::View< ArborX::Box*, MemorySpace > tElements( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:elements" ), tNumElems );
-
-            for ( size_t iElement = 0; iElement < tNumElems; iElement++ )
-            {
-                // Initialize arborx box
-                ArborX::Box tBox;
-
-                // Get the coordinates of the element
-                Matrix< IndexMat > tNodeIndices = mMesh->get_nodes_connected_to_element_loc_inds( iElement );
-                for ( size_t iNode = 0; iNode < tNodeIndices.length(); ++iNode )
-                {
-                    tBox += mtk::arborx::coordinate_to_arborx_point< ArborX::Point >( mMesh->get_node_coordinate( tNodeIndices( iNode ) ) );
-                }
-                tElements( iElement ) = tBox;
-            }
-
-            return QueryElements< MemorySpace >{ tElements };
-        }
-#endif
     };
 }    // namespace moris::gen
-
-#if MORIS_HAVE_ARBORX
-namespace ArborX
-{
-    using moris::gen::QueryElements;
-
-    template< typename MemorySpace >
-    struct AccessTraits< QueryElements< MemorySpace >, PredicatesTag >
-    {
-        using memory_space = MemorySpace;
-
-        // Function to return the number of queries
-        static KOKKOS_FUNCTION std::size_t size( QueryElements< MemorySpace > const & elements )
-        {
-            return elements.size();
-        }
-
-        // Function to construct a predicate from a query at a given index
-        static KOKKOS_FUNCTION auto get( QueryElements< MemorySpace > const & elements, std::size_t i )
-        {
-            return attach( intersects( elements( i ) ), i );    // returns this predicate value and attaches the predicates index as extra data to it.
-        }
-    };
-}    // namespace ArborX
-#endif

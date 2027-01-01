@@ -30,7 +30,6 @@
 #include "cl_MTK_Interpolation_Function_Base.hpp"
 #include "cl_MTK_Interpolation_Function_Factory.hpp"
 #include "fn_MTK_Load_External_Surface_Mesh.hpp"
-#include "fn_MTK_mesh_flood_fill.hpp"
 #include "fn_MTK_QuadraturePointMapper_Ray_ArborX_Details.hpp"
 #include "cl_MTK_Enums.hpp"
 
@@ -545,132 +544,6 @@ namespace moris::gen
 
     //--------------------------------------------------------------------------------------------------------------
 
-#if MORIS_HAVE_ARBORX
-    void Surface_Mesh_Geometry::flood_fill_mesh_regions()
-    {
-        Tracer tTracer( "GEN", "Surface Mesh Geometry", "Flood fill mesh nodes" );
-
-        using ExecutionSpace = Kokkos::DefaultExecutionSpace;
-        using MemorySpace    = ExecutionSpace::memory_space;
-        ExecutionSpace tExecutionSpace{};
-
-        // ----------------------------------------------------------------------------------------------
-        // Initial setup for flood fill
-        // ----------------------------------------------------------------------------------------------
-
-        uint tNumNodes = mMesh->get_num_nodes();
-
-        // Matrix< DDRMat >      tNodeCoordinates( Surface_Mesh::get_spatial_dimension(), tNumNodes );
-        Vector< moris_index > tCellIndices( tNumNodes );
-
-        // Build the node connectivity from the interpolation mesh
-        Matrix< IndexMat > tNodeConnectivity;
-        for ( uint iNode = 0; iNode < tNumNodes; iNode++ )
-        {
-            // Get the connectivity for this node
-            Matrix< IndexMat > tSingleNodeConnectivity = mMesh->get_entity_connected_to_entity_loc_inds( iNode, mtk::EntityRank::NODE, mtk::EntityRank::NODE );
-
-            // If this node has more neighbors than any others, resize the connectivity matrix
-            if ( tSingleNodeConnectivity.length() > tNodeConnectivity.n_cols() )
-            {
-                // Get the previous length
-                uint tPreviousLength = tNodeConnectivity.n_cols();
-
-                // Resize the connectivity matrix for the new max number of neighbors
-                tNodeConnectivity.resize( tNumNodes, tSingleNodeConnectivity.length() );
-
-                // Backfill the previous neighbors with gNoIndex NOTE: This will only work if the Matrix is column major
-                std::fill( tNodeConnectivity.begin() + tNumNodes * tPreviousLength, tNodeConnectivity.end(), gNoIndex );
-            }
-
-            // Set the connectivity for this node
-            for ( uint iConnection = 0; iConnection < tNodeConnectivity.n_cols(); iConnection++ )
-            {
-                tNodeConnectivity( iNode, iConnection ) = iConnection < tSingleNodeConnectivity.length() ? tSingleNodeConnectivity( iConnection, 0 ) : gNoIndex;
-            }
-        }
-
-        // Dummy phase index for the entire mesh
-        Vector< moris_index > tNodesToInclude( tNumNodes, 1 );
-
-        // Active nodes (all nodes)
-        Vector< moris_index > tNodes( tNumNodes );
-        std::iota( tNodes.begin(), tNodes.end(), 0 );
-
-        // Return variable for max number of subphases
-        moris_index tMaxSubphase;
-
-        // ----------------------------------------------------------------------------------------------
-        // Determine which nodes do not lie in a surface mesh bounding box, and add them to the elements to include
-        // ----------------------------------------------------------------------------------------------
-        // Initialize to include all nodes
-        Vector< moris_index > tPhase( tNumNodes, 1 );
-
-        // Initialize the results and offsets
-        Kokkos::View< ElementQueryResult*, MemorySpace > tResults( "values", 0 );
-        Kokkos::View< int*, MemorySpace >                tOffsets( "offsets", 0 );
-
-        // Build the struct for the bounding boxes for the mesh
-        QueryElements< MemorySpace > tQueryElements = this->construct_query_elements< MemorySpace >( tExecutionSpace );
-
-        // Query the bounding volume hierarchy for the surface mesh
-        mBVH.query( tExecutionSpace, tQueryElements, ElementIntersectionCallback< MemorySpace >{ tQueryElements }, tResults, tOffsets );
-
-        for ( size_t iIntersection = 0; iIntersection < tResults.extent( 0 ); ++iIntersection )
-        {
-            // Get the element that was intersected
-            moris_index iElement = tResults( iIntersection ).mElementIndex;
-
-            Matrix< IndexMat > tNodesConnectedToElement = mMesh->get_nodes_connected_to_element_loc_inds( iElement );
-
-            // Flag all of the nodes associated with the element
-            for ( auto iNode : tNodesConnectedToElement )
-            {
-                tPhase( iNode ) = 0;
-            }
-        }
-
-        // ----------------------------------------------------------------------------------------------
-        // Run flood fill algorithm and get the subphases
-        // ----------------------------------------------------------------------------------------------
-
-        Matrix< IndexMat > tSubphases = mtk::flood_fill(
-                tNodeConnectivity,
-                tPhase,
-                tNodes,
-                tNodesToInclude,
-                gNoIndex,
-                tMaxSubphase,
-                true );
-
-        // ----------------------------------------------------------------------------------------------
-        // Assign the correct geometric region to each subphase
-        // ----------------------------------------------------------------------------------------------
-
-        // For every subphase, determine the geometric region via a raycast (or leave as undefined if the node is in a bounding box)
-        Vector< mtk::Mesh_Region > tSubPhaseMeshRegions( tMaxSubphase + 1, mtk::Mesh_Region::UNDEFINED );
-        for ( int iSubphase = 0; iSubphase < tMaxSubphase + 1; iSubphase++ )
-        {
-            // Get the first index of this subphase for seeding
-            moris_index iIndex = std::distance( tSubphases.cbegin(), std::find( tSubphases.cbegin(), tSubphases.cend(), iSubphase ) );
-
-            tSubPhaseMeshRegions( iSubphase ) = tPhase( iIndex ) == 0 ? mtk::Mesh_Region::UNDEFINED : Surface_Mesh::get_region_from_raycast( mMesh->get_node_coordinate( iIndex ) );
-        }
-
-        // Loop through the nodes and assign their regions
-        for ( uint iNode = 0; iNode < tNumNodes; iNode++ )
-        {
-            if ( tSubPhaseMeshRegions( tSubphases( iNode, 0 ) ) != mtk::Mesh_Region::UNDEFINED )
-            {
-                mNodeMeshRegions[ iNode ] = tSubPhaseMeshRegions( tSubphases( iNode, 0 ) );
-            }
-        }
-    }
-
-#endif
-
-    //--------------------------------------------------------------------------------------------------------------
-
     void Surface_Mesh_Geometry::raycast_remaining_unknown_nodes()
     {
         Tracer tTracer( "GEN", "Surface Mesh Geometry", "Raycast remaining unknown nodes" );
@@ -859,7 +732,6 @@ namespace moris::gen
         // Determine new region information for the nodes
 #if MORIS_HAVE_ARBORX
         Surface_Mesh::construct_bvh();
-        // this->flood_fill_mesh_regions();
 #endif
         this->raycast_remaining_unknown_nodes();
     }
@@ -1272,7 +1144,7 @@ namespace moris::gen
         {
             // Determine which directions the vertex can move in by quering the scaling function
             const Vector< real > tFactor              = this->get_discretization_scaling( aFacetVertexIndex );
-            uint           tNumDimsDependOnADVs = std::count_if( tFactor.cbegin(), tFactor.cend(), []( const real aFactor ) { return aFactor != 0.0; } );
+            uint                 tNumDimsDependOnADVs = std::count_if( tFactor.cbegin(), tFactor.cend(), []( const real aFactor ) { return aFactor != 0.0; } );
 
             // Get the vertex indices and coordinates of the background element
             Matrix< DDRMat >   tVertexCoordinates = mOriginalVertexBackgroundElements( aFacetVertexIndex )->get_vertex_coords();
@@ -1349,7 +1221,7 @@ namespace moris::gen
         {
             // Determine which directions the vertex can move in by quering the scaling function
             const Vector< real > tFactor              = this->get_discretization_scaling( aFacetVertexIndex );
-            uint           tNumDimsDependOnADVs = std::count_if( tFactor.cbegin(), tFactor.cend(), []( const real aFactor ) { return aFactor != 0.0; } );
+            uint                 tNumDimsDependOnADVs = std::count_if( tFactor.cbegin(), tFactor.cend(), []( const real aFactor ) { return aFactor != 0.0; } );
 
             // Get the vertex indices and coordinates of the background element
             Matrix< DDRMat >   tVertexCoordinates = mOriginalVertexBackgroundElements( aFacetVertexIndex )->get_vertex_coords();

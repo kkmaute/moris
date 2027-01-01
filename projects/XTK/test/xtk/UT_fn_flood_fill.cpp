@@ -42,14 +42,11 @@ namespace moris::mtk
         //
         // Element 6 shows up in the element to element connectivity but I am not interested in considering it
         // This considers a part of the subdomain but the one outside of the subdomain is at the end. Next test will consider
-        //
-        // Number of phases
-        size_t tNumPhases = 2;
 
         // Element to Element Connectivity
-        moris_index        tMax = std::numeric_limits< moris_index >::max();
+        const moris_index  tNoNeighbor = std::numeric_limits< moris_index >::max();
         Matrix< IndexMat > tElementToElement( 7, 3 );
-        tElementToElement.fill( tMax );
+        tElementToElement.fill( tNoNeighbor );
         tElementToElement( 0, 0 ) = 1;
         tElementToElement( 0, 1 ) = 3;
         tElementToElement( 1, 0 ) = 0;
@@ -64,7 +61,7 @@ namespace moris::mtk
         tElementToElement( 4, 2 ) = 5;
         tElementToElement( 5, 0 ) = 2;
         tElementToElement( 5, 1 ) = 4;
-        tElementToElement( 5, 1 ) = 6;
+        tElementToElement( 5, 2 ) = 6;
         tElementToElement( 6, 0 ) = 5;
 
         // Element Phase Indices
@@ -78,24 +75,27 @@ namespace moris::mtk
             Vector< moris_index > tIncludedElementMarker( 7, 1 );    // mark all elements as included
 
             // Run flood fill Algorithm
+            moris_index        tMaxSubphase;
             Matrix< IndexMat > tElementSubphase = flood_fill( tElementToElement,
                     tElementPhase,
                     tActiveElements,
                     tIncludedElementMarker,
-                    tNumPhases,
-                    tMax,
+                    tNoNeighbor,
+                    tMaxSubphase,
                     true );
 
-            Matrix< IndexMat > tExpElementSubphase( 1, 7 );
+            Matrix< IndexMat > tExpElementSubphase( 7, 1 );
             tExpElementSubphase( 0, 0 ) = 0;
-            tExpElementSubphase( 0, 1 ) = 1;
-            tExpElementSubphase( 0, 2 ) = 2;
-            tExpElementSubphase( 0, 3 ) = 0;
-            tExpElementSubphase( 0, 4 ) = 1;
-            tExpElementSubphase( 0, 5 ) = 1;
-            tExpElementSubphase( 0, 6 ) = 1;
+            tExpElementSubphase( 1, 0 ) = 1;
+            tExpElementSubphase( 2, 0 ) = 2;
+            tExpElementSubphase( 3, 0 ) = 0;
+            tExpElementSubphase( 4, 0 ) = 1;
+            tExpElementSubphase( 5, 0 ) = 1;
+            tExpElementSubphase( 6, 0 ) = 1;
 
+            REQUIRE( tElementSubphase.numel() == tExpElementSubphase.numel() );
             CHECK( all_true( tElementSubphase == tExpElementSubphase ) );
+            CHECK( tMaxSubphase == 2 );
         }
         SECTION( "Excluding element 6" )
         {
@@ -106,22 +106,25 @@ namespace moris::mtk
             tIncludedElementMarker( 6 ) = 0;                         // overwrite element 6 and say don't include it
 
             // Run flood fill Algorithm
+            moris_index        tMaxSubphase;
             Matrix< IndexMat > tElementSubphase = flood_fill( tElementToElement,
                     tElementPhase,
                     tActiveElements,
                     tIncludedElementMarker,
-                    tNumPhases,
-                    tMax );
+                    tNoNeighbor,
+                    tMaxSubphase );
 
-            Matrix< IndexMat > tExpElementSubphase( 1, 6 );
+            Matrix< IndexMat > tExpElementSubphase( 6, 1 );
             tExpElementSubphase( 0, 0 ) = 0;
-            tExpElementSubphase( 0, 1 ) = 1;
-            tExpElementSubphase( 0, 2 ) = 2;
-            tExpElementSubphase( 0, 3 ) = 0;
-            tExpElementSubphase( 0, 4 ) = 1;
-            tExpElementSubphase( 0, 5 ) = 1;
+            tExpElementSubphase( 1, 0 ) = 1;
+            tExpElementSubphase( 2, 0 ) = 2;
+            tExpElementSubphase( 3, 0 ) = 0;
+            tExpElementSubphase( 4, 0 ) = 1;
+            tExpElementSubphase( 5, 0 ) = 1;
 
+            REQUIRE( tElementSubphase.numel() == tExpElementSubphase.numel() );
             CHECK( all_true( tElementSubphase == tExpElementSubphase ) );
+            CHECK( tMaxSubphase == 2 );
         }
     }
 
@@ -141,13 +144,10 @@ namespace moris::mtk
         //
         // Ignoring element 4 (i)
 
-        // Number of phases
-        moris_index tNumPhases = 2;
-
         // Element to Element Connectivity
-        moris_index        tMax = std::numeric_limits< moris_index >::max();
+        const moris_index  tNoNeighbor = std::numeric_limits< moris_index >::max();
         Matrix< IndexMat > tElementToElement( 7, 3 );
-        tElementToElement.fill( tMax );
+        tElementToElement.fill( tNoNeighbor );
         tElementToElement( 0, 0 ) = 3;
         tElementToElement( 0, 1 ) = 6;
         tElementToElement( 1, 0 ) = 5;
@@ -167,30 +167,33 @@ namespace moris::mtk
         // Element Phase Indices
         Vector< moris_index > tElementPhase = { 1, 0, 1, 1, 1, 1, 0 };
 
-        // Active Element Indices (all of them in this case)
+        // Active Element Indices (all except the ignored element 4)
         // Note in this case they are not sequential
-        Vector< moris_index > tActiveElements = { 0, 6, 2, 3, 4, 5, 1 };
+        Vector< moris_index > tActiveElements = { 0, 6, 2, 3, 5, 1 };
 
         Vector< moris_index > tIncludedElementMarker( 7, 1 );    // mark all elements as included
         tIncludedElementMarker( 4 ) = 0;                         // overwrite element 4 and say don't include it
 
         // Run flood fill Algorithm
+        moris_index        tMaxSubphase;
         Matrix< IndexMat > tElementSubphase = flood_fill( tElementToElement,
                 tElementPhase,
                 tActiveElements,
                 tIncludedElementMarker,
-                tNumPhases,
-                tMax );
+                tNoNeighbor,
+                tMaxSubphase );
 
-        Matrix< IndexMat > tExpElementSubphase( 1, 6 );
+        Matrix< IndexMat > tExpElementSubphase( 6, 1 );
         tExpElementSubphase( 0, 0 ) = 0;
-        tExpElementSubphase( 0, 1 ) = 1;
-        tExpElementSubphase( 0, 2 ) = 2;
-        tExpElementSubphase( 0, 3 ) = 0;
-        tExpElementSubphase( 0, 4 ) = 2;
-        tExpElementSubphase( 0, 5 ) = 3;
+        tExpElementSubphase( 1, 0 ) = 1;
+        tExpElementSubphase( 2, 0 ) = 2;
+        tExpElementSubphase( 3, 0 ) = 0;
+        tExpElementSubphase( 4, 0 ) = 2;
+        tExpElementSubphase( 5, 0 ) = 3;
 
+        REQUIRE( tElementSubphase.numel() == tExpElementSubphase.numel() );
         CHECK( all_true( tElementSubphase == tExpElementSubphase ) );
+        CHECK( tMaxSubphase == 3 );
     }
 
 }    // namespace moris::mtk

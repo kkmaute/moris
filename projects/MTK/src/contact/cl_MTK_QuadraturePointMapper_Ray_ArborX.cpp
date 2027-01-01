@@ -58,14 +58,6 @@ namespace moris::mtk
         // since ArborX is only able to tell if a ray intersects with the bounding box of a cell, we need to check the intersection with the actual cell (e.g. line segment)
         check_cell_intersections( tMappingResult, aMaxNegativeRayLength, aMaxPositiveRayLength, tBoxRayMap );
 
-        // auto const tMapEndTime = std::chrono::steady_clock::now();
-        // auto const tMapSeconds = std::chrono::duration< double >( tMapEndTime - tMapStartTime ).count();
-        //  std::fprintf( stdout,
-        //          "Rank %d MTK raytrace timing [map_total] elapsed=%.6f s box_map=%.6f s\n",
-        //          moris::Logger::logger_par_rank(),
-        //          tMapSeconds,
-        //          tBoxMapSeconds );
-
         return tMappingResult;
     }
 
