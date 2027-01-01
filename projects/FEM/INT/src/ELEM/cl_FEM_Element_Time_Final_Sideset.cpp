@@ -176,12 +176,8 @@ namespace moris::fem
                 // reset IWG
                 tReqIWG->reset_eval_flags();
 
-                // compute Jacobian at evaluation point
+                // compute residual at evaluation point
                 tReqIWG->compute_residual( tWStar );
-
-                // compute Jacobian at evaluation point
-                // compute off-diagonal Jacobian for staggered solve
-                ( this->*m_compute_jacobian )( tReqIWG, tWStar );
             }
         }
     }

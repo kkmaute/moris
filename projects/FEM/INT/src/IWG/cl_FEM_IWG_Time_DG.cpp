@@ -351,14 +351,16 @@ namespace moris::fem
                 const uint tStart = mSet->get_res_dof_assembly_map()( tIndex )( 0 );
                 for ( uint c = 0; c < tFI->get_number_of_fields(); ++c )
                 {
-                    for ( uint i = 0; i < tSpace; ++i )
+                    const uint tBase = tStart + c * 2 * tSpace;
+
+                    // Traverse the column-major storage column by column.
+                    for ( uint j = 0; j < aMatrix.n_cols(); ++j )
                     {
-                        const uint tBase = tStart + c * 2 * tSpace + i;
-                        for ( uint j = 0; j < aMatrix.n_cols(); ++j )
+                        for ( uint i = 0; i < tSpace; ++i )
                         {
                             // Sum over temporal test bases using partition of
                             // unity, extracting the ordinary spatial test row.
-                            aResult( tBase + aTemporalRow * tSpace, j ) += aMatrix( tBase, j ) + aMatrix( tBase + tSpace, j );
+                            aResult( tBase + aTemporalRow * tSpace + i, j ) += aMatrix( tBase + i, j ) + aMatrix( tBase + tSpace + i, j );
                         }
                     }
                 }

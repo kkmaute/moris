@@ -261,14 +261,6 @@ namespace moris::fem
 
                 // compute residual at integration point
                 tReqIWG->compute_residual( tWStar );
-
-                // compute Jacobian at integration point
-                // compute off-diagonal Jacobian for staggered solve
-                this->set_iwg_jacobian_strategy( tReqIWG );
-
-                ( this->*m_compute_jacobian )( tReqIWG, tWStar );
-
-                this->reset_iwg_jacobian_strategy();
             }
         }
     }
