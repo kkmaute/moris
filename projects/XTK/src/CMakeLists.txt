@@ -171,7 +171,6 @@ set(LIB_DEPENDENCIES
     ${HMR}-lib
     ${TOL}-lib
     ${ENM}-lib
-    ${MIG}-lib
 )
 
 # Library output directories.
