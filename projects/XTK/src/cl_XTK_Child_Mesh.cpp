@@ -1947,7 +1947,7 @@ namespace moris::xtk
     {
         MORIS_ASSERT( aEntityIndex < get_num_entities( moris::mtk::EntityRank::ELEMENT ), "EntityIndex out of bounds, aEntityIndex should be a child mesh local index" );
         mHasPhaseInfo                           = true;
-        mElementPhaseIndices( aEntityIndex ) = aEntityPhaseIndex;
+        mElementPhaseIndices( aEntityIndex )    = aEntityPhaseIndex;
     }
 
     // ---------------------------------------------------------------------------------

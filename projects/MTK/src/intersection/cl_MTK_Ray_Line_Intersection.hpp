@@ -10,7 +10,7 @@
 
 namespace moris::mtk
 {
-  class Space_Interpolator;
+    class Space_Interpolator;
 
     class Ray_Line_Intersection : public Ray_Intersection
     {
@@ -39,9 +39,9 @@ namespace moris::mtk
         real get_signed_ray_length() const override;
 
       private:
-        Matrix< DDRMat >  mParametricCoordinate;
-        real              mSignedRayLength = 0.0;
-        Matrix< DDRMat >  mRayDirectionParam;
+        Matrix< DDRMat > mParametricCoordinate;
+        real             mSignedRayLength = 0.0;
+        Matrix< DDRMat > mRayDirectionParam;
     };
 
 }    // namespace moris::mtk

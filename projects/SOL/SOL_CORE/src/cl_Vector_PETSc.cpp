@@ -253,8 +253,7 @@ Vector_PETSc::vec_plus_vec(
 
 //-----------------------------------------------------------------------------
 
-void
-Vector_PETSc::scale_vector( const real& aValue )
+void Vector_PETSc::scale_vector( const real& aValue )
 {
     PetscCallAbort( PETSC_COMM_WORLD, VecScale( mPetscVector, aValue ) );
 }

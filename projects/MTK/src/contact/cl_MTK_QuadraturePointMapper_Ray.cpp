@@ -247,15 +247,15 @@ namespace moris::mtk
                     Matrix< DDRMat > tDxDxi  = tSourcedXgpdXi.get_column( 0 );
                     Matrix< DDRMat > tDxDeta = ( tSourcedXgpdXi.n_cols() > 1 ) ? tSourcedXgpdXi.get_column( 1 ) : Matrix< DDRMat >( tSpaceDim, 1, 0.0 );
                     aSourceRefNormal         = { { tDxDxi( 1 ) * tDxDeta( 2 ) - tDxDxi( 2 ) * tDxDeta( 1 ) },
-                        { tDxDxi( 2 ) * tDxDeta( 0 ) - tDxDxi( 0 ) * tDxDeta( 2 ) },
-                        { tDxDxi( 0 ) * tDxDeta( 1 ) - tDxDxi( 1 ) * tDxDeta( 0 ) } };
+                                { tDxDxi( 2 ) * tDxDeta( 0 ) - tDxDxi( 0 ) * tDxDeta( 2 ) },
+                                { tDxDxi( 0 ) * tDxDeta( 1 ) - tDxDxi( 1 ) * tDxDeta( 0 ) } };
                     aSourceRefNormal         = 1.0 / norm( aSourceRefNormal ) * aSourceRefNormal;
 
                     Matrix< DDRMat > tDxDxiDef  = tDxDxi + tSourcedUgpdXi.get_column( 0 );
                     Matrix< DDRMat > tDxDetaDef = ( tSourcedUgpdXi.n_cols() > 1 ) ? tDxDeta + tSourcedUgpdXi.get_column( 1 ) : tDxDeta;
                     tSourceNormalTilde          = { { tDxDxiDef( 1 ) * tDxDetaDef( 2 ) - tDxDxiDef( 2 ) * tDxDetaDef( 1 ) },
-                        { tDxDxiDef( 2 ) * tDxDetaDef( 0 ) - tDxDxiDef( 0 ) * tDxDetaDef( 2 ) },
-                        { tDxDxiDef( 0 ) * tDxDetaDef( 1 ) - tDxDxiDef( 1 ) * tDxDetaDef( 0 ) } };
+                                 { tDxDxiDef( 2 ) * tDxDetaDef( 0 ) - tDxDxiDef( 0 ) * tDxDetaDef( 2 ) },
+                                 { tDxDxiDef( 0 ) * tDxDetaDef( 1 ) - tDxDxiDef( 1 ) * tDxDetaDef( 0 ) } };
                 }
 
                 const real       tNtildeSquared   = dot( tSourceNormalTilde, tSourceNormalTilde );

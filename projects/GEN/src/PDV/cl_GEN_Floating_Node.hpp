@@ -24,9 +24,9 @@ namespace moris::gen
     class Floating_Node : public Derived_Node
     {
       private:
-        moris_id             mPDVStartingID;
-        moris_id             mNodeID    = -1;
-        moris_index          mNodeOwner = -1;
+        moris_id    mPDVStartingID;
+        moris_id    mNodeID    = -1;
+        moris_index mNodeOwner = -1;
 
       public:
         /**

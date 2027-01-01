@@ -373,7 +373,6 @@ namespace moris::mtk
     }
 
 
-
     Matrix< DDRMat > Contact_Mesh_Editor::get_points_to_map() const
     {
         Matrix< DDRMat > const tAllPoints      = mIntegrator.get_points();

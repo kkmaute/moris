@@ -209,7 +209,7 @@ namespace moris::mtk
     Cell::check_unique_vertex_inds() const
     {
         uint                      tNumVertices = this->get_number_of_vertices();
-        Matrix< IndexMat > tVertexInds  = this->get_vertex_inds();
+        Matrix< IndexMat >        tVertexInds  = this->get_vertex_inds();
         for ( uint i = 0; i < tNumVertices; i++ )
         {
             for ( uint j = 0; j < i; j++ )
