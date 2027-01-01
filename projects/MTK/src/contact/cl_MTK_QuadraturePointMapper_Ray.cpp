@@ -152,6 +152,12 @@ namespace moris::mtk
             tFieldSpaceInterpolator.set_space_coeff( tIPElementDisplacements );     // Node physical coordinates
             tFieldSpaceInterpolator.set_space_param_coeff( tIPElementVertices );    // Node parametric coordinates
 
+            // Interpolate along the facet in the coordinates of its parent cell. The local
+            // coordinates have one row per node; transpose them to one column per node.
+            Space_Interpolator     tFacetInterpolator( tInterpolationRule );
+            Matrix< DDRMat > const tSourceLocalCoordsTrans = trans( tSourceLocalCoordinates );
+            tFacetInterpolator.set_space_param_coeff( tSourceLocalCoordsTrans );
+
             moris_index const tStartIndex = iCell * tNumRaysPerCell;
             for ( uint iPoint = 0; iPoint < tNumRaysPerCell; iPoint++ )
             {
@@ -163,19 +169,6 @@ namespace moris::mtk
 
                 Matrix< DDRMat > tSourceEtagp = aParametricCoordinates.get_column( iPoint );
 
-                // Build a Lagrange interpolator along the Source local coordinates on the side
-                Interpolation_Rule tFacetInterpRule(
-                        tSideSet->get_integration_cell_geometry_type(),
-                        Interpolation_Type::LAGRANGE,
-                        Interpolation_Order::LINEAR,
-                        Interpolation_Type::UNDEFINED,
-                        Interpolation_Order::UNDEFINED );
-
-                Space_Interpolator tFacetInterpolator( tFacetInterpRule );
-
-                // tSourceLocalCoordinates has rows = nodes, cols = parametric dims; transpose to (dim x nNodes)
-                Matrix< DDRMat > tSourceLocalCoordsTrans = trans( tSourceLocalCoordinates );
-                tFacetInterpolator.set_space_param_coeff( tSourceLocalCoordsTrans );
                 if ( tSideSet->get_integration_cell_geometry_type() == Geometry_Type::TRI )
                 {
                     assert_param_in_bounds_simplex( tSourceEtagp, "QuadraturePointMapper_Ray::source_eta" );

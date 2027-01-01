@@ -160,9 +160,9 @@ namespace moris::mtk
 
         moris_index get_integration_point_index( moris_index aResultIndex ) const;
 
-        IntegrationPointPairs create_integration_point_pairs_from_results( Vector< moris_index > aResultIndices, MappingResult aMappingResult ) const;
+        IntegrationPointPairs create_integration_point_pairs_from_results( Vector< moris_index > const &aResultIndices, MappingResult const &aMappingResult ) const;
 
-        NodalPointPairs create_nodal_point_pairs_from_results( Vector< moris_index > aResultIndices, MappingResult aMappingResult ) const;
+        NodalPointPairs create_nodal_point_pairs_from_results( Vector< moris_index > const &aResultIndices, MappingResult const &aMappingResult ) const;
 
         void populate_integration_point_pairs(
                 MappingResult const                      &aMappingResult,

@@ -29,7 +29,6 @@ namespace moris::mtk
             real                    aMaxPositiveRayLength ) const
     {
         Tracer                tTracer( "Quadrature Point Mapper", "Map", "Map Quadrature Points" );
-        Surface_Mesh const    tSurfaceMesh = get_surface_meshes()( aSourceMeshIndex );
         Side_Set const *const tSideSet     = get_side_sets()( aSourceMeshIndex );
 
         // skip, if the side set is empty on all ranks; ranks without a part of it still take part in the search
@@ -43,7 +42,7 @@ namespace moris::mtk
         MappingResult tMappingResult = initialize_source_points( aSourceMeshIndex, aParametricCoordinates );
 
         // find the facets whose bounding boxes are hit
-        Vector< std::pair< moris_index, Surface_Mesh > > const tTargetMeshes = get_target_surface_meshes( aSourceMeshIndex );
+        Vector< std::pair< moris_index, Surface_Mesh const * > > const tTargetMeshes = get_target_surface_meshes( aSourceMeshIndex );
         arborx::distributed_cell_locator_map                   tBoxRayMap;
         if ( par_size() == 1 )
         {
@@ -199,6 +198,17 @@ namespace moris::mtk
         tRayLineIntersection.set_target_origin( tSegmentOrigin );
         tRayLineIntersection.set_target_span( tSegmentDirection );
 
+        // Interpolate along the facet in the coordinates of its parent cell.
+        Interpolation_Rule const tFacetInterpRule(
+                tSideSet->get_integration_cell_geometry_type(),
+                Interpolation_Type::LAGRANGE,
+                Interpolation_Order::LINEAR,
+                Interpolation_Type::UNDEFINED,
+                Interpolation_Order::UNDEFINED );
+        Space_Interpolator     tFacetInterpolator( tFacetInterpRule );
+        Matrix< DDRMat > const tTargetLocalCoordsTrans = trans( tTargetLocalCoordinates );
+        tFacetInterpolator.set_space_param_coeff( tTargetLocalCoordsTrans );
+
         for ( size_t i = 0; i < aRayIndices.size(); ++i )
         {
             // Candidate lists contain global ray indices, not consecutive column numbers.
@@ -232,17 +242,6 @@ namespace moris::mtk
                 // Evaluate the hit in the displaced configuration used by the contact formulation.
                 Matrix< DDRMat > tTargetEtagp = aMappingResult.mTargetParametricCoordinate.get_column( tRayIndex );
 
-                Interpolation_Rule tFacetInterpRule(
-                        tSideSet->get_integration_cell_geometry_type(),
-                        Interpolation_Type::LAGRANGE,
-                        Interpolation_Order::LINEAR,
-                        Interpolation_Type::UNDEFINED,
-                        Interpolation_Order::UNDEFINED );
-
-                Space_Interpolator tFacetInterpolator( tFacetInterpRule );
-
-                Matrix< DDRMat > tTargetLocalCoordsTrans = trans( tTargetLocalCoordinates );
-                tFacetInterpolator.set_space_param_coeff( tTargetLocalCoordsTrans );
                 tFacetInterpolator.set_space( tTargetEtagp );
 
                 Matrix< DDRMat > tTargetNrs  = trans( tFacetInterpolator.NXi() );
@@ -263,14 +262,14 @@ namespace moris::mtk
 
     //----------------------------------------------------------------------------------------------------
 
-    Vector< std::pair< moris_index, Surface_Mesh > > QuadraturePointMapper_ArborX::get_target_surface_meshes( moris_index aSourceMeshIndex ) const
+    Vector< std::pair< moris_index, Surface_Mesh const * > > QuadraturePointMapper_ArborX::get_target_surface_meshes( moris_index aSourceMeshIndex ) const
     {
-        Vector< std::pair< moris_index, Surface_Mesh > > tTargetSurfaceMeshes;
+        Vector< std::pair< moris_index, Surface_Mesh const * > > tTargetSurfaceMeshes;
         for ( auto const &[ tSourceCandidateIndex, tTargetCandidateIndex ] : get_candidate_pairs() )
         {
             if ( tSourceCandidateIndex == aSourceMeshIndex )
             {
-                tTargetSurfaceMeshes.push_back( { tTargetCandidateIndex, get_surface_meshes()( tTargetCandidateIndex ) } );
+                tTargetSurfaceMeshes.push_back( { tTargetCandidateIndex, &get_surface_meshes()( tTargetCandidateIndex ) } );
             }
         }
         return tTargetSurfaceMeshes;

@@ -20,10 +20,10 @@ namespace moris::mtk::arborx
 {
     template< typename MemorySpace, typename ExecutionSpace >
     QueryBoxes< MemorySpace > construct_query_boxes(
-            ExecutionSpace const                                                      &aExecutionSpace,
-            moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes )
+            ExecutionSpace const                                                              &aExecutionSpace,
+            moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh const * > > const &aTargetSurfaceMeshes )
     {
-        uint const tNumCells = std::accumulate( aTargetSurfaceMeshes.begin(), aTargetSurfaceMeshes.end(), 0, []( auto a, auto b ) { return a + b.second.get_number_of_facets(); } );
+        uint const tNumCells = std::accumulate( aTargetSurfaceMeshes.begin(), aTargetSurfaceMeshes.end(), 0, []( uint aSum, auto const &aMesh ) { return aSum + aMesh.second->get_number_of_facets(); } );
 
         Kokkos::View< ArborX::Box *, MemorySpace > tBoxes( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:boxes" ), tNumCells );
         Kokkos::View< moris_index *, MemorySpace > tMeshIndices( Kokkos::view_alloc( aExecutionSpace, Kokkos::WithoutInitializing, "view:mesh_indices" ), tNumCells );
@@ -32,7 +32,7 @@ namespace moris::mtk::arborx
         moris_index tBoxIndex = 0;
         for ( size_t iMeshIndex = 0; iMeshIndex < aTargetSurfaceMeshes.size(); ++iMeshIndex )
         {
-            auto const &tSurfaceMesh = aTargetSurfaceMeshes( iMeshIndex ).second;
+            auto const &tSurfaceMesh = *aTargetSurfaceMeshes( iMeshIndex ).second;
             for ( size_t iCellIndex = 0; iCellIndex < tSurfaceMesh.get_number_of_facets(); ++iCellIndex )
             {
                 ArborX::Box                    tBox;
@@ -90,8 +90,8 @@ namespace moris::mtk::arborx
 
     cell_locator_map
     map_rays_to_boxes(
-            moris::mtk::MappingResult const                                           &aMappingResult,
-            moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes )
+            moris::mtk::MappingResult const                                                   &aMappingResult,
+            moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh const * > > const &aTargetSurfaceMeshes )
     {
         Tracer tTracer( "Quadrature Point Mapper", "Map", "Perform Raytracing with ArborX" );
 
@@ -148,8 +148,8 @@ namespace moris::mtk::arborx
 
     distributed_cell_locator_map
     map_rays_to_distributed_boxes(
-            moris::mtk::MappingResult const                                           &aMappingResult,
-            moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes )
+            moris::mtk::MappingResult const                                                   &aMappingResult,
+            moris::Vector< std::pair< moris_index, moris::mtk::Surface_Mesh const * > > const &aTargetSurfaceMeshes )
     {
         Tracer tTracer( "Quadrature Point Mapper", "Map", "Perform distributed raytracing with ArborX" );
 

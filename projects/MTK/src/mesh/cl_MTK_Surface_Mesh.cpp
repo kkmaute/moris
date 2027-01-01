@@ -1253,8 +1253,8 @@ namespace moris::mtk
 
     void Surface_Mesh::construct_bvh()
     {
-        // Create dummy pair for surface mesh
-        Vector< std::pair< moris_index, Surface_Mesh > > tSurfaceMesh = { std::pair< moris_index, Surface_Mesh >( { 0, *this } ) };
+        // The boxes are built for a list of meshes, which only holds this mesh
+        Vector< std::pair< moris_index, Surface_Mesh const * > > const tSurfaceMesh = { { 0, this } };
 
         // Construct the ArborX boxes from this mesh
         ExecutionSpace                    tExecutionSpace{};

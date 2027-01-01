@@ -145,15 +145,15 @@ namespace moris::mtk::arborx
     };
 
     template< typename MemorySpace, typename ExecutionSpace >
-    QueryBoxes< MemorySpace > construct_query_boxes( ExecutionSpace const &aExecutionSpace, Vector< std::pair< moris_index, Surface_Mesh > > const &aTargetSurfaceMeshes );
+    QueryBoxes< MemorySpace > construct_query_boxes( ExecutionSpace const &aExecutionSpace, Vector< std::pair< moris_index, Surface_Mesh const * > > const &aTargetSurfaceMeshes );
 
     template< typename MemorySpace, typename ExecutionSpace >
     QueryRays< MemorySpace > construct_query_rays( ExecutionSpace const &iRay, MappingResult const &aMappingResult );
 
     cell_locator_map
     map_rays_to_boxes(
-            MappingResult const                                                &aMappingResult,
-            Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes );
+            MappingResult const                                                        &aMappingResult,
+            Vector< std::pair< moris_index, moris::mtk::Surface_Mesh const * > > const &aTargetSurfaceMeshes );
 
     /**
      * @brief Find the cells of all ranks whose bounding boxes are hit by the rays of this rank.
@@ -161,8 +161,8 @@ namespace moris::mtk::arborx
      */
     distributed_cell_locator_map
     map_rays_to_distributed_boxes(
-            MappingResult const                                                &aMappingResult,
-            Vector< std::pair< moris_index, moris::mtk::Surface_Mesh > > const &aTargetSurfaceMeshes );
+            MappingResult const                                                        &aMappingResult,
+            Vector< std::pair< moris_index, moris::mtk::Surface_Mesh const * > > const &aTargetSurfaceMeshes );
 
 }    // namespace moris::mtk::arborx
 

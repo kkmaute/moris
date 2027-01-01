@@ -97,6 +97,17 @@ namespace moris::mtk
         const real       tStagnationAcceptTol = 1e-6;
         const uint       tMaxNewtonSteps      = 100;
 
+        // Interpolate along the target facet, which is a line in 2D and a triangle in 3D. The local
+        // coordinates have one row per node; transpose them to one column per node.
+        const Interpolation_Rule tFacetInterpRule(
+                tSpaceDim == 2 ? Geometry_Type::LINE : Geometry_Type::TRI,
+                Interpolation_Type::LAGRANGE,
+                Interpolation_Order::LINEAR,
+                Interpolation_Type::UNDEFINED,
+                Interpolation_Order::UNDEFINED );
+        Space_Interpolator     tFacetInterpolator( tFacetInterpRule );
+        const Matrix< DDRMat > tTargetLocalCoordsTrans = trans( tTargetLocalCoordinates );
+        tFacetInterpolator.set_space_param_coeff( tTargetLocalCoordsTrans );
 
         for ( uint inew = 0; inew < tMaxNewtonSteps; inew++ )
         {
@@ -118,19 +129,6 @@ namespace moris::mtk
                 }
 
 
-                // Build a Lagrange interpolator along the target local coordinates on the side
-                Interpolation_Rule tFacetInterpRule(
-                        Geometry_Type::LINE,
-                        Interpolation_Type::LAGRANGE,
-                        Interpolation_Order::LINEAR,
-                        Interpolation_Type::UNDEFINED,
-                        Interpolation_Order::UNDEFINED );
-                Space_Interpolator tFacetInterpolator( tFacetInterpRule );
-
-                // tTargetLocalCoordinates has rows = nodes, cols = parametric dims; transpose to (dim x nNodes)
-                Matrix< DDRMat > tTargetLocalCoordsTrans = trans( tTargetLocalCoordinates );
-
-                tFacetInterpolator.set_space_param_coeff( tTargetLocalCoordsTrans );
                 tFacetInterpolator.set_space( tTargetEtagp );
 
                 // Evaluate shape functions and interpolate the parametric coordinate along the side
@@ -209,22 +207,10 @@ namespace moris::mtk
                 assert_param_in_bounds_simplex( tTargetEtagp, "Ray_Line_Intersection::perform_nonlinear_3D_postclamp" );
 
 
-                // Build a Lagrange interpolator along the target local coordinates on the side
-                Interpolation_Rule tTriangleInterpRule(
-                        Geometry_Type::TRI,
-                        Interpolation_Type::LAGRANGE,
-                        Interpolation_Order::LINEAR,
-                        Interpolation_Type::UNDEFINED,
-                        Interpolation_Order::UNDEFINED );
-                Space_Interpolator tTriangleInterpolator( tTriangleInterpRule );
-
-                // tTargetLocalCoordinates has rows = nodes, cols = parametric dims; transpose to (dim x nNodes)
-                Matrix< DDRMat > tTargetLocalCoordsTrans = trans( tTargetLocalCoordinates );
-                tTriangleInterpolator.set_space_param_coeff( tTargetLocalCoordsTrans );
-                tTriangleInterpolator.set_space( tTargetEtagp );
+                tFacetInterpolator.set_space( tTargetEtagp );
 
                 // Evaluate shape functions and interpolate the parametric coordinate along the side
-                Matrix< DDRMat > tTargetNRsgp = trans( tTriangleInterpolator.NXi() );
+                Matrix< DDRMat > tTargetNRsgp = trans( tFacetInterpolator.NXi() );
                 Matrix< DDRMat > tTargetRsgp  = tTargetLocalCoordsTrans * tTargetNRsgp;
                 tGeomSpaceInterpolator.set_space( tTargetRsgp );
                 tFieldSpaceInterpolator.set_space( tTargetRsgp );
@@ -235,7 +221,7 @@ namespace moris::mtk
                 const Matrix< DDRMat >& tTargetVgp      = tFieldSpaceInterpolator.valx();
 
                 // Chain rule for derivatives
-                Matrix< DDRMat > tTargetdNrsdeta = trans( tTriangleInterpolator.dNdXi() );
+                Matrix< DDRMat > tTargetdNrsdeta = trans( tFacetInterpolator.dNdXi() );
                 Matrix< DDRMat > tTargetdrsdeta  = tTargetLocalCoordsTrans * tTargetdNrsdeta;
 
                 // Derivatives with respect to r,s

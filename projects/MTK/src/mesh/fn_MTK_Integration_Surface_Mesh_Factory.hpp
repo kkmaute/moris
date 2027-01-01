@@ -87,10 +87,19 @@ namespace moris::mtk
         void initialize_cluster( map< moris_index, Vector< moris_index > > &aTmpNeighborMap, Cluster const *const &aCluster, moris_index aClusterIndex );
 
         /**
-         * @brief Initializes all information for the given cell.
-         * @param aCell
+         * @brief Initializes all information for the facet of the given cell. A cell that is already known is skipped.
+         * @param aCellOrdinal side of the cell that lies on the surface
+         * @param aClusterIndex position of the cluster in its side set
+         * @param aCluster cluster that contains the cell
+         * @param aCellIndexInCluster position of the cell in the cluster
          */
-        void initialize_facet( map< moris_index, Vector< moris_index > > &aTmpNeighborMap, const Cell *aCell, int aCellOrdinal, moris_index aClusterIndex );
+        void initialize_facet(
+                map< moris_index, Vector< moris_index > > &aTmpNeighborMap,
+                const Cell                                *aCell,
+                int                                        aCellOrdinal,
+                moris_index                                aClusterIndex,
+                Cluster const                             *aCluster,
+                moris_index                                aCellIndexInCluster );
 
         /**
          * @brief Initializes all information for the given vertex.

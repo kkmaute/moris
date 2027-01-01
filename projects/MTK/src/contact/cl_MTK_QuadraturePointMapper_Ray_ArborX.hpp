@@ -25,7 +25,8 @@ namespace moris::mtk
         MappingResult map( moris_index aSourceMeshIndex, Matrix< DDRMat > const &aParametricCoordinates, real aMaxNegativeRayLength, real aMaxPositiveRayLength ) const override;
 
       private:
-        Vector< std::pair< moris_index, Surface_Mesh > > get_target_surface_meshes( moris_index aSourceMeshIndex ) const;
+        /// Surface meshes that may be hit from the given one; they are owned by this mapper.
+        Vector< std::pair< moris_index, Surface_Mesh const * > > get_target_surface_meshes( moris_index aSourceMeshIndex ) const;
         void                                             check_cell_intersections( MappingResult &tMappingResult, real aMaxNegativeRayLength, real aMaxPositiveRayLength, arborx::distributed_cell_locator_map const &aBoxRayMap ) const;
 
         /// Facet that might be hit, either of this rank or of another one, with the indices used in the mapping result.

@@ -110,7 +110,7 @@ namespace moris::mtk
             Cell const *tCurrentCell        = tCells( i );
             int const   tCurrentCellOrdinal = tCellOrds( i );
 
-            this->initialize_facet( aTmpNeighborMap, tCurrentCell, tCurrentCellOrdinal, aClusterIndex );
+            this->initialize_facet( aTmpNeighborMap, tCurrentCell, tCurrentCellOrdinal, aClusterIndex, aCluster, i );
         }    // end loop over cells
     }
 
@@ -120,7 +120,9 @@ namespace moris::mtk
             map< moris_index, Vector< moris_index > > &aTmpNeighborMap,
             const Cell                                *aCell,
             int                                        aCellOrdinal,
-            moris_index                                aClusterIndex )
+            moris_index                                aClusterIndex,
+            Cluster const                             *aCluster,
+            moris_index                                aCellIndexInCluster )
     {
         moris_index tIGCellIndex = aCell->get_index();
 
@@ -158,53 +160,10 @@ namespace moris::mtk
             this->initialize_vertex( aTmpNeighborMap, tCurrentLocalCellIndex, tSideVertices, tVertex );
         }
 
-        // Find the cluster that the cell belongs to (so that we can interpolate the displacements from the IP cell later on)
-        uint                tNumSideSets = this->mSideSets.size();
-        const mtk::Cluster *tCluster     = nullptr;
-        for ( uint iSideSet = 0; iSideSet < tNumSideSets; ++iSideSet )
-        {
-            const Side_Set *tSideSet = this->mSideSets( iSideSet );
-            for ( uint iCluster = 0; iCluster < tSideSet->get_num_clusters_on_set(); ++iCluster )
-            {
-                const mtk::Cluster *tCandidateCluster = tSideSet->get_clusters_by_index( iCluster );
-                auto                tPrimaryCells     = tCandidateCluster->get_primary_cells_in_cluster( mtk::Leader_Follower::LEADER );
-                for ( uint i = 0; i < tPrimaryCells.size(); ++i )
-                {
-                    if ( tPrimaryCells( i )->get_index() == tIGCellIndex )
-                    {
-                        tCluster = tCandidateCluster;
-                        break;
-                    }
-                }
-                if ( tCluster ) break;
-            }
-            if ( tCluster ) break;
-        }
-
-        // Store the cluster for this facet
-        mFacetClusters.push_back( tCluster );
-
-        if ( tCluster )
-        {
-            // Find the local index of the cell within the cluster
-            moris_index                               tLeaderClusterLocalIndex = -1;
-            auto                                      tNumPrimaryCells         = tCluster->get_num_primary_cells();
-            Vector< moris::mtk::Cell const * > const &tPrimaryCellsInCluster   = tCluster->get_primary_cells_in_cluster( mtk::Leader_Follower::LEADER );
-            for ( uint iIPCell = 0; iIPCell < tNumPrimaryCells; ++iIPCell )
-            {
-                if ( tPrimaryCellsInCluster( iIPCell )->get_index() == tIGCellIndex )
-                {
-                    // Store the local index of the cell within the cluster for this facet
-                    tLeaderClusterLocalIndex = iIPCell;
-
-                    // Add to map of IP cell index to local facet index
-                    mIPElementFacetIndex.push_back( tCluster->get_interpolation_cell().get_index() );
-                    break;
-                }
-            }
-
-            mIPClusterLocalIndex.push_back( tLeaderClusterLocalIndex );
-        }
+        // store the cluster, so that the displacements can be interpolated from its interpolation cell later on
+        mFacetClusters.push_back( aCluster );
+        mIPClusterLocalIndex.push_back( aCellIndexInCluster );
+        mIPElementFacetIndex.push_back( aCluster->get_interpolation_cell().get_index() );
     }
 
     //--------------------------------------------------------------------------------------------------------------

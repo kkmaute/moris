@@ -79,15 +79,17 @@ namespace moris::mtk
         Vector< Vertex* >      tPointers( 4 );
         for ( uint i = 0; i < 4; ++i )
         {
+            tVertices( i ).mVertexId    = i + 1;
             tVertices( i ).mVertexInd   = i;
             tVertices( i ).mVertexCoord = tCoordinates.get_row( i );
             tPointers( i )              = &tVertices( i );
         }
 
         Cell_ISC                                  tCell( 42, 17, 0, tInfo, tPointers );
+        const Side_Cluster_ISC                    tCluster( true, &tCell, { &tCell }, { { 0 } }, { tPointers( 0 ), tPointers( 1 ), tPointers( 2 ), tPointers( 3 ) }, tCoordinates );
         map< moris_index, Vector< moris_index > > tNeighbors;
         tSurface.mClusterToCellIndices.resize( 2 );
-        tSurface.initialize_facet( tNeighbors, &tCell, 0, 0 );
+        tSurface.initialize_facet( tNeighbors, &tCell, 0, 0, &tCluster, 0 );
 
         auto const tCheckOriginalFace = [ & ]() {
             REQUIRE( tSurface.get_number_of_facets() == 1 );
@@ -111,14 +113,17 @@ namespace moris::mtk
             }
         };
 
+        CHECK( tSurface.mFacetClusters( 0 ) == &tCluster );
+        CHECK( tSurface.mIPClusterLocalIndex( 0 ) == 0 );
+
         tCheckOriginalFace();
-        tSurface.initialize_facet( tNeighbors, &tCell, 0, 0 );
+        tSurface.initialize_facet( tNeighbors, &tCell, 0, 0, &tCluster, 0 );
         tCheckOriginalFace();
 
-        REQUIRE_THROWS( tSurface.initialize_facet( tNeighbors, &tCell, 1, 0 ) );
+        REQUIRE_THROWS( tSurface.initialize_facet( tNeighbors, &tCell, 1, 0, &tCluster, 0 ) );
         tCheckOriginalFace();
 
-        REQUIRE_THROWS( tSurface.initialize_facet( tNeighbors, &tCell, 0, 1 ) );
+        REQUIRE_THROWS( tSurface.initialize_facet( tNeighbors, &tCell, 0, 1, &tCluster, 0 ) );
         tCheckOriginalFace();
     }
 
@@ -444,8 +449,8 @@ namespace moris::mtk
         const Surface_Mesh tTarget =
                 tDim == 2 ? Surface_Mesh( { { 0.0, 1.0 }, { 0.0, 0.0 } }, { { 0, 1 } }, 1.0e-8 )
                           : Surface_Mesh( { { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 }, { 0.0, 0.0, 0.0 } }, { { 0, 1, 2 } }, 1.0e-8 );
-        Vector< std::pair< moris_index, Surface_Mesh > > tTargets;
-        tTargets.push_back( { 0, tTarget } );
+        Vector< std::pair< moris_index, Surface_Mesh const * > > tTargets;
+        tTargets.push_back( { 0, &tTarget } );
 
         // One ray hits the facet; the others start beside it or run parallel to it
         Matrix< DDRMat > tHitOrigin( tDim, 1, 0.25 );

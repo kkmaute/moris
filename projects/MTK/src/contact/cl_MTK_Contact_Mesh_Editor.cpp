@@ -138,7 +138,7 @@ namespace moris::mtk
         }
     }
 
-    IntegrationPointPairs Contact_Mesh_Editor::create_integration_point_pairs_from_results( Vector< moris_index > aResultIndices, MappingResult aMappingResult ) const
+    IntegrationPointPairs Contact_Mesh_Editor::create_integration_point_pairs_from_results( Vector< moris_index > const &aResultIndices, MappingResult const &aMappingResult ) const
     {
         size_t const tNumResults = aResultIndices.size();
 
@@ -221,8 +221,7 @@ namespace moris::mtk
 
         for ( moris_index const &tSourceSideSet : tSourceSideSets )
         {
-            MappingResult tResult = mPointMapper.map( tSourceSideSet, aPointsToMap, mMaxNegativeRayLength, mMaxPositiveRayLength );
-            tMappingResults.push_back( tResult );
+            tMappingResults.push_back( mPointMapper.map( tSourceSideSet, aPointsToMap, mMaxNegativeRayLength, mMaxPositiveRayLength ) );
         }
 
         return tMappingResults;

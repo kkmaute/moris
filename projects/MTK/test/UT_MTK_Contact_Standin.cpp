@@ -449,9 +449,11 @@ namespace moris::mtk
         Vector< Side_Set const * > tSideSets = { &tSideSet };
 
         // the mesh index of the target differs from its position in the list
-        const moris_index                                tMeshIndex = 4;
-        Vector< std::pair< moris_index, Surface_Mesh > > tTargetMeshes;
-        tTargetMeshes.push_back( { tMeshIndex, Integration_Surface_Mesh( Integration_Surface_Mesh_Data( &tMesh, tSideSets ) ) } );
+        const moris_index              tMeshIndex = 4;
+        const Integration_Surface_Mesh tTargetMesh( Integration_Surface_Mesh_Data( &tMesh, tSideSets ) );
+
+        Vector< std::pair< moris_index, Surface_Mesh const * > > tTargetMeshes;
+        tTargetMeshes.push_back( { tMeshIndex, &tTargetMesh } );
 
         // only the first rank has a point
         MappingResult tPoints( 0, 2, par_rank() == 0 ? 1 : 0 );
