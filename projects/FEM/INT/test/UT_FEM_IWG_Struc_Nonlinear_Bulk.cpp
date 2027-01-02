@@ -25,6 +25,8 @@
 #include "cl_MTK_Enums.hpp"
 //LINALG/src
 #include "op_equal_equal.hpp"
+#include "fn_norm.hpp"
+#include "fn_trans.hpp"
 //FEM//INT//src
 #include "cl_FEM_Enums.hpp"
 #include "cl_FEM_Field_Interpolator.hpp"
@@ -310,6 +312,30 @@ void Test_IWG_Struc_NL_Bulk(
 
                 // require check is true
                 REQUIRE( tCheckJacobian );
+
+                // compare the jacobian with the full matrix products of the formulation
+                //------------------------------------------------------------------------------
+                const bool tIsPK1 = aBulkFormulation == IWG_Type::STRUC_NON_LINEAR_BULK_PF;
+
+                const CM_Function_Type tStressType = tIsPK1 ? CM_Function_Type::PK1 : CM_Function_Type::PK2;
+                const CM_Function_Type tStrainType = tIsPK1 ? CM_Function_Type::DEFORMATION_GRADIENT : CM_Function_Type::LAGRANGIAN;
+
+                tIWG->reset_eval_flags();
+                tIWG->mSet->mJacobian.fill( 0.0 );
+                tIWG->compute_jacobian( 1.0 );
+
+                const Matrix< DDRMat > tdTestStrain = tCMLeaderStrucNonlinIso->dTestStraindDOF( tDispDofTypes( 0 ), tStrainType );
+
+                const Matrix< DDRMat > tStressStiffness =
+                        trans( tdTestStrain ) * tCMLeaderStrucNonlinIso->flux( 1, tStressType ) * tdTestStrain;
+
+                const Matrix< DDRMat > tReference =
+                        trans( tCMLeaderStrucNonlinIso->testStrain( tStrainType ) ) * tCMLeaderStrucNonlinIso->dFluxdDOF( tDispDofTypes( 0 ), tStressType )
+                        + tStressStiffness;
+
+                // the term must contribute for the Green strain and vanish for the deformation gradient
+                REQUIRE( ( norm( tStressStiffness ) == 0.0 ) == tIsPK1 );
+                REQUIRE( norm( tIWG->mSet->mJacobian - tReference ) <= 1.0e-12 * norm( tReference ) );
             }
 
             // clean up

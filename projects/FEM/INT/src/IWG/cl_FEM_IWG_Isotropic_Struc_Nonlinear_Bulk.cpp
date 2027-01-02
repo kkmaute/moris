@@ -203,16 +203,56 @@ namespace moris::fem
             // if constitutive model depends on the dof type
             if ( tCMElasticity->check_dof_dependency( tDofType ) )
             {
-                // compute the contribution to Jacobian
-                tJac += aWStar * (                                                                                                            //
-                                trans( tCMElasticity->testStrain( mStrainType ) ) * tCMElasticity->dFluxdDOF( tDofType, mStressType )         //
-                                + trans( tCMElasticity->dTestStraindDOF( tDofType, mStrainType ) ) * tCMElasticity->flux( 1, mStressType )    //
-                                          * tCMElasticity->dTestStraindDOF( tDofType, mStrainType ) );
+                // compute the contribution of the change in stress to Jacobian
+                tJac += aWStar * ( trans( tCMElasticity->testStrain( mStrainType ) ) * tCMElasticity->dFluxdDOF( tDofType, mStressType ) );
+
+                // add the contribution of the change in test strain; it vanishes for the deformation
+                // gradient, which is linear in the displacements, and for all other dof types
+                if ( mStrainType != CM_Function_Type::DEFORMATION_GRADIENT && tDofType( 0 ) == mResidualDofType( 0 )( 0 ) )
+                {
+                    this->add_initial_stress_stiffness( aWStar, tDofType, tLeaderResStartIndex, tLeaderDepStartIndex );
+                }
             }
         }
         // check for nan, infinity
         MORIS_ASSERT( isfinite( mSet->get_jacobian() ),
                 "IWG_Isotropic_Struc_Nonlinear_Bulk::compute_jacobian - Jacobian contains NAN or INF, exiting!" );
+    }
+
+    //------------------------------------------------------------------------------
+
+    void IWG_Isotropic_Struc_Nonlinear_Bulk::add_initial_stress_stiffness(
+            real                           aWStar,
+            const Vector< MSI::Dof_Type >& aDofType,
+            uint                           aRowStart,
+            uint                           aColStart )
+    {
+        // get elasticity CM
+        const std::shared_ptr< Constitutive_Model >& tCMElasticity =
+                mLeaderCM( static_cast< uint >( IWG_Constitutive_Type::ELAST_LIN_ISO ) );
+
+        // get derivative of test strain and stress; both consist of one identical diagonal block per
+        // displacement component
+        const Matrix< DDRMat >& tdTestStrain = tCMElasticity->dTestStraindDOF( aDofType, mStrainType );
+        const Matrix< DDRMat >& tStress      = tCMElasticity->flux( 1, mStressType );
+
+        // get number of displacement components and number of bases per component
+        const uint tSpaceDim = mLeaderFIManager->get_field_interpolators_for_type( aDofType( 0 ) )->get_number_of_fields();
+        const uint tNumBases = tdTestStrain.n_cols() / tSpaceDim;
+
+        // compute the block of the first displacement component
+        const Matrix< DDRMat > tdTestStrainBlock = tdTestStrain( { 0, tSpaceDim - 1 }, { 0, tNumBases - 1 } );
+        const Matrix< DDRMat > tStressBlock      = tStress( { 0, tSpaceDim - 1 }, { 0, tSpaceDim - 1 } );
+        const Matrix< DDRMat > tStiffnessBlock   = aWStar * ( trans( tdTestStrainBlock ) * tStressBlock * tdTestStrainBlock );
+
+        // add it for all displacement components
+        for ( uint iDim = 0; iDim < tSpaceDim; iDim++ )
+        {
+            const uint tRow = aRowStart + iDim * tNumBases;
+            const uint tCol = aColStart + iDim * tNumBases;
+
+            mSet->get_jacobian()( { tRow, tRow + tNumBases - 1 }, { tCol, tCol + tNumBases - 1 } ) += tStiffnessBlock.matrix_data();
+        }
     }
 
     //------------------------------------------------------------------------------

@@ -94,6 +94,24 @@ namespace moris::fem
         void compute_dRdp( real aWStar ) override;
 
         //------------------------------------------------------------------------------
+
+      private:
+        //------------------------------------------------------------------------------
+        /**
+         * add the stiffness caused by the current stress and the change in test strain to
+         * the jacobian; one block is computed and added for each displacement component
+         * @param[ in ] aWStar    weight associated to the evaluation point
+         * @param[ in ] aDofType  displacement dof type
+         * @param[ in ] aRowStart first row of the displacement dofs in the jacobian
+         * @param[ in ] aColStart first column of the displacement dofs in the jacobian
+         */
+        void add_initial_stress_stiffness(
+                real                           aWStar,
+                const Vector< MSI::Dof_Type >& aDofType,
+                uint                           aRowStart,
+                uint                           aColStart );
+
+        //------------------------------------------------------------------------------
     };
     //------------------------------------------------------------------------------
 }    // namespace moris::fem
