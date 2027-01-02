@@ -38,9 +38,9 @@ namespace moris::small_products
     /**
      * @brief Decide whether loops are faster than BLAS for op(A) * op(B).
      *
-     * The limits are measured with MKL on a Zen 3 processor. They only affect
-     * speed and round-off. BLAS treats products with a single term per entry or
-     * a single row efficiently, hence their lower limit.
+     * The limits are measured on a Zen 3 processor with OpenBLAS, for the
+     * products of ten examples. They only affect speed and round-off. BLAS
+     * treats products with a single row efficiently, hence their lower limit.
      *
      * @param[in] aM number of rows of the result
      * @param[in] aN number of columns of the result
@@ -52,7 +52,7 @@ namespace moris::small_products
             std::size_t aN,
             std::size_t aK )
     {
-        const std::size_t tMaxWork = ( aM == 1 || aK == 1 ) ? 64 : 1024;
+        const std::size_t tMaxWork = aM == 1 ? 64 : 1024;
 
         return aM * aN * aK <= tMaxWork && aM * aK <= gMaxBufferSize;
     }
