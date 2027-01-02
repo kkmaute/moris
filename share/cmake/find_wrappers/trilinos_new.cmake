@@ -137,6 +137,21 @@ if(NOT TRILINOS_FOUND_ONCE)
         message(FATAL_ERROR "Could not find Trilinos!")
     endif()
 
+    # Trilinos brings in MKL for PARDISO. MKL also provides BLAS and LAPACK and,
+    # placed first on the link line, would replace the selected library for all
+    # calls. Libraries precede their dependencies on the link line; declaring
+    # MKL as dependency of the BLAS library of Trilinos therefore moves MKL
+    # behind it. PARDISO is not affected, as only MKL provides it.
+    if(NOT MORIS_USE_MKL AND TARGET PARDISO_MKL::all_libs AND TARGET BLAS::all_libs)
+        get_target_property(TRILINOS_BLAS_TARGETS BLAS::all_libs INTERFACE_LINK_LIBRARIES)
+
+        foreach(BLAS_TARGET IN LISTS TRILINOS_BLAS_TARGETS)
+            if(TARGET ${BLAS_TARGET})
+                target_link_libraries(${BLAS_TARGET} INTERFACE PARDISO_MKL::all_libs)
+            endif()
+        endforeach()
+    endif()
+
     message("Trilinos was found.")
     set(TRILINOS_FOUND_ONCE TRUE)
 

@@ -2,8 +2,10 @@
 
 #include "catch.hpp"
 #include <cstdio>
+#include <dlfcn.h>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include "HDF5_Tools.hpp"
 
@@ -770,6 +772,29 @@ namespace moris::dla
             REQUIRE( VecDestroy( &tResidual ) == 0 );
             REQUIRE( MatDenseRestoreColumnVecRead( tNativeLHS, c, &tX ) == 0 );
             REQUIRE( MatDenseRestoreColumnVecRead( tNativeRHS, c, &tB ) == 0 );
+        }
+    }
+#endif
+
+#ifdef MORIS_HAVE_OPENBLAS
+    // Trilinos may link MKL for PARDISO. It must not replace the selected
+    // library, which happens silently if MKL precedes it on the link line.
+    TEST_CASE( "MKL for PARDISO does not replace the selected BLAS library", "[DLA],[BLAS]" )
+    {
+        for ( const char* tFunction : { "dgemm_", "dgemv_", "dgetrf_", "dsyev_" } )
+        {
+            // find the library that provides the function to the whole program
+            void*   tAddress = dlsym( RTLD_DEFAULT, tFunction );
+            Dl_info tInfo;
+
+            INFO( tFunction );
+            REQUIRE( tAddress != nullptr );
+            REQUIRE( dladdr( tAddress, &tInfo ) != 0 );
+
+            const std::string tLibrary = tInfo.dli_fname;
+
+            INFO( tLibrary );
+            CHECK( tLibrary.substr( tLibrary.find_last_of( '/' ) + 1 ).find( "mkl" ) == std::string::npos );
         }
     }
 #endif
